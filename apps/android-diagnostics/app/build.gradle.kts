@@ -13,7 +13,7 @@ val localProps = Properties().apply {
         file.inputStream().use { load(it) }
     }
 }
-val defaultCrmUrl = localProps.getProperty("CRM_SERVER_URL", "https://vv-crm.vercel.app")
+val defaultCrmUrl = localProps.getProperty("CRM_SERVER_URL", "https://mobimarket-ua.vercel.app")
 val defaultApiKey = localProps.getProperty("CRM_API_KEY", "")
 
 android {
