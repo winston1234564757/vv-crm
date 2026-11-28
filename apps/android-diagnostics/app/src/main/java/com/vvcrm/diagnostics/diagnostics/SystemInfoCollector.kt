@@ -200,12 +200,9 @@ object SystemInfoCollector {
         }
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
         val mdmAdminCount = runCatching {
-            val ignored = setOf(
-                "com.google.android.gms",
-                "com.samsung.android.fmm",
-                "com.android.settings"
-            )
-            dpm?.activeAdmins?.count { it.packageName !in ignored } ?: 0
+            dpm?.activeAdmins?.count { admin ->
+                dpm.isDeviceOwnerApp(admin.packageName) || dpm.isProfileOwnerApp(admin.packageName)
+            } ?: 0
         }.getOrDefault(0)
 
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager

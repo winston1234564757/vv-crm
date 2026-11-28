@@ -140,45 +140,63 @@ fun TestScaffold(
 @Composable
 fun DisplayPixelTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
     val colors = listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black, Color(0xFF808080))
-    val names = listOf("Червоний", "Зелений", "Синій", "Білий", "Чорний", "Сірий")
     var index by remember { mutableIntStateOf(0) }
-    var finished by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
 
-    if (!finished) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors[index])
-                .clickable {
-                    if (index < colors.lastIndex) index++ else finished = true
-                },
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.padding(24.dp)
-            ) {
-                Text(
-                    text = "Колір: ${names[index]} (${index + 1}/${colors.size}) — торкніться екрана",
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors[index])
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        if (!showMenu) {
+                            index = (index + 1) % colors.size
+                        }
+                    },
+                    onDoubleTap = {
+                        showMenu = !showMenu
+                    }
                 )
             }
-        }
-    } else {
-        TestScaffold(
-            title = "Екран та биті пікселі",
-            subtitle = "Усі базові кольори переглянуто",
-            onBack = onBack,
-            onResult = onResult
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Чи були биті пікселі, засвіти або вигорання?", color = TextPrimary, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = { index = 0; finished = false }, shape = RoundedCornerShape(10.dp)) {
-                        Text("Повторити перегляд")
+    ) {
+        if (showMenu) {
+            Surface(
+                color = BgSurface,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Екран та биті пікселі", fontWeight = FontWeight.Bold, color = TextPrimary)
+                        TextButton(onClick = { showMenu = false }) { Text("Сховати") }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onResult(TestStatus.SKIPPED, "Пропущено майстром") },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Пропуск", color = StatusWarn, maxLines = 1, softWrap = false) }
+                        Button(
+                            onClick = { onResult(TestStatus.FAILED, "Виявлено дефект екрана") },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Дефект", maxLines = 1, softWrap = false) }
+                        Button(
+                            onClick = { onResult(TestStatus.PASSED, "Битих пікселів не виявлено") },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusPass, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Справний", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -188,12 +206,13 @@ fun DisplayPixelTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
 
 @Composable
 fun TouchGridTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
-    val cols = 6
-    val rows = 10
+    val cols = 10
+    val rows = 18
     val total = cols * rows
     val touched = remember { BooleanArray(total) }
     var touchedCount by remember { mutableIntStateOf(0) }
     var drawVersion by remember { mutableIntStateOf(0) }
+    var showMenu by remember { mutableStateOf(false) }
 
     fun markAt(x: Float, y: Float, width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
@@ -207,23 +226,23 @@ fun TouchGridTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> U
         }
     }
 
-    TestScaffold(
-        title = "Тачскрін ($touchedCount/$total)",
-        subtitle = "Проведіть пальцем по всіх квадратах сітки",
-        onBack = onBack,
-        onResult = { status, details ->
-            onResult(status, details ?: "Покриття: $touchedCount/$total")
-        }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, BorderStrong, RoundedCornerShape(12.dp))
                 .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        markAt(offset.x, offset.y, size.width, size.height)
-                    }
+                    detectTapGestures(
+                        onTap = { offset ->
+                            markAt(offset.x, offset.y, size.width, size.height)
+                        },
+                        onDoubleTap = {
+                            showMenu = !showMenu
+                        }
+                    )
                 }
                 .pointerInput(Unit) {
                     detectDragGestures { change, _ ->
@@ -232,30 +251,64 @@ fun TouchGridTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> U
                     }
                 }
         ) {
-            // Read drawVersion inside Draw phase to trigger redraw without recomposition
             val v = drawVersion
             if (v >= 0) {
                 val cellW = size.width / cols
                 val cellH = size.height / rows
-                val cellSize = Size(cellW, cellH)
+                val cellSize = Size(cellW + 1f, cellH + 1f)
                 for (r in 0 until rows) {
                     for (c in 0 until cols) {
-                        val active = touched[r * cols + c]
-                        val topLeft = Offset(c * cellW, r * cellH)
-                        drawRect(
-                            color = if (active) StatusPass.copy(alpha = 0.78f) else BgSurface,
-                            topLeft = topLeft,
-                            size = cellSize
-                        )
+                        if (touched[r * cols + c]) {
+                            drawRect(
+                                color = StatusPass.copy(alpha = 0.72f),
+                                topLeft = Offset(c * cellW, r * cellH),
+                                size = cellSize
+                            )
+                        }
                     }
                 }
-                for (c in 1 until cols) {
-                    val x = c * cellW
-                    drawLine(BorderSubtle, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f)
-                }
-                for (r in 1 until rows) {
-                    val y = r * cellH
-                    drawLine(BorderSubtle, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
+            }
+        }
+
+        if (showMenu) {
+            val pct = ((touchedCount * 100f) / total).toInt()
+            Surface(
+                color = BgSurface,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Тачскрін • Покриття: $pct% ($touchedCount/$total)", fontWeight = FontWeight.Bold, color = TextPrimary)
+                        TextButton(onClick = { showMenu = false }) { Text("Сховати") }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onResult(TestStatus.SKIPPED, "Пропущено ($pct%)") },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Пропуск", color = StatusWarn, maxLines = 1, softWrap = false) }
+                        Button(
+                            onClick = { onResult(TestStatus.FAILED, "Мертві зони ($pct%)") },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Дефект", maxLines = 1, softWrap = false) }
+                        Button(
+                            onClick = { onResult(TestStatus.PASSED, "Покриття: $pct%") },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusPass, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Справний", maxLines = 1, softWrap = false) }
+                    }
                 }
             }
         }
@@ -642,17 +695,22 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
 
     TestScaffold(
         title = "Зарядний порт (USB-C / PD)",
-        subtitle = "Підключіть кабель живлення та перевірте потужність",
+        subtitle = "Підключіть кабель живлення та перевірте ампери і вольтаж",
         onBack = onBack,
         onResult = { testStatus, details ->
-            onResult(testStatus, details ?: "$plugged • ${"%.1f".format(watts)} W (${currentMa} mA)")
+            val amps = currentMa / 1000.0
+            val volts = voltageMv / 1000.0
+            onResult(testStatus, details ?: "$plugged • ${"%.2f".format(watts)} W (${"%.2f".format(amps)} A / ${"%.2f".format(volts)} V)")
         }
     ) {
+        val amps = currentMa / 1000.0
+        val volts = voltageMv / 1000.0
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SensorCard("Джерело живлення", plugged)
             SensorCard("Статус", status)
-            SensorCard("Потужність зарядки", "${"%.2f".format(watts)} W ${if (watts >= 15.0 && wasCharging) "(Швидка зарядка)" else ""}")
-            SensorCard("Струм / Напруга", "$currentMa mA • $voltageMv mV")
+            SensorCard("Струм (Ампери)", "${if (amps > 0) "+" else ""}${"%.2f".format(amps)} A")
+            SensorCard("Вольтаж", "${"%.2f".format(volts)} V ($voltageMv mV)")
+            SensorCard("Потужність зарядки", "${"%.2f".format(watts)} W ${if (watts >= 12.0 && wasCharging) "(Швидка зарядка)" else ""}")
         }
     }
 }
@@ -969,6 +1027,48 @@ fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
         }
     }.getOrDefault("Невідомо")
 
+    val signalSummary = remember(refreshTick) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val ss = tm.signalStrength
+                val cellList = ss?.cellSignalStrengths
+                val primary = cellList?.firstOrNull()
+                if (primary != null) {
+                    val dbm = primary.dbm
+                    val level = primary.level // 0..4
+                    val qualityLabel = when {
+                        dbm >= -85 -> "Відмінний ($level/4)"
+                        dbm >= -100 -> "Добрий ($level/4)"
+                        dbm >= -110 -> "Середній ($level/4)"
+                        else -> "Слабкий ($level/4)"
+                    }
+                    val extraDetails = when (primary) {
+                        is android.telephony.CellSignalStrengthLte -> {
+                            val rsrp = primary.rsrp
+                            val rsrq = primary.rsrq
+                            val snr = primary.rssnr
+                            val stability = when {
+                                snr == Int.MAX_VALUE -> if (rsrq != Int.MAX_VALUE && rsrq >= -12) "Стабільний" else "Помірний"
+                                snr >= 13 -> "Висока стабільність (SNR $snr dB)"
+                                snr >= 3 -> "Нормальна стабільність (SNR $snr dB)"
+                                else -> "Шум / можливі втрати (SNR $snr dB)"
+                            }
+                            val rsrpStr = if (rsrp != Int.MAX_VALUE) "RSRP: $rsrp dBm" else ""
+                            val rsrqStr = if (rsrq != Int.MAX_VALUE) "RSRQ: $rsrq dB" else ""
+                            listOfNotNull(rsrpStr.ifBlank { null }, rsrqStr.ifBlank { null }, stability).joinToString(" • ")
+                        }
+                        else -> "Рівень: $level/4"
+                    }
+                    "$dbm dBm • $qualityLabel\n$extraDetails"
+                } else {
+                    "Немає активного сигналу мережі"
+                }
+            } else {
+                "Потрібен Android 9+ для детального RSRP/SNR"
+            }
+        }.getOrDefault("Не вдалося зчитати параметри сигналу")
+    }
+
     val gpsEnabled = runCatching { locManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
     val lastLocation = remember(refreshTick) {
         runCatching {
@@ -989,16 +1089,24 @@ fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.verticalScroll(rememberScrollState())
         ) {
-            // Quick Toggles Row
+            // Quick Toggles Row (crash-safe with fallback)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            Intent(Settings.Panel.ACTION_WIFI)
-                        } else {
-                            Intent(Settings.ACTION_WIFI_SETTINGS)
+                        runCatching {
+                            val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                Intent(Settings.Panel.ACTION_WIFI)
+                            } else {
+                                Intent(Settings.ACTION_WIFI_SETTINGS)
+                            }
+                            panelLauncher.launch(panelIntent)
+                        }.onFailure {
+                            runCatching {
+                                panelLauncher.launch(Intent(Settings.ACTION_WIFI_SETTINGS))
+                            }.onFailure {
+                                android.widget.Toast.makeText(context, "Відкрийте Налаштування → Wi-Fi", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         }
-                        panelLauncher.launch(intent)
                     },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f)
@@ -1009,14 +1117,18 @@ fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
                 }
                 OutlinedButton(
                     onClick = {
-                        if (!btEnabled) {
-                            runCatching {
+                        runCatching {
+                            if (!btEnabled) {
                                 btLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-                            }.onFailure {
+                            } else {
                                 btLauncher.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                             }
-                        } else {
-                            btLauncher.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                        }.onFailure {
+                            runCatching {
+                                btLauncher.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }.onFailure {
+                                android.widget.Toast.makeText(context, "Відкрийте Налаштування → Bluetooth", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -1059,6 +1171,7 @@ fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
                 } else "Вимкнено"
             )
             SensorCard("Мобільний зв'язок та SIM", "Оператор: $operatorName • SIM: $simStateLabel • Тип: $netGen")
+            SensorCard("Сила та стабільність моб. мережі", signalSummary)
             SensorCard("Bluetooth", if (btEnabled) "Увімкнено ($btName) • Збережених пристроїв: $btPaired" else "Вимкнено")
             SensorCard(
                 "GPS / Навігація",

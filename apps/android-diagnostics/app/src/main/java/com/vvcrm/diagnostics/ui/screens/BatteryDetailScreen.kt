@@ -1,5 +1,6 @@
 package com.vvcrm.diagnostics.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -10,7 +11,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.vvcrm.diagnostics.diagnostics.BatteryCalibrationService
+import com.vvcrm.diagnostics.diagnostics.BatteryCalibrationState
 import com.vvcrm.diagnostics.diagnostics.SystemInfoCollector
 import com.vvcrm.diagnostics.model.SystemInfoSnapshot
 import com.vvcrm.diagnostics.ui.theme.*
@@ -37,6 +43,7 @@ fun BatteryDetailScreen(
 ) {
     val context = LocalContext.current
     var liveInfo by remember { mutableStateOf(initialInfo) }
+    var calState by remember { mutableStateOf(BatteryCalibrationService.readState(context)) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -44,12 +51,15 @@ fun BatteryDetailScreen(
                 SystemInfoCollector.collect(context)
             }
             liveInfo = updated
+            calState = BatteryCalibrationService.readState(context)
             delay(1000)
         }
     }
 
     val voltageV = liveInfo.batteryVoltageMv / 1000.0
     val currentMa = liveInfo.batteryCurrentMa
+    val currentAmps = currentMa?.let { it / 1000.0 }
+    val avgAmps = liveInfo.batteryAverageCurrentMa?.let { it / 1000.0 }
     val wattage = if (currentMa != null && liveInfo.batteryVoltageMv > 0) {
         voltageV * (abs(currentMa) / 1000.0)
     } else null
@@ -172,6 +182,98 @@ fun BatteryDetailScreen(
             }
         }
 
+        // Background Calibration Session Card (10% -> 100%)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgSurface)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Фоновий замір ємності (цикл 10% → 100%)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            Text(
+                "Працює у фоні навіть з вимкненим екраном (Foreground Service). Підключіть зарядку для точного розрахунку.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+
+            if (calState.isRunning || calState.elapsedSec > 0L) {
+                val mins = calState.elapsedSec / 60
+                val secs = calState.elapsedSec % 60
+                BatteryMetricRow("Прогрес заряду", "${calState.startPct}% → ${calState.currentPct}% (%02d:%02d)".format(mins, secs))
+                BatteryMetricRow("Набрано ємності", "+${calState.addedMah.toInt()} mAh")
+                calState.estimatedCapacityMah?.let { est ->
+                    BatteryMetricRow("Точна оцінка сесії", "$est mAh (${calState.estimatedHealthPct ?: 0}%)")
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!calState.isRunning) {
+                    Button(
+                        onClick = {
+                            val svcIntent = Intent(context, BatteryCalibrationService::class.java)
+                            ContextCompat.startForegroundService(context, svcIntent)
+                            calState = calState.copy(isRunning = true)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Запустити у фоні", maxLines = 1, softWrap = false)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val stopIntent = Intent(context, BatteryCalibrationService::class.java).apply {
+                                action = BatteryCalibrationService.ACTION_STOP
+                            }
+                            context.startService(stopIntent)
+                            calState = calState.copy(isRunning = false)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Зупинити", maxLines = 1, softWrap = false)
+                    }
+                }
+                if (!calState.isRunning && calState.elapsedSec > 0L) {
+                    OutlinedButton(
+                        onClick = {
+                            BatteryCalibrationService.resetState(context)
+                            calState = BatteryCalibrationState()
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Скинути")
+                    }
+                }
+            }
+            calState.estimatedHealthPct?.let { pct ->
+                FilledTonalButton(
+                    onClick = {
+                        onApplyHealthPct(pct)
+                        onBack()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Застосувати $pct% із фонового заміру в приймання")
+                }
+            }
+        }
+
         // Capacity & Wear Card
         Column(
             modifier = Modifier
@@ -207,14 +309,14 @@ fun BatteryDetailScreen(
             }
             BatteryMetricRow("Рівень заряду", "${liveInfo.batteryLevel}% (${liveInfo.batteryStatus})")
             BatteryMetricRow("Джерело живлення", liveInfo.batteryPlugged)
-            BatteryMetricRow("Напруга", "${liveInfo.batteryVoltageMv} mV (${"%.2f".format(voltageV)} V)")
+            BatteryMetricRow("Вольтаж", "${"%.2f".format(voltageV)} V (${liveInfo.batteryVoltageMv} mV)")
             BatteryMetricRow(
-                "Струм (Current Now)",
-                currentMa?.let { "${if (it > 0) "+" else ""}$it mA" } ?: "Недоступно"
+                "Струм (Ампери)",
+                currentAmps?.let { "${if (it > 0) "+" else ""}${"%.2f".format(it)} A" } ?: "Недоступно"
             )
             BatteryMetricRow(
-                "Середній струм (Avg)",
-                liveInfo.batteryAverageCurrentMa?.let { "${if (it > 0) "+" else ""}$it mA" } ?: "Недоступно"
+                "Середній струм",
+                avgAmps?.let { "${if (it > 0) "+" else ""}${"%.2f".format(it)} A" } ?: "Недоступно"
             )
             BatteryMetricRow(
                 "Потужність на АКБ (Wattage)",
