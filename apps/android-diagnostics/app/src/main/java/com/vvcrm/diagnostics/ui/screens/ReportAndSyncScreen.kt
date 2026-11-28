@@ -44,11 +44,15 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import com.vvcrm.diagnostics.diagnostics.CertificateGenerator
 import com.vvcrm.diagnostics.diagnostics.DiagnosticViewModel
 import com.vvcrm.diagnostics.diagnostics.SyncState
 import com.vvcrm.diagnostics.model.ConditionGrade
 import com.vvcrm.diagnostics.model.TestStatus
 import com.vvcrm.diagnostics.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
 @Composable
@@ -75,6 +79,7 @@ fun ReportAndSyncScreen(
     val apiKey by viewModel.apiKey.collectAsState()
     val syncState by viewModel.syncState.collectAsState()
 
+    val scope = rememberCoroutineScope()
     var showQrScanner by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
 
@@ -166,6 +171,35 @@ fun ReportAndSyncScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("JSON")
                 }
+            }
+            FilledTonalButton(
+                onClick = {
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            CertificateGenerator.saveCertificateToGallery(
+                                context = context,
+                                systemInfo = systemInfo,
+                                tests = tests,
+                                ramLabel = ramLabel,
+                                storageLabel = storageLabel,
+                                batteryHealthPct = batteryHealthPct,
+                                imei = imei,
+                                salePrice = salePrice
+                            )
+                        }
+                        res.onSuccess { name ->
+                            Toast.makeText(context, "Сертифікат збережено в Галерею ($name)", Toast.LENGTH_LONG).show()
+                        }.onFailure { err ->
+                            Toast.makeText(context, "Помилка збереження: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Image, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Зберегти сертифікат у Галерею (PNG)", maxLines = 1, softWrap = false)
             }
         }
 

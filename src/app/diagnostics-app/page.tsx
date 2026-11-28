@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Download, Smartphone, QrCode, CheckCircle2, ShieldCheck, Copy, Check } from "lucide-react";
+import { Download, QrCode, CheckCircle2, ShieldCheck, Copy, Check } from "lucide-react";
 
 export default function DiagnosticsAppDownloadPage() {
   const [origin, setOrigin] = useState("");
@@ -27,7 +27,7 @@ export default function DiagnosticsAppDownloadPage() {
       width: 320,
       margin: 2,
       color: {
-        dark: "#1F2733",
+        dark: "#0B1D6B",
         light: "#FFFFFF",
       },
     })
@@ -50,33 +50,34 @@ export default function DiagnosticsAppDownloadPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#F8FAFC] text-[#1F2733] flex items-center justify-center p-4 sm:p-8">
-      <div className="w-full max-w-2xl rounded-2xl border border-[#E5E9F0] bg-white p-6 sm:p-8 shadow-sm">
+    <main className="min-h-screen bg-[#F6F8FC] text-[#0B1220] flex items-center justify-center p-4 sm:p-8">
+      <div className="w-full max-w-2xl rounded-2xl border border-[#DDE4F0] bg-white p-6 sm:p-8 shadow-sm">
         <div className="flex items-center gap-3.5 mb-6">
-          <div className="h-12 w-12 rounded-xl bg-[#0E7C86]/10 border border-[#0E7C86]/20 flex items-center justify-center text-[#0E7C86]">
-            <Smartphone className="h-6 w-6" />
+          <div className="h-12 w-12 rounded-xl bg-white border-2 border-[#93C901] flex items-center justify-center font-extrabold text-lg tracking-tight shrink-0">
+            <span className="text-[#93C901]">M</span>
+            <span className="text-[#1338BE]">M</span>
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1F2733]">
-              VV Diagnostics для Android
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1220]">
+              МобіМаркет Діагностика (Android)
             </h1>
-            <p className="text-sm text-[#647084]">
-              Діагностика та приймання техніки на продаж у VV CRM • v1.0.0 (R8 Release)
+            <p className="text-sm text-[#475569]">
+              Перевірка пристроїв, АКБ, CPU та приймання на продаж у VV CRM • R8 Release
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
           {/* QR Code Box */}
-          <div className="flex flex-col items-center rounded-xl border border-[#E5E9F0] bg-[#F3F5F8] p-5">
+          <div className="flex flex-col items-center rounded-xl border border-[#DDE4F0] bg-[#EDF1FA] p-5">
             <div className="flex items-center gap-2 mb-3">
               <button
                 type="button"
                 onClick={() => setQrMode("apk")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   qrMode === "apk"
-                    ? "bg-[#0E7C86] text-white"
-                    : "bg-white text-[#647084] border border-[#E5E9F0] hover:text-[#1F2733]"
+                    ? "bg-[#1338BE] text-white"
+                    : "bg-white text-[#475569] border border-[#DDE4F0] hover:text-[#0B1220]"
                 }`}
               >
                 Пряме завантаження APK
@@ -86,30 +87,30 @@ export default function DiagnosticsAppDownloadPage() {
                 onClick={() => setQrMode("page")}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   qrMode === "page"
-                    ? "bg-[#0E7C86] text-white"
-                    : "bg-white text-[#647084] border border-[#E5E9F0] hover:text-[#1F2733]"
+                    ? "bg-[#1338BE] text-white"
+                    : "bg-white text-[#475569] border border-[#DDE4F0] hover:text-[#0B1220]"
                 }`}
               >
                 Ця сторінка
               </button>
             </div>
 
-            <div className="bg-white p-3 rounded-xl border border-[#E5E9F0]">
+            <div className="bg-white p-3 rounded-xl border border-[#DDE4F0]">
               {qrDataUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={qrDataUrl}
-                  alt="QR-код для завантаження VV Diagnostics APK"
+                  alt="QR-код для завантаження МобіМаркет Діагностика APK"
                   className="w-56 h-56 object-contain"
                 />
               ) : (
-                <div className="w-56 h-56 flex items-center justify-center text-[#8390A3]">
+                <div className="w-56 h-56 flex items-center justify-center text-[#64748B]">
                   <QrCode className="h-12 w-12 animate-pulse" />
                 </div>
               )}
             </div>
 
-            <p className="mt-3 text-xs text-[#647084] text-center">
+            <p className="mt-3 text-xs text-[#475569] text-center">
               Наведіть камеру Android-пристрою на QR-код, щоб завантажити застосунок
             </p>
           </div>
@@ -119,7 +120,7 @@ export default function DiagnosticsAppDownloadPage() {
             <a
               href="/downloads/vv-diagnostics.apk"
               download="vv-diagnostics.apk"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0E7C86] hover:bg-[#0B666E] transition px-5 py-3.5 text-sm font-semibold text-white"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1338BE] hover:bg-[#0B5FFF] transition px-5 py-3.5 text-sm font-semibold text-white"
             >
               <Download className="h-4 w-4" />
               Завантажити APK
@@ -128,7 +129,7 @@ export default function DiagnosticsAppDownloadPage() {
             <button
               type="button"
               onClick={handleCopyUrl}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#D5DCE6] bg-white hover:bg-[#F1F4F8] transition px-4 py-2.5 text-xs font-medium text-[#1F2733]"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#C5D1E5] bg-white hover:bg-[#EEF3FF] transition px-4 py-2.5 text-xs font-medium text-[#0B1220]"
             >
               {copied ? (
                 <>
@@ -137,14 +138,14 @@ export default function DiagnosticsAppDownloadPage() {
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4 text-[#647084]" />
+                  <Copy className="h-4 w-4 text-[#475569]" />
                   Скопіювати посилання для QR
                 </>
               )}
             </button>
 
-            <div className="rounded-xl border border-[#E5E9F0] bg-[#F3F5F8] p-4 space-y-2.5 text-xs text-[#1F2733]">
-              <div className="flex items-center gap-2 font-semibold text-[#0B5E65]">
+            <div className="rounded-xl border border-[#DDE4F0] bg-[#EDF1FA] p-4 space-y-2.5 text-xs text-[#0B1220]">
+              <div className="flex items-center gap-2 font-semibold text-[#1338BE]">
                 <ShieldCheck className="h-4 w-4" />
                 Як встановити на Android:
               </div>
@@ -158,7 +159,7 @@ export default function DiagnosticsAppDownloadPage() {
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Підключення до VV CRM вже вшите всередину — після тесту вкажіть ціну та прийміть товар на склад.</span>
+                <span>Після перевірки збережіть PNG-сертифікат у Галерею або прийміть товар на склад VV CRM.</span>
               </div>
             </div>
           </div>

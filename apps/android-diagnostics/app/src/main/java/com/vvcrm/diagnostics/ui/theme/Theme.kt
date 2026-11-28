@@ -5,48 +5,55 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// VV CRM v3 Design System ("Warm workshop, cool tool" - DESIGN.md)
-val BgPrimary = Color(0xFFF8FAFC)
-val BgSurface = Color(0xFFFFFFFF)
-val BgSecondary = Color(0xFFF3F5F8)
-val BgHover = Color(0xFFF1F4F8)
-val BorderSubtle = Color(0xFFE5E9F0)
-val BorderStrong = Color(0xFFD5DCE6)
+// MobiMarket / VV CRM Brand System (src/app/globals.css + MOBIMARKET_AI_DESIGN_PROMPT.md)
+val BgPrimary = Color(0xFFF6F8FC)       // --mm-bg (Ice Blue)
+val BgSurface = Color(0xFFFFFFFF)       // --mm-surface (Pure White)
+val BgSecondary = Color(0xFFEDF1FA)     // --mm-shell (Soft Ice-Blue Shell)
+val BgHover = Color(0xFFEEF3FF)         // --mm-blue-tint
+val BorderSubtle = Color(0xFFDDE4F0)    // --mm-border
+val BorderStrong = Color(0xFFC5D1E5)    // --color-border-strong
 
-val TextPrimary = Color(0xFF1F2733)
-val TextSecondary = Color(0xFF647084)
-val TextFaint = Color(0xFF8390A3)
+val TextPrimary = Color(0xFF0B1220)     // --mm-ink (Midnight Navy)
+val TextSecondary = Color(0xFF475569)   // --mm-muted
+val TextFaint = Color(0xFF64748B)       // --color-faint
 
-// Single Teal Accent
-val AccentTeal = Color(0xFF0E7C86)
-val AccentTealHover = Color(0xFF0B666E)
-val AccentTealSubtle = Color(0x1F0E7C86)
-val AccentTealInk = Color(0xFF0B5E65)
+// Primary Accent: Electric Cobalt Blue + Electric Lime
+val AccentCobalt = Color(0xFF1338BE)    // --mm-blue
+val AccentCobaltVivid = Color(0xFF0B5FFF)
+val AccentCobaltSubtle = Color(0x171338BE)
+val AccentLime = Color(0xFF93C901)      // --mm-lime
+val AccentLimeTint = Color(0xFFF1F8DC)  // --mm-lime-tint
 
-// Inverse Surface (single dark KPI plate per screen)
-val InverseSurface = Color(0xFF1F2733)
-val InverseElevated = Color(0xFF2A3444)
-val InverseBorder = Color(0xFF394558)
-val InverseInk = Color(0xFFF8FAFC)
-val InverseMuted = Color(0xFF94A3B8)
-val AccentOnInverse = Color(0xFF2DD4BF)
+// Backward-compatible aliases pointing to Cobalt Blue
+val AccentTeal = AccentCobalt
+val AccentTealHover = AccentCobaltVivid
+val AccentTealSubtle = AccentCobaltSubtle
+val AccentTealInk = AccentCobalt
+
+// Inverse Surface (Deep Cobalt Navy Slab + Electric Lime telemetry)
+val InverseSurface = Color(0xFF0B1D6B)  // --color-inverse-surface
+val InverseElevated = Color(0xFF122B8A) // --color-inverse-elevated
+val InverseBorder = Color(0x24FFFFFF)   // --color-inverse-border
+val InverseInk = Color(0xFFFFFFFF)      // --color-inverse-ink
+val InverseMuted = Color(0xFFC7D6FA)    // --color-inverse-muted
+val AccentOnInverse = Color(0xFF93C901) // --color-accent-on-inverse (Electric Lime)
 
 // Semantic Colors
 val StatusPass = Color(0xFF16A34A)
-val StatusPassBg = Color(0x1716A34A)
+val StatusPassBg = Color(0x1F16A34A)
 val StatusFail = Color(0xFFDC2626)
-val StatusFailBg = Color(0x17DC2626)
+val StatusFailBg = Color(0x1FDC2626)
 val StatusWarn = Color(0xFFD97706)
-val StatusWarnBg = Color(0x17D97706)
-val StatusInfo = Color(0xFF2563EB)
+val StatusWarnBg = Color(0x24D97706)
+val StatusInfo = Color(0xFF0B5FFF)
 val StatusNeutral = Color(0xFF64748B)
 val StatusNeutralBg = Color(0x1464748B)
 
 private val LightColorScheme = lightColorScheme(
-    primary = AccentTeal,
+    primary = AccentCobalt,
     onPrimary = Color.White,
-    secondary = AccentTealInk,
-    onSecondary = Color.White,
+    secondary = AccentLime,
+    onSecondary = TextPrimary,
     background = BgPrimary,
     onBackground = TextPrimary,
     surface = BgSurface,

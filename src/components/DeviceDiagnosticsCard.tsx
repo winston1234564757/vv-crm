@@ -1,0 +1,157 @@
+"use client";
+
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { ShieldCheck, AlertTriangle, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
+
+type DiagnosticResultItem = {
+  id: string;
+  name: string;
+  category: string;
+  status: "passed" | "failed" | "skipped" | "pending";
+  details?: string | null;
+};
+
+type DiagnosticRecord = {
+  id: string;
+  created_at: string;
+  overall_status: string;
+  passed_count: number;
+  failed_count: number;
+  skipped_count: number;
+  battery_level: number | null;
+  battery_health: string | null;
+  battery_temp_c: number | null;
+  is_rooted: boolean;
+  bootloader_status: string | null;
+  results: DiagnosticResultItem[];
+  system_info: Record<string, unknown>;
+};
+
+export function DeviceDiagnosticsCard({
+  deviceId,
+  imei,
+}: {
+  deviceId: string;
+  imei?: string | null;
+}) {
+  const { data, isPending } = useQuery<{ diagnostics: DiagnosticRecord[] }>({
+    queryKey: ["device-diagnostics", deviceId, imei ?? ""],
+    queryFn: async () => {
+      const params = new URLSearchParams({ device_id: deviceId });
+      const res = await fetch(`/api/diagnostics?${params.toString()}`);
+      if (!res.ok) throw new Error("Не вдалося завантажити діагностику");
+      return res.json();
+    },
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
+  const latest = data?.diagnostics?.[0];
+
+  if (isPending) {
+    return (
+      <div className="card p-5 md:col-span-2">
+        <div className="h-5 w-48 bg-slate-200/70 rounded animate-pulse" />
+      </div>
+    );
+  }
+
+  if (!latest) {
+    return (
+      <div className="card p-5 md:col-span-2 flex items-center justify-between gap-3">
+        <div>
+          <h4 className="font-semibold text-text-primary">Діагностика APK</h4>
+          <p className="text-xs text-text-muted mt-0.5">
+            Звіт діагностики з Android-додатка ще не прив&apos;язано до цього пристрою.
+          </p>
+        </div>
+        <a
+          href="/diagnostics-app"
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs font-semibold text-[#1338BE] hover:underline shrink-0"
+        >
+          Відкрити QR для APK →
+        </a>
+      </div>
+    );
+  }
+
+  const sys = latest.system_info ?? {};
+  const widevine = typeof sys.widevineLevel === "string" ? sys.widevineLevel : null;
+  const knox = typeof sys.knoxWarrantyBit === "string" ? sys.knoxWarrantyBit : null;
+  const batPct = typeof sys.batteryHealthPct === "number" ? sys.batteryHealthPct : null;
+
+  return (
+    <div className="card p-5 space-y-4 md:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warm-border pb-3">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-[#1338BE]" />
+          <h4 className="font-semibold text-text-primary">Звіт діагностики APK</h4>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+              latest.failed_count > 0
+                ? "bg-rose/10 text-rose"
+                : "bg-emerald/10 text-emerald"
+            }`}
+          >
+            {latest.passed_count} справні • {latest.failed_count} дефектів
+          </span>
+        </div>
+        <span className="text-[11px] text-text-muted tabular">
+          {new Date(latest.created_at).toLocaleString("uk-UA")}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <div className="rounded-lg bg-warm-bg p-2.5">
+          <span className="text-text-muted block text-[11px]">Здоров&apos;я АКБ</span>
+          <span className="font-semibold text-text-primary">
+            {batPct !== null ? `${batPct}%` : latest.battery_health ?? "—"}
+          </span>
+        </div>
+        <div className="rounded-lg bg-warm-bg p-2.5">
+          <span className="text-text-muted block text-[11px]">Root / Bootloader</span>
+          <span className="font-semibold text-text-primary">
+            {latest.is_rooted ? "ROOT" : "Чистий"} • {latest.bootloader_status ?? "—"}
+          </span>
+        </div>
+        <div className="rounded-lg bg-warm-bg p-2.5">
+          <span className="text-text-muted block text-[11px]">Widevine DRM</span>
+          <span className="font-semibold text-text-primary">{widevine ?? "—"}</span>
+        </div>
+        <div className="rounded-lg bg-warm-bg p-2.5">
+          <span className="text-text-muted block text-[11px]">Knox</span>
+          <span className="font-semibold text-text-primary">{knox ?? "—"}</span>
+        </div>
+      </div>
+
+      {Array.isArray(latest.results) && latest.results.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {latest.results.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center justify-between gap-2 rounded-lg border border-warm-border/60 px-3 py-2 text-xs"
+            >
+              <div className="min-w-0">
+                <p className="font-medium text-text-primary truncate">{item.name}</p>
+                {item.details && (
+                  <p className="text-[11px] text-text-muted truncate">{item.details}</p>
+                )}
+              </div>
+              {item.status === "passed" ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald shrink-0" />
+              ) : item.status === "failed" ? (
+                <XCircle className="h-4 w-4 text-rose shrink-0" />
+              ) : item.status === "skipped" ? (
+                <AlertTriangle className="h-4 w-4 text-amber shrink-0" />
+              ) : (
+                <MinusCircle className="h-4 w-4 text-text-muted shrink-0" />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

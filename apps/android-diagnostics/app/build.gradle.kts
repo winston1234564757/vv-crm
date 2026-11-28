@@ -77,4 +77,5 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.biometric)
 }

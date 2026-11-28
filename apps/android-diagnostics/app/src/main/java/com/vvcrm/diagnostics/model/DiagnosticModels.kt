@@ -73,7 +73,16 @@ data class SystemInfoSnapshot(
     val bootloaderStatus: String,
     val usbDebuggingEnabled: Boolean,
     val suggestedRamLabel: String = "",
-    val suggestedStorageLabel: String = ""
+    val suggestedStorageLabel: String = "",
+    val widevineLevel: String = "Невідомо",
+    val knoxWarrantyBit: String = "N/A",
+    val mdmAdminCount: Int = 0,
+    val simSlotCount: Int = 1,
+    val hasEsim: Boolean = false,
+    val hasNfc: Boolean = false,
+    val nfcEnabled: Boolean = false,
+    val biometricStatus: String = "Невідомо",
+    val cameraCount: Int = 0
 )
 
 @Serializable

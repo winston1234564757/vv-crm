@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -29,7 +30,7 @@ import com.vvcrm.diagnostics.ui.screens.*
 import com.vvcrm.diagnostics.ui.theme.BgPrimary
 import com.vvcrm.diagnostics.ui.theme.VVDiagnosticsTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: DiagnosticViewModel by viewModels()
     private val volUpState = mutableStateOf(false)
@@ -115,6 +116,8 @@ class MainActivity : ComponentActivity() {
                             "audio_mic" -> MicrophoneTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                             "camera_back" -> CameraTestScreen(isFront = false, onBack = { navController.popBackStack() }, onResult = finish)
                             "camera_front" -> CameraTestScreen(isFront = true, onBack = { navController.popBackStack() }, onResult = finish)
+                            "hw_charging" -> ChargingTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "hw_biometrics" -> BiometricTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                             "hw_vibration" -> VibrationTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                             "hw_buttons" -> ButtonsTestScreen(
                                 volUpPressed = volUpState.value,

@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -26,16 +28,21 @@ import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -460,6 +467,7 @@ fun MicrophoneTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> 
     }
 }
 
+@androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
 @Composable
 fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
     val context = LocalContext.current
@@ -473,6 +481,30 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
     var torchOn by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+
+    // Enumerate rear camera modules (wide, main, tele) when !isFront
+    val rearModules = remember(isFront) {
+        if (isFront) emptyList()
+        else runCatching {
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            cm.cameraIdList.mapNotNull { id ->
+                val chars = cm.getCameraCharacteristics(id)
+                val facing = chars.get(CameraCharacteristics.LENS_FACING)
+                if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+                    val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                    val label = when {
+                        focal == null -> "Модуль #$id"
+                        focal < 3.0f -> "Ширик #$id (${"%.1f".format(focal)}мм)"
+                        focal > 6.5f -> "Телевік #$id (${"%.1f".format(focal)}мм)"
+                        else -> "Осн. #$id (${"%.1f".format(focal)}мм)"
+                    }
+                    id to label
+                } else null
+            }
+        }.getOrDefault(emptyList())
+    }
+    var selectedCameraId by remember { mutableStateOf(rearModules.firstOrNull()?.first) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -480,11 +512,33 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
         }
     }
 
+    LaunchedEffect(selectedCameraId, cameraProvider, previewViewRef, hasPermission) {
+        val provider = cameraProvider ?: return@LaunchedEffect
+        val pv = previewViewRef ?: return@LaunchedEffect
+        if (!hasPermission) return@LaunchedEffect
+        val previewBuilder = Preview.Builder()
+        if (!isFront && selectedCameraId != null) {
+            Camera2Interop.Extender(previewBuilder).setPhysicalCameraId(selectedCameraId!!)
+        }
+        val preview = previewBuilder.build().also {
+            it.surfaceProvider = pv.surfaceProvider
+        }
+        val selector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        runCatching {
+            provider.unbindAll()
+            boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
+            torchOn = false
+        }
+    }
+
     TestScaffold(
-        title = if (isFront) "Фронтальна камера" else "Основна камера та спалах",
-        subtitle = "Перевірте фокус, картинку та спалах",
+        title = if (isFront) "Фронтальна камера" else "Усі модулі основної камери (${rearModules.size})",
+        subtitle = if (isFront) "Перевірте фокус та картинку" else "Перемикайте об'єктиви та перевірте спалах",
         onBack = onBack,
-        onResult = onResult
+        onResult = { status, details ->
+            val extra = if (!isFront && rearModules.isNotEmpty()) "Модулів: ${rearModules.size}" else null
+            onResult(status, details ?: extra)
+        }
     ) {
         if (!hasPermission) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -493,44 +547,197 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
                 }
             }
         } else {
-            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
-                AndroidView(
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                        cameraProviderFuture.addListener({
-                            val provider = cameraProviderFuture.get()
-                            cameraProvider = provider
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = previewView.surfaceProvider
-                            }
-                            val selector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                            runCatching {
-                                provider.unbindAll()
-                                boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
-                        previewView
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (!isFront) {
-                    Button(
-                        onClick = {
-                            torchOn = !torchOn
-                            boundCamera?.cameraControl?.enableTorch(torchOn)
-                        },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (torchOn) StatusWarn else InverseSurface,
-                            contentColor = Color.White
-                        )
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isFront && rearModules.size > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Rounded.FlashlightOn, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (torchOn) "Вимкнути спалах" else "Увімкнути спалах")
+                        rearModules.forEach { (id, label) ->
+                            FilterChip(
+                                selected = selectedCameraId == id,
+                                onClick = { selectedCameraId = id },
+                                label = { Text(label, maxLines = 1, softWrap = false) }
+                            )
+                        }
                     }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
+                    AndroidView(
+                        factory = { ctx ->
+                            val previewView = PreviewView(ctx)
+                            previewViewRef = previewView
+                            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                            cameraProviderFuture.addListener({
+                                cameraProvider = cameraProviderFuture.get()
+                            }, ContextCompat.getMainExecutor(ctx))
+                            previewView
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (!isFront) {
+                        Button(
+                            onClick = {
+                                torchOn = !torchOn
+                                boundCamera?.cameraControl?.enableTorch(torchOn)
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (torchOn) StatusWarn else InverseSurface,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Rounded.FlashlightOn, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (torchOn) "Вимкнути спалах" else "Увімкнути спалах")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    var plugged by remember { mutableStateOf("Очікування...") }
+    var status by remember { mutableStateOf("—") }
+    var currentMa by remember { mutableIntStateOf(0) }
+    var voltageMv by remember { mutableIntStateOf(0) }
+    var watts by remember { mutableDoubleStateOf(0.0) }
+    var wasCharging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            withContext(Dispatchers.IO) {
+                val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val p = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+                val st = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val v = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                val c = runCatching { (bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000L).toInt() }.getOrDefault(0)
+
+                plugged = when (p) {
+                    BatteryManager.BATTERY_PLUGGED_AC -> "AC (Мережевий блок)"
+                    BatteryManager.BATTERY_PLUGGED_USB -> "USB (ПК / Павербанк)"
+                    BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Бездротова зарядка"
+                    else -> "Кабель не підключено"
+                }
+                status = when (st) {
+                    BatteryManager.BATTERY_STATUS_CHARGING -> "Заряджається"
+                    BatteryManager.BATTERY_STATUS_FULL -> "Повністю заряджено"
+                    else -> "Розряджається"
+                }
+                if (p != 0) wasCharging = true
+                voltageMv = v
+                currentMa = c
+                watts = (v / 1000.0) * (abs(c) / 1000.0)
+            }
+            delay(500)
+        }
+    }
+
+    TestScaffold(
+        title = "Зарядний порт (USB-C / PD)",
+        subtitle = "Підключіть кабель живлення та перевірте потужність",
+        onBack = onBack,
+        onResult = { testStatus, details ->
+            onResult(testStatus, details ?: "$plugged • ${"%.1f".format(watts)} W (${currentMa} mA)")
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SensorCard("Джерело живлення", plugged)
+            SensorCard("Статус", status)
+            SensorCard("Потужність зарядки", "${"%.2f".format(watts)} W ${if (watts >= 15.0 && wasCharging) "(Швидка зарядка)" else ""}")
+            SensorCard("Струм / Напруга", "$currentMa mA • $voltageMv mV")
+        }
+    }
+}
+
+@Composable
+fun BiometricTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    val bioManager = remember { BiometricManager.from(context) }
+    val authCode = remember {
+        runCatching {
+            bioManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        }.getOrDefault(BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE)
+    }
+    var promptStatus by remember {
+        mutableStateOf(
+            when (authCode) {
+                BiometricManager.BIOMETRIC_SUCCESS -> "Сенсор готовий — натисніть «Запустити перевірку»"
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "Сенсор присутній, але відбиток не додано (норма для скинутого телефона)"
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> "Апаратний сканер відсутній"
+                else -> "Сканер недоступний (код $authCode)"
+            }
+        )
+    }
+
+    fun launchBiometricPrompt() {
+        val act = activity ?: return
+        val executor = ContextCompat.getMainExecutor(act)
+        val prompt = BiometricPrompt(
+            act,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    promptStatus = "УСПІХ: Біометрія спрацювала коректно!"
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    promptStatus = "Помилка/Скасовано: $errString"
+                }
+                override fun onAuthenticationFailed() {
+                    promptStatus = "Не розпізнано — спробуйте ще раз"
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Перевірка біометрії")
+            .setSubtitle("Прикладіть палець або подивіться в камеру")
+            .setNegativeButtonText("Скасувати")
+            .build()
+        prompt.authenticate(info)
+    }
+
+    TestScaffold(
+        title = "Біометрія (відбиток / обличчя)",
+        subtitle = "Перевірка апаратного сканера безпеки",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: promptStatus)
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            SensorCard("Статус сканера", promptStatus)
+            Spacer(Modifier.height(16.dp))
+            if (authCode == BiometricManager.BIOMETRIC_SUCCESS) {
+                Button(
+                    onClick = ::launchBiometricPrompt,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Запустити перевірку відбитка")
+                }
+            } else if (authCode == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Відкрити налаштування безпеки")
                 }
             }
         }

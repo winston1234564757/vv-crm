@@ -2,19 +2,26 @@ package com.vvcrm.diagnostics.diagnostics
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
+import android.media.MediaDrm
+import android.nfc.NfcAdapter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.telephony.euicc.EuiccManager
+import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import com.vvcrm.diagnostics.model.SystemInfoSnapshot
 import java.io.File
+import java.util.UUID
 import kotlin.math.roundToInt
 
 object SystemInfoCollector {
@@ -167,6 +174,50 @@ object SystemInfoCollector {
             else -> "Unknown"
         }
 
+        // P1 Passive Security & Hardware Checks
+        val widevineLevel = readWidevineLevel()
+        val warrantyBit = getSystemPropertyReflection("ro.boot.warranty_bit")
+        val knoxWarrantyBit = when (warrantyBit) {
+            "0" -> "0x0 (Чистий)"
+            "1" -> "0x1 (Зірваний)"
+            else -> "N/A"
+        }
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+        val mdmAdminCount = runCatching { dpm?.activeAdmins?.size ?: 0 }.getOrDefault(0)
+
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val simSlotCount = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) tm?.activeModemCount ?: 1
+            else @Suppress("DEPRECATION") tm?.phoneCount ?: 1
+        }.getOrDefault(1)
+
+        val hasEsim = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                (context.getSystemService(Context.EUICC_SERVICE) as? EuiccManager)?.isEnabled == true
+            }.getOrDefault(false)
+        } else false
+
+        val nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
+        val hasNfc = nfcAdapter != null
+        val nfcEnabled = nfcAdapter?.isEnabled == true
+
+        val bioManager = BiometricManager.from(context)
+        val bioCode = runCatching {
+            bioManager.canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+            )
+        }.getOrDefault(BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE)
+        val biometricStatus = when (bioCode) {
+            BiometricManager.BIOMETRIC_SUCCESS -> "Готовий (налаштований)"
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "Є сенсор (не налаштовано)"
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> "Відсутній"
+            else -> "Недоступний"
+        }
+
+        val cameraCount = runCatching {
+            (context.getSystemService(Context.CAMERA_SERVICE) as CameraManager).cameraIdList.size
+        }.getOrDefault(0)
+
         return SystemInfoSnapshot(
             brand = Build.BRAND.replaceFirstChar { it.uppercase() },
             model = Build.MODEL,
@@ -202,8 +253,27 @@ object SystemInfoCollector {
             bootloaderStatus = bootloaderStatus,
             usbDebuggingEnabled = adbEnabled,
             suggestedRamLabel = guessRamBucket(ramTotalGb),
-            suggestedStorageLabel = guessStorageBucket(storageTotalGb)
+            suggestedStorageLabel = guessStorageBucket(storageTotalGb),
+            widevineLevel = widevineLevel,
+            knoxWarrantyBit = knoxWarrantyBit,
+            mdmAdminCount = mdmAdminCount,
+            simSlotCount = simSlotCount,
+            hasEsim = hasEsim,
+            hasNfc = hasNfc,
+            nfcEnabled = nfcEnabled,
+            biometricStatus = biometricStatus,
+            cameraCount = cameraCount
         )
+    }
+
+    private fun readWidevineLevel(): String {
+        val widevineUuid = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
+        return runCatching {
+            val drm = MediaDrm(widevineUuid)
+            val level = drm.getPropertyString("securityLevel")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) drm.close() else @Suppress("DEPRECATION") drm.release()
+            level.ifBlank { "Невідомо" }
+        }.getOrDefault("Не підтримується")
     }
 
     private fun guessRamBucket(gb: Double): String = when {

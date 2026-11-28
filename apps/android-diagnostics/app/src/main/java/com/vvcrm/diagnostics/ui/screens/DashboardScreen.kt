@@ -63,25 +63,45 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "VV CRM • ПРИЙМАННЯ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AccentOnInverse,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${systemInfo.brand} ${systemInfo.model}",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = InverseInk
-                        )
-                        Text(
-                            text = "Android ${systemInfo.androidVersion} (SDK ${systemInfo.sdkInt}) • ${systemInfo.cpuAbi}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InverseMuted
-                        )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // MobiMarket MM Brand Capsule
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .border(1.5.dp, AccentLime, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row {
+                                Text("M", color = AccentLime, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                                Text("M", color = AccentCobalt, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "МОБІМАРКЕТ • ПРИЙМАННЯ",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentOnInverse,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "${systemInfo.brand} ${systemInfo.model}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = InverseInk
+                            )
+                            Text(
+                                text = "Android ${systemInfo.androidVersion} (SDK ${systemInfo.sdkInt}) • ${systemInfo.cpuAbi}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InverseMuted
+                            )
+                        }
                     }
                     IconButton(onClick = onRefreshSystemInfo) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Оновити", tint = AccentOnInverse)
@@ -222,6 +242,58 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // Passive P1 Security & Modules Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BgSurface)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Безпека та модулі (автоперевірка)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpecChip(
+                        label = "Widevine DRM",
+                        value = systemInfo.widevineLevel,
+                        highlight = if (systemInfo.widevineLevel == "L1") StatusPass else StatusWarn,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SpecChip(
+                        label = "Knox / MDM",
+                        value = if (systemInfo.mdmAdminCount > 0) "MDM: ${systemInfo.mdmAdminCount}" else systemInfo.knoxWarrantyBit,
+                        highlight = if (systemInfo.mdmAdminCount > 0 || systemInfo.knoxWarrantyBit.contains("0x1")) StatusFail else StatusPass,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpecChip(
+                        label = "SIM / eSIM",
+                        value = "${systemInfo.simSlotCount} SIM • eSIM: ${if (systemInfo.hasEsim) "Так" else "Ні"}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SpecChip(
+                        label = "NFC / Камери",
+                        value = "NFC: ${if (systemInfo.hasNfc) (if (systemInfo.nfcEnabled) "ВКЛ" else "Є") else "Ні"} • ${systemInfo.cameraCount} модулів",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                SpecChip(
+                    label = "Біометрія (відбиток / обличчя)",
+                    value = systemInfo.biometricStatus,
+                    highlight = if (systemInfo.biometricStatus.contains("Відсутній") || systemInfo.biometricStatus.contains("Недоступний")) StatusFail else StatusPass,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

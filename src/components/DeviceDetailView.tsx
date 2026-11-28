@@ -6,6 +6,8 @@ import {
   IconEdit, IconDevice, IconFinance, IconBox, IconRepair
 } from "./icons";
 import Drawer from "@/components/ui/Drawer";
+import { AttachPartModal } from "./forms/device/AttachPartModal";
+import { DeviceDiagnosticsCard } from "./DeviceDiagnosticsCard";
 
 type DeviceDetailViewProps = {
   device: {
@@ -85,6 +87,7 @@ const typeLabels: Record<string, string> = {
 export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDetailViewProps) {
   const router = useRouter();
   const [activePhoto, setActivePhoto] = useState<string | null>(null);
+  const [isAttachPartOpen, setIsAttachPartOpen] = useState(false);
 
   const totalCost = device.cost_price + (device.repair_cost || 0);
   const margin = device.price - totalCost;
@@ -124,6 +127,14 @@ export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDeta
           </p>
         </div>
         <div className="flex gap-2">
+          {device.status === "in_stock" && (
+            <button
+              onClick={() => setIsAttachPartOpen(true)}
+              className="btn-press flex items-center gap-1.5 rounded-xl border border-warm-border bg-surface hover:bg-warm-hover px-4 py-2.5 text-xs font-semibold text-text-primary transition-colors cursor-pointer"
+            >
+              <IconRepair size={14} /> Встановити деталь
+            </button>
+          )}
           {device.status === "in_stock" && onSell && (
             <button
               onClick={onSell}
@@ -377,18 +388,29 @@ export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDeta
             </div>
           </div>
         )}
+
+        <DeviceDiagnosticsCard deviceId={device.id} imei={device.imei} />
       </div>
 
       {/* Photo zoom overlay */}
       {activePhoto && (
         <div 
-          className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm cursor-zoom-out"
           onClick={() => setActivePhoto(null)}
         >
-          <img src={activePhoto} alt="Device Zoomed" className="max-w-full max-h-full rounded-lg object-contain" />
+          <img 
+            src={activePhoto} 
+            alt="Full size" 
+            className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+          />
         </div>
       )}
 
+      <AttachPartModal
+        isOpen={isAttachPartOpen}
+        onClose={() => setIsAttachPartOpen(false)}
+        deviceId={device.id}
+      />
     </div>
   );
 }
