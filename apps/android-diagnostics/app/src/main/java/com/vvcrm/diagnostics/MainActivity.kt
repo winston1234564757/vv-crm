@@ -1,0 +1,116 @@
+package com.vvcrm.diagnostics
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.vvcrm.diagnostics.diagnostics.DiagnosticViewModel
+import com.vvcrm.diagnostics.ui.screens.*
+import com.vvcrm.diagnostics.ui.theme.BgPrimary
+import com.vvcrm.diagnostics.ui.theme.VVDiagnosticsTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: DiagnosticViewModel by viewModels()
+    private val volUpState = mutableStateOf(false)
+    private val volDownState = mutableStateOf(false)
+    private var interceptVolumeKeys = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            VVDiagnosticsTheme {
+                val navController = rememberNavController()
+                val systemInfo by viewModel.systemInfo.collectAsStateWithLifecycle()
+                val tests by viewModel.tests.collectAsStateWithLifecycle()
+
+                NavHost(
+                    navController = navController,
+                    startDestination = "dashboard",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BgPrimary)
+                        .safeDrawingPadding()
+                ) {
+                    composable("dashboard") {
+                        interceptVolumeKeys = false
+                        DashboardScreen(
+                            systemInfo = systemInfo,
+                            tests = tests,
+                            onRefreshSystemInfo = { viewModel.refreshSystemInfo() },
+                            onOpenTest = { item ->
+                                if (item.id == "hw_buttons") {
+                                    volUpState.value = false
+                                    volDownState.value = false
+                                }
+                                navController.navigate("test/${item.id}")
+                            },
+                            onResetAll = { viewModel.resetAllTests() },
+                            onOpenReport = { navController.navigate("report") }
+                        )
+                    }
+
+                    composable("test/{testId}") { backStackEntry ->
+                        val testId = backStackEntry.arguments?.getString("testId") ?: return@composable
+                        interceptVolumeKeys = (testId == "hw_buttons")
+                        val finish: (com.vvcrm.diagnostics.model.TestStatus, String?) -> Unit = { status, details ->
+                            viewModel.markTest(testId, status, details)
+                            navController.popBackStack()
+                        }
+                        when (testId) {
+                            "display_pixels" -> DisplayPixelTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "display_touch" -> TouchGridTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "audio_speaker" -> AudioSpeakerTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "audio_mic" -> MicrophoneTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "camera_back" -> CameraTestScreen(isFront = false, onBack = { navController.popBackStack() }, onResult = finish)
+                            "camera_front" -> CameraTestScreen(isFront = true, onBack = { navController.popBackStack() }, onResult = finish)
+                            "hw_vibration" -> VibrationTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "hw_buttons" -> ButtonsTestScreen(
+                                volUpPressed = volUpState.value,
+                                volDownPressed = volDownState.value,
+                                onBack = { navController.popBackStack() },
+                                onResult = finish
+                            )
+                            "sensors_motion" -> SensorsTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                            "conn_network" -> ConnectivityTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
+                        }
+                    }
+
+                    composable("report") {
+                        interceptVolumeKeys = false
+                        ReportAndSyncScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (interceptVolumeKeys) {
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                volUpState.value = true
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                volDownState.value = true
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+}

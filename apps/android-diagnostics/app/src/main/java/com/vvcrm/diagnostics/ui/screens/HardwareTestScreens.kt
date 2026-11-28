@@ -1,0 +1,699 @@
+package com.vvcrm.diagnostics.ui.screens
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.LocationManager
+import android.media.*
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.vvcrm.diagnostics.model.TestStatus
+import com.vvcrm.diagnostics.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.sin
+
+@Composable
+fun TestScaffold(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    onResult: (TestStatus, String?) -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgPrimary)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад", tint = TextPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(modifier = Modifier.weight(1f), content = content)
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onResult(TestStatus.SKIPPED, "Пропущено майстром") },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Пропуск", color = StatusWarn, fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = { onResult(TestStatus.FAILED, "Виявлено дефект") },
+                colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Дефект", fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = { onResult(TestStatus.PASSED, "Тест пройдено") },
+                colors = ButtonDefaults.buttonColors(containerColor = StatusPass, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Справний", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+fun DisplayPixelTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val colors = listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black, Color(0xFF808080))
+    val names = listOf("Червоний", "Зелений", "Синій", "Білий", "Чорний", "Сірий")
+    var index by remember { mutableIntStateOf(0) }
+    var finished by remember { mutableStateOf(false) }
+
+    if (!finished) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors[index])
+                .clickable {
+                    if (index < colors.lastIndex) index++ else finished = true
+                },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Text(
+                    text = "Колір: ${names[index]} (${index + 1}/${colors.size}) — торкніться екрана",
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+        }
+    } else {
+        TestScaffold(
+            title = "Екран та биті пікселі",
+            subtitle = "Усі базові кольори переглянуто",
+            onBack = onBack,
+            onResult = onResult
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Чи були биті пікселі, засвіти або вигорання?", color = TextPrimary, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = { index = 0; finished = false }, shape = RoundedCornerShape(10.dp)) {
+                        Text("Повторити перегляд")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TouchGridTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val cols = 6
+    val rows = 10
+    val total = cols * rows
+    val touched = remember { BooleanArray(total) }
+    var touchedCount by remember { mutableIntStateOf(0) }
+    var drawVersion by remember { mutableIntStateOf(0) }
+
+    fun markAt(x: Float, y: Float, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val c = ((x / width) * cols).toInt().coerceIn(0, cols - 1)
+        val r = ((y / height) * rows).toInt().coerceIn(0, rows - 1)
+        val idx = r * cols + c
+        if (!touched[idx]) {
+            touched[idx] = true
+            touchedCount++
+            drawVersion++
+        }
+    }
+
+    TestScaffold(
+        title = "Тачскрін ($touchedCount/$total)",
+        subtitle = "Проведіть пальцем по всіх квадратах сітки",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: "Покриття: $touchedCount/$total")
+        }
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, BorderStrong, RoundedCornerShape(12.dp))
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        markAt(offset.x, offset.y, size.width, size.height)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        markAt(change.position.x, change.position.y, size.width, size.height)
+                    }
+                }
+        ) {
+            // Read drawVersion inside Draw phase to trigger redraw without recomposition
+            val v = drawVersion
+            if (v >= 0) {
+                val cellW = size.width / cols
+                val cellH = size.height / rows
+                val cellSize = Size(cellW, cellH)
+                for (r in 0 until rows) {
+                    for (c in 0 until cols) {
+                        val active = touched[r * cols + c]
+                        val topLeft = Offset(c * cellW, r * cellH)
+                        drawRect(
+                            color = if (active) StatusPass.copy(alpha = 0.78f) else BgSurface,
+                            topLeft = topLeft,
+                            size = cellSize
+                        )
+                    }
+                }
+                for (c in 1 until cols) {
+                    val x = c * cellW
+                    drawLine(BorderSubtle, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f)
+                }
+                for (r in 1 until rows) {
+                    val y = r * cellH
+                    drawLine(BorderSubtle, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AudioSpeakerTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isPlaying by remember { mutableStateOf(false) }
+    var useEarpiece by remember { mutableStateOf(false) }
+
+    fun playTone(earpiece: Boolean) {
+        if (isPlaying) return
+        isPlaying = true
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                runCatching {
+                    audioManager.mode = if (earpiece) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = !earpiece
+
+                    val sampleRate = 44100
+                    val numSamples = sampleRate * 2
+                    val buffer = ShortArray(numSamples)
+                    val freq = if (earpiece) 520.0 else 440.0
+                    for (i in 0 until numSamples) {
+                        buffer[i] = (sin(2.0 * Math.PI * i / (sampleRate / freq)) * Short.MAX_VALUE * 0.6).toInt().toShort()
+                    }
+                    val usage = if (earpiece) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(usage)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(buffer.size * 2)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
+                    track.write(buffer, 0, buffer.size)
+                    track.play()
+                    delay(2100)
+                    track.stop()
+                    track.release()
+                }
+                runCatching { audioManager.mode = AudioManager.MODE_NORMAL }
+            }
+            isPlaying = false
+        }
+    }
+
+    TestScaffold(
+        title = "Динаміки",
+        subtitle = "Перевірте основний (гучномовець) та розмовний динамік",
+        onBack = onBack,
+        onResult = onResult
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Button(
+                onClick = { useEarpiece = false; playTone(false) },
+                enabled = !isPlaying,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(0.85f).height(48.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (isPlaying && !useEarpiece) "Відтворення..." else "Тест основного динаміка (440 Гц)")
+            }
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = { useEarpiece = true; playTone(true) },
+                enabled = !isPlaying,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(0.85f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.PhoneInTalk, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (isPlaying && useEarpiece) "Відтворення..." else "Тест розмовного динаміка (520 Гц)")
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+fun MicrophoneTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    var hasPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasPermission = it
+    }
+    var amplitude by remember { mutableFloatStateOf(0f) }
+    var peak by remember { mutableFloatStateOf(0f) }
+    var micStatus by remember { mutableStateOf("Ініціалізація мікрофона...") }
+
+    LaunchedEffect(hasPermission) {
+        if (!hasPermission) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            var recorder: AudioRecord? = null
+            var chosenRate = 44100
+            var chosenBufSize = 4096
+
+            for (rate in listOf(44100, 16000, 8000)) {
+                val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBuf > 0) {
+                    val bufSize = minBuf.coerceAtLeast(4096)
+                    val candidate = runCatching {
+                        AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize)
+                    }.getOrNull()
+                    if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                        recorder = candidate
+                        chosenRate = rate
+                        chosenBufSize = bufSize
+                        break
+                    } else {
+                        runCatching { candidate?.release() }
+                    }
+                }
+            }
+
+            if (recorder == null) {
+                micStatus = "Не вдалося відкрити мікрофон (зайнятий або недоступний)"
+                return@withContext
+            }
+
+            micStatus = "Мікрофон активний ($chosenRate Гц) — говоріть"
+            val buf = ShortArray(chosenBufSize / 2)
+            runCatching { recorder.startRecording() }.onFailure {
+                micStatus = "Помилка старту запису: ${it.message}"
+                runCatching { recorder.release() }
+                return@withContext
+            }
+
+            try {
+                while (isActive) {
+                    val read = recorder.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        var maxSample = 0
+                        for (i in 0 until read) {
+                            val v = abs(buf[i].toInt())
+                            if (v > maxSample) maxSample = v
+                        }
+                        val norm = (maxSample / 20000f).coerceIn(0f, 1f)
+                        amplitude = norm
+                        if (norm > peak) peak = norm
+                    }
+                    delay(40)
+                }
+            } finally {
+                runCatching { recorder.stop(); recorder.release() }
+            }
+        }
+    }
+
+    TestScaffold(
+        title = "Мікрофон",
+        subtitle = "Скажіть щось у мікрофон — шкала має реагувати",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: "Піковий рівень: ${(peak * 100).toInt()}%")
+        }
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (!hasPermission) {
+                Button(onClick = { launcher.launch(Manifest.permission.RECORD_AUDIO) }, shape = RoundedCornerShape(10.dp)) {
+                    Text("Надати дозвіл на мікрофон")
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgSurface)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(24.dp)
+                ) {
+                    Text(micStatus, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Рівень сигналу: ${(amplitude * 100).toInt()}%", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { amplitude },
+                        modifier = Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(9.dp)),
+                        color = if (amplitude > 0.12f) StatusPass else AccentTeal,
+                        trackColor = BgSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("Пік: ${(peak * 100).toInt()}%", color = AccentTealInk, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        hasPermission = it
+    }
+    var torchOn by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { cameraProvider?.unbindAll() }
+        }
+    }
+
+    TestScaffold(
+        title = if (isFront) "Фронтальна камера" else "Основна камера та спалах",
+        subtitle = "Перевірте фокус, картинку та спалах",
+        onBack = onBack,
+        onResult = onResult
+    ) {
+        if (!hasPermission) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, shape = RoundedCornerShape(10.dp)) {
+                    Text("Надати дозвіл на камеру")
+                }
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+                AndroidView(
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx)
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        cameraProviderFuture.addListener({
+                            val provider = cameraProviderFuture.get()
+                            cameraProvider = provider
+                            val preview = Preview.Builder().build().also {
+                                it.surfaceProvider = previewView.surfaceProvider
+                            }
+                            val selector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                            runCatching {
+                                provider.unbindAll()
+                                boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
+                            }
+                        }, ContextCompat.getMainExecutor(ctx))
+                        previewView
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (!isFront) {
+                    Button(
+                        onClick = {
+                            torchOn = !torchOn
+                            boundCamera?.cameraControl?.enableTorch(torchOn)
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (torchOn) StatusWarn else InverseSurface,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(Icons.Rounded.FlashlightOn, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (torchOn) "Вимкнути спалах" else "Увімкнути спалах")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VibrationTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    fun triggerVibrate() {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+        val timings = longArrayOf(0, 250, 120, 250, 120, 400)
+        vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
+    }
+
+    TestScaffold(
+        title = "Вібромотор",
+        subtitle = "Натисніть кнопку та відчуйте серію вібрацій",
+        onBack = onBack,
+        onResult = onResult
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Button(onClick = ::triggerVibrate, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(48.dp)) {
+                Icon(Icons.Rounded.Vibration, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Запустити вібрацію")
+            }
+        }
+    }
+}
+
+@Composable
+fun ButtonsTestScreen(
+    volUpPressed: Boolean,
+    volDownPressed: Boolean,
+    onBack: () -> Unit,
+    onResult: (TestStatus, String?) -> Unit
+) {
+    TestScaffold(
+        title = "Фізичні кнопки",
+        subtitle = "Натисніть кнопки гучності + та - на корпусі",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: "Vol+: $volUpPressed, Vol-: $volDownPressed")
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            ButtonIndicatorRow("Гучність + (Volume Up)", volUpPressed)
+            Spacer(Modifier.height(14.dp))
+            ButtonIndicatorRow("Гучність - (Volume Down)", volDownPressed)
+        }
+    }
+}
+
+@Composable
+private fun ButtonIndicatorRow(label: String, pressed: Boolean) {
+    val borderColor = if (pressed) StatusPass else BorderSubtle
+    Row(
+        modifier = Modifier
+            .fillMaxWidth(0.9f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(BgSurface)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = TextPrimary, fontWeight = FontWeight.Medium)
+        Text(
+            text = if (pressed) "НАТИСНУТО" else "Очікування...",
+            color = if (pressed) StatusPass else TextSecondary,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+fun SensorsTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val sensorManager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    var accel by remember { mutableStateOf("Немає даних") }
+    var gyro by remember { mutableStateOf("Немає даних") }
+    var light by remember { mutableStateOf("Немає даних") }
+    var prox by remember { mutableStateOf("Немає даних") }
+
+    DisposableEffect(Unit) {
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                when (event.sensor.type) {
+                    Sensor.TYPE_ACCELEROMETER -> accel = "X=%.2f Y=%.2f Z=%.2f".format(event.values[0], event.values[1], event.values[2])
+                    Sensor.TYPE_GYROSCOPE -> gyro = "X=%.2f Y=%.2f Z=%.2f".format(event.values[0], event.values[1], event.values[2])
+                    Sensor.TYPE_LIGHT -> light = "${event.values[0]} lx"
+                    Sensor.TYPE_PROXIMITY -> prox = "${event.values[0]} cm"
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        listOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_LIGHT, Sensor.TYPE_PROXIMITY).forEach { type ->
+            sensorManager.getDefaultSensor(type)?.let {
+                sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI)
+            }
+        }
+        onDispose { sensorManager.unregisterListener(listener) }
+    }
+
+    TestScaffold(
+        title = "Сенсори",
+        subtitle = "Покрутіть телефон та прикрийте верхній датчик рукою",
+        onBack = onBack,
+        onResult = onResult
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+            SensorCard("Акселерометр", accel)
+            SensorCard("Гіроскоп", gyro)
+            SensorCard("Освітленість", light)
+            SensorCard("Датчик наближення", prox)
+        }
+    }
+}
+
+@Composable
+private fun SensorCard(name: String, value: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(BgSurface)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+            .padding(14.dp)
+    ) {
+        Text(name, style = MaterialTheme.typography.labelMedium, color = AccentTealInk, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    val locManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
+    val activeNet = cm.getNetworkCapabilities(cm.activeNetwork)
+    val hasWifi = activeNet?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val wifiEnabled = wifiManager.isWifiEnabled
+    val btEnabled = runCatching { btManager.adapter?.isEnabled == true }.getOrDefault(false)
+    val gpsEnabled = runCatching { locManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+
+    TestScaffold(
+        title = "Мережа, Bluetooth та GPS",
+        subtitle = "Стан бездротових модулів пристрою",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: "Wi-Fi=$wifiEnabled, BT=$btEnabled, GPS=$gpsEnabled")
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SensorCard("Wi-Fi модуль", if (wifiEnabled) (if (hasWifi) "Увімкнено та підключено" else "Увімкнено (немає підключення)") else "Вимкнено")
+            SensorCard("Bluetooth модуль", if (btEnabled) "Увімкнено" else "Вимкнено або не підтримується")
+            SensorCard("GPS / Навігація", if (gpsEnabled) "Увімкнено" else "Вимкнено в налаштуваннях")
+        }
+    }
+}

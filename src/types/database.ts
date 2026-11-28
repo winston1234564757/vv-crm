@@ -42,16 +42,25 @@ export type Database = {
       accessories: {
         Row: {
           barcode: string | null
+          compatible_model: string | null
+          connector_in: string | null
+          connector_out: string | null
           cost_price: number
           created_at: string
           description: string | null
           id: string
+          is_featured: boolean
           is_visible: boolean
           min_stock: number
           name: string
+          old_price: number | null
           photo_urls: string[] | null
+          ports_count: number | null
+          power_watts: number | null
           price: number
+          promo_badge: string | null
           purchase_ordered_at: string | null
+          screen_size: string | null
           sku: string | null
           source: Database["public"]["Enums"]["device_source"] | null
           status: string
@@ -65,16 +74,25 @@ export type Database = {
         }
         Insert: {
           barcode?: string | null
+          compatible_model?: string | null
+          connector_in?: string | null
+          connector_out?: string | null
           cost_price?: number
           created_at?: string
           description?: string | null
           id?: string
+          is_featured?: boolean
           is_visible?: boolean
           min_stock?: number
           name: string
+          old_price?: number | null
           photo_urls?: string[] | null
+          ports_count?: number | null
+          power_watts?: number | null
           price?: number
+          promo_badge?: string | null
           purchase_ordered_at?: string | null
+          screen_size?: string | null
           sku?: string | null
           source?: Database["public"]["Enums"]["device_source"] | null
           status?: string
@@ -88,16 +106,25 @@ export type Database = {
         }
         Update: {
           barcode?: string | null
+          compatible_model?: string | null
+          connector_in?: string | null
+          connector_out?: string | null
           cost_price?: number
           created_at?: string
           description?: string | null
           id?: string
+          is_featured?: boolean
           is_visible?: boolean
           min_stock?: number
           name?: string
+          old_price?: number | null
           photo_urls?: string[] | null
+          ports_count?: number | null
+          power_watts?: number | null
           price?: number
+          promo_badge?: string | null
           purchase_ordered_at?: string | null
+          screen_size?: string | null
           sku?: string | null
           source?: Database["public"]["Enums"]["device_source"] | null
           status?: string
@@ -256,6 +283,7 @@ export type Database = {
           accessories_included: string | null
           battery_health: number | null
           brand: string | null
+          charging_port: string | null
           color: string | null
           condition_description: string | null
           condition_grade:
@@ -268,13 +296,17 @@ export type Database = {
           gpu: string | null
           id: string
           imei: string | null
+          is_featured: boolean
           is_visible: boolean
+          max_charging_watts: number | null
           model: string | null
           needs_repair: boolean
           notes: string | null
+          old_price: number | null
           original_box: boolean | null
           photo_urls: string[] | null
           price: number
+          promo_badge: string | null
           purchase_id: string | null
           purchased_from: string | null
           ram: string | null
@@ -300,6 +332,7 @@ export type Database = {
           accessories_included?: string | null
           battery_health?: number | null
           brand?: string | null
+          charging_port?: string | null
           color?: string | null
           condition_description?: string | null
           condition_grade?:
@@ -312,13 +345,17 @@ export type Database = {
           gpu?: string | null
           id?: string
           imei?: string | null
+          is_featured?: boolean
           is_visible?: boolean
+          max_charging_watts?: number | null
           model?: string | null
           needs_repair?: boolean
           notes?: string | null
+          old_price?: number | null
           original_box?: boolean | null
           photo_urls?: string[] | null
           price?: number
+          promo_badge?: string | null
           purchase_id?: string | null
           purchased_from?: string | null
           ram?: string | null
@@ -344,6 +381,7 @@ export type Database = {
           accessories_included?: string | null
           battery_health?: number | null
           brand?: string | null
+          charging_port?: string | null
           color?: string | null
           condition_description?: string | null
           condition_grade?:
@@ -356,13 +394,17 @@ export type Database = {
           gpu?: string | null
           id?: string
           imei?: string | null
+          is_featured?: boolean
           is_visible?: boolean
+          max_charging_watts?: number | null
           model?: string | null
           needs_repair?: boolean
           notes?: string | null
+          old_price?: number | null
           original_box?: boolean | null
           photo_urls?: string[] | null
           price?: number
+          promo_badge?: string | null
           purchase_id?: string | null
           purchased_from?: string | null
           ram?: string | null
@@ -483,6 +525,8 @@ export type Database = {
           quantity_change: number
           reason: string
           reference_id: string | null
+          unit_cost: number | null
+          note: string | null
         }
         Insert: {
           created_at?: string
@@ -493,6 +537,8 @@ export type Database = {
           quantity_change: number
           reason: string
           reference_id?: string | null
+          unit_cost?: number | null
+          note?: string | null
         }
         Update: {
           created_at?: string
@@ -503,6 +549,8 @@ export type Database = {
           quantity_change?: number
           reason?: string
           reference_id?: string | null
+          unit_cost?: number | null
+          note?: string | null
         }
         Relationships: [
           {
@@ -651,6 +699,8 @@ export type Database = {
         Row: {
           amount: number
           cash_register_id: string
+          cashless_channel: string | null
+          fee_amount: number
           id: string
           method: string
           monobank_payment_id: string | null
@@ -659,6 +709,8 @@ export type Database = {
         Insert: {
           amount: number
           cash_register_id: string
+          cashless_channel?: string | null
+          fee_amount?: number
           id?: string
           method: string
           monobank_payment_id?: string | null
@@ -667,6 +719,8 @@ export type Database = {
         Update: {
           amount?: number
           cash_register_id?: string
+          cashless_channel?: string | null
+          fee_amount?: number
           id?: string
           method?: string
           monobank_payment_id?: string | null
@@ -1367,6 +1421,183 @@ export type Database = {
         }
         Relationships: []
       }
+      shop_banners: {
+        Row: {
+          badge_text: string | null
+          created_at: string
+          cta_href: string | null
+          cta_label: string | null
+          ends_at: string | null
+          id: string
+          image_url: string | null
+          is_active: boolean
+          mobile_image_url: string | null
+          priority: number
+          promo_code: string | null
+          secondary_cta_href: string | null
+          secondary_cta_label: string | null
+          slot: string
+          starts_at: string | null
+          subtitle: string | null
+          target_category: string
+          theme: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          badge_text?: string | null
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          ends_at?: string | null
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          mobile_image_url?: string | null
+          priority?: number
+          promo_code?: string | null
+          secondary_cta_href?: string | null
+          secondary_cta_label?: string | null
+          slot: string
+          starts_at?: string | null
+          subtitle?: string | null
+          target_category?: string
+          theme?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          badge_text?: string | null
+          created_at?: string
+          cta_href?: string | null
+          cta_label?: string | null
+          ends_at?: string | null
+          id?: string
+          image_url?: string | null
+          is_active?: boolean
+          mobile_image_url?: string | null
+          priority?: number
+          promo_code?: string | null
+          secondary_cta_href?: string | null
+          secondary_cta_label?: string | null
+          slot?: string
+          starts_at?: string | null
+          subtitle?: string | null
+          target_category?: string
+          theme?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      shop_bundles: {
+        Row: {
+          created_at: string
+          discount_type: string
+          discount_value: number
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          priority: number
+          starts_at: string | null
+          target_accessory_type: string
+          title: string
+          trigger_device_type: string | null
+          trigger_item_type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          discount_type: string
+          discount_value: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          priority?: number
+          starts_at?: string | null
+          target_accessory_type: string
+          title: string
+          trigger_device_type?: string | null
+          trigger_item_type?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          discount_type?: string
+          discount_value?: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          priority?: number
+          starts_at?: string | null
+          target_accessory_type?: string
+          title?: string
+          trigger_device_type?: string | null
+          trigger_item_type?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      shop_promotions: {
+        Row: {
+          applies_to: string
+          code: string
+          created_at: string
+          description: string | null
+          discount_type: string
+          discount_value: number
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          is_public: boolean
+          max_discount_amount: number | null
+          min_order_amount: number
+          starts_at: string | null
+          title: string
+          updated_at: string
+          usage_limit: number | null
+          used_count: number
+        }
+        Insert: {
+          applies_to?: string
+          code: string
+          created_at?: string
+          description?: string | null
+          discount_type: string
+          discount_value: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          is_public?: boolean
+          max_discount_amount?: number | null
+          min_order_amount?: number
+          starts_at?: string | null
+          title: string
+          updated_at?: string
+          usage_limit?: number | null
+          used_count?: number
+        }
+        Update: {
+          applies_to?: string
+          code?: string
+          created_at?: string
+          description?: string | null
+          discount_type?: string
+          discount_value?: number
+          ends_at?: string | null
+          id?: string
+          is_active?: boolean
+          is_public?: boolean
+          max_discount_amount?: number | null
+          min_order_amount?: number
+          starts_at?: string | null
+          title?: string
+          updated_at?: string
+          usage_limit?: number | null
+          used_count?: number
+        }
+        Relationships: []
+      }
       store_launch_categories: {
         Row: {
           budget_limit: number
@@ -1545,14 +1776,82 @@ export type Database = {
         }
         Relationships: []
       }
+      trade_in_requests: {
+        Row: {
+          battery_health: number | null
+          condition_note: string | null
+          created_at: string
+          customer_name: string
+          customer_phone: string
+          desired_device_id: string | null
+          device_model: string
+          estimated_price: number | null
+          id: string
+          manager_note: string | null
+          messenger_contact: string | null
+          phone_key: string
+          preferred_messenger: string | null
+          status: string
+          storage: string | null
+          updated_at: string
+        }
+        Insert: {
+          battery_health?: number | null
+          condition_note?: string | null
+          created_at?: string
+          customer_name: string
+          customer_phone: string
+          desired_device_id?: string | null
+          device_model: string
+          estimated_price?: number | null
+          id?: string
+          manager_note?: string | null
+          messenger_contact?: string | null
+          phone_key: string
+          preferred_messenger?: string | null
+          status?: string
+          storage?: string | null
+          updated_at?: string
+        }
+        Update: {
+          battery_health?: number | null
+          condition_note?: string | null
+          created_at?: string
+          customer_name?: string
+          customer_phone?: string
+          desired_device_id?: string | null
+          device_model?: string
+          estimated_price?: number | null
+          id?: string
+          manager_note?: string | null
+          messenger_contact?: string | null
+          phone_key?: string
+          preferred_messenger?: string | null
+          status?: string
+          storage?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trade_in_requests_desired_device_id_fkey"
+            columns: ["desired_device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       transactions: {
         Row: {
           amount: number
+          cashless_channel: string | null
           created_at: string
           created_by: string | null
           description: string | null
+          fee_amount: number
           from_id: string | null
           from_type: string
+          gross_amount: number | null
           id: string
           reference_id: string | null
           reference_type: string | null
@@ -1566,11 +1865,14 @@ export type Database = {
         }
         Insert: {
           amount: number
+          cashless_channel?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
+          fee_amount?: number
           from_id?: string | null
           from_type: string
+          gross_amount?: number | null
           id?: string
           reference_id?: string | null
           reference_type?: string | null
@@ -1584,11 +1886,14 @@ export type Database = {
         }
         Update: {
           amount?: number
+          cashless_channel?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
+          fee_amount?: number
           from_id?: string | null
           from_type?: string
+          gross_amount?: number | null
           id?: string
           reference_id?: string | null
           reference_type?: string | null
@@ -1606,6 +1911,114 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      device_diagnostics: {
+        Row: {
+          android_version: string
+          app_version: string | null
+          battery_health: string | null
+          battery_level: number | null
+          battery_temp_c: number | null
+          bootloader_status: string | null
+          created_at: string
+          device_brand: string
+          device_id: string | null
+          device_model: string
+          failed_count: number
+          id: string
+          imei: string | null
+          is_rooted: boolean
+          notes: string | null
+          overall_status: string
+          passed_count: number
+          ram_total_gb: number | null
+          repair_id: string | null
+          results: Json
+          sdk_int: number
+          serial_number: string | null
+          skipped_count: number
+          storage_free_gb: number | null
+          storage_total_gb: number | null
+          system_info: Json
+          tester_name: string | null
+          usb_debugging_enabled: boolean
+        }
+        Insert: {
+          android_version: string
+          app_version?: string | null
+          battery_health?: string | null
+          battery_level?: number | null
+          battery_temp_c?: number | null
+          bootloader_status?: string | null
+          created_at?: string
+          device_brand: string
+          device_id?: string | null
+          device_model: string
+          failed_count?: number
+          id?: string
+          imei?: string | null
+          is_rooted?: boolean
+          notes?: string | null
+          overall_status?: string
+          passed_count?: number
+          ram_total_gb?: number | null
+          repair_id?: string | null
+          results?: Json
+          sdk_int: number
+          serial_number?: string | null
+          skipped_count?: number
+          storage_free_gb?: number | null
+          storage_total_gb?: number | null
+          system_info?: Json
+          tester_name?: string | null
+          usb_debugging_enabled?: boolean
+        }
+        Update: {
+          android_version?: string
+          app_version?: string | null
+          battery_health?: string | null
+          battery_level?: number | null
+          battery_temp_c?: number | null
+          bootloader_status?: string | null
+          created_at?: string
+          device_brand?: string
+          device_id?: string | null
+          device_model?: string
+          failed_count?: number
+          id?: string
+          imei?: string | null
+          is_rooted?: boolean
+          notes?: string | null
+          overall_status?: string
+          passed_count?: number
+          ram_total_gb?: number | null
+          repair_id?: string | null
+          results?: Json
+          sdk_int?: number
+          serial_number?: string | null
+          skipped_count?: number
+          storage_free_gb?: number | null
+          storage_total_gb?: number | null
+          system_info?: Json
+          tester_name?: string | null
+          usb_debugging_enabled?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_diagnostics_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_diagnostics_repair_id_fkey"
+            columns: ["repair_id"]
+            isOneToOne: false
+            referencedRelation: "repairs"
             referencedColumns: ["id"]
           },
         ]

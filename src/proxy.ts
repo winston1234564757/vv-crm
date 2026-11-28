@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import {
+  PC_SESSION_COOKIE,
+  isDesktopUserAgent,
+  isShiftExpired,
+} from "@/lib/utils/desktop-session";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -13,7 +18,9 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/auth") ||
     pathname.startsWith("/track") ||
     pathname.startsWith("/repair") ||
+    pathname.startsWith("/diagnostics-app") ||
     pathname.startsWith("/api/public") ||
+    pathname.startsWith("/api/shop") ||
     pathname.startsWith("/_next") ||
     pathname.includes(".")
   ) {
@@ -47,6 +54,24 @@ export async function proxy(request: NextRequest) {
 
     if (!user) {
       return NextResponse.redirect(new URL("/login", request.url));
+    }
+
+    const userAgent = request.headers.get("user-agent");
+    const pcSessionDay = request.cookies.get(PC_SESSION_COOKIE)?.value;
+    if (isDesktopUserAgent(userAgent) && pcSessionDay && isShiftExpired(pcSessionDay)) {
+      await supabase.auth.signOut();
+      const redirectResponse = NextResponse.redirect(
+        new URL("/login?reason=shift_ended", request.url)
+      );
+      supabaseResponse.cookies.getAll().forEach((cookie) => {
+        redirectResponse.cookies.set(cookie);
+      });
+      redirectResponse.cookies.set(PC_SESSION_COOKIE, "", {
+        path: "/",
+        maxAge: 0,
+        sameSite: "lax",
+      });
+      return redirectResponse;
     }
 
     return supabaseResponse;
