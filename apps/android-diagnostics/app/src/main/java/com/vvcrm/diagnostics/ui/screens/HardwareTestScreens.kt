@@ -30,7 +30,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -559,6 +559,8 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
     }
     var selectedCameraId by remember { mutableStateOf(rearModules.firstOrNull()?.first) }
 
+    var cameraError by remember { mutableStateOf<String?>(null) }
+
     DisposableEffect(Unit) {
         onDispose {
             runCatching { cameraProvider?.unbindAll() }
@@ -569,18 +571,41 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
         val provider = cameraProvider ?: return@LaunchedEffect
         val pv = previewViewRef ?: return@LaunchedEffect
         if (!hasPermission) return@LaunchedEffect
-        val previewBuilder = Preview.Builder()
-        if (!isFront && selectedCameraId != null) {
-            Camera2Interop.Extender(previewBuilder).setPhysicalCameraId(selectedCameraId!!)
-        }
-        val preview = previewBuilder.build().also {
+        cameraError = null
+
+        val preview = Preview.Builder().build().also {
             it.surfaceProvider = pv.surfaceProvider
         }
-        val selector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+
+        val selector = if (!isFront && selectedCameraId != null) {
+            CameraSelector.Builder()
+                .addCameraFilter { cameraInfos ->
+                    val matched = cameraInfos.filter {
+                        runCatching { Camera2CameraInfo.from(it).cameraId == selectedCameraId }.getOrDefault(false)
+                    }
+                    matched.ifEmpty { cameraInfos }
+                }
+                .build()
+        } else if (isFront) {
+            CameraSelector.DEFAULT_FRONT_CAMERA
+        } else {
+            CameraSelector.DEFAULT_BACK_CAMERA
+        }
+
         runCatching {
             provider.unbindAll()
             boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
             torchOn = false
+        }.onFailure { err ->
+            // Fallback to default camera selector if specific ID isn't supported by CameraX
+            val fallbackSelector = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            runCatching {
+                provider.unbindAll()
+                boundCamera = provider.bindToLifecycle(lifecycleOwner, fallbackSelector, preview)
+                torchOn = false
+            }.onFailure {
+                cameraError = "Помилка камери: ${err.localizedMessage}"
+            }
         }
     }
 
@@ -618,7 +643,10 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp))) {
                     AndroidView(
                         factory = { ctx ->
-                            val previewView = PreviewView(ctx)
+                            val previewView = PreviewView(ctx).apply {
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                            }
                             previewViewRef = previewView
                             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                             cameraProviderFuture.addListener({
@@ -628,6 +656,16 @@ fun CameraTestScreen(isFront: Boolean, onBack: () -> Unit, onResult: (TestStatus
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    cameraError?.let { msg ->
+                        Text(
+                            text = msg,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                                .padding(12.dp)
+                        )
+                    }
                     if (!isFront) {
                         Button(
                             onClick = {
