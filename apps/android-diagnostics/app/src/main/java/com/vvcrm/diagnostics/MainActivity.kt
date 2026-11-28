@@ -38,13 +38,45 @@ class MainActivity : FragmentActivity() {
     private var interceptVolumeKeys = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-        )
+        runCatching {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            )
+        }
         super.onCreate(savedInstanceState)
+
+        val crashPrefs = getSharedPreferences("vv_crash_prefs", MODE_PRIVATE)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                crashPrefs.edit()
+                    .putString("last_crash", "${throwable::class.java.name}: ${throwable.message}\n${throwable.stackTraceToString().take(1500)}")
+                    .commit()
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+
+        val lastCrash = crashPrefs.getString("last_crash", null)
+        if (lastCrash != null) {
+            crashPrefs.edit().remove("last_crash").apply()
+        }
+
         setContent {
             VVDiagnosticsTheme {
+                var crashText by remember { mutableStateOf(lastCrash) }
+                if (crashText != null) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { crashText = null },
+                        title = { androidx.compose.material3.Text("Діагностика помилки") },
+                        text = { androidx.compose.material3.Text(crashText ?: "") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { crashText = null }) {
+                                androidx.compose.material3.Text("Закрити")
+                            }
+                        }
+                    )
+                }
                 val context = LocalContext.current
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
@@ -67,10 +99,12 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     val missing = required.filter {
-                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                        runCatching {
+                            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                        }.getOrDefault(false)
                     }
                     if (missing.isNotEmpty()) {
-                        permissionLauncher.launch(missing.toTypedArray())
+                        runCatching { permissionLauncher.launch(missing.toTypedArray()) }
                     }
                 }
 
