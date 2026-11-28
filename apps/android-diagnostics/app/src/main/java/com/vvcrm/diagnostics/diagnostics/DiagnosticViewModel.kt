@@ -117,6 +117,9 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             if (_storageLabel.value.isBlank() && collected.suggestedStorageLabel.isNotBlank()) {
                 _storageLabel.value = collected.suggestedStorageLabel
             }
+            if (collected.batteryHealthPct != null && _batteryHealthPct.value == "100") {
+                _batteryHealthPct.value = collected.batteryHealthPct.toString()
+            }
             if (_imei.value.isBlank()) {
                 SystemInfoCollector.tryReadImei(getApplication())?.let { detected ->
                     updateImei(detected)
@@ -380,7 +383,8 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         DiagnosticTestItem("camera_front", "Фронтальна камера", "Прев'ю селфі-камери", TestCategory.CAMERA),
         DiagnosticTestItem("hw_vibration", "Вібромотор", "Тест серії вібрацій", TestCategory.HARDWARE),
         DiagnosticTestItem("hw_buttons", "Фізичні кнопки", "Гучність +, Гучність -", TestCategory.HARDWARE),
+        DiagnosticTestItem("hw_cpu_stress", "Процесор та стабільність", "Стрес-тест усіх ядер CPU та контроль температури", TestCategory.HARDWARE),
         DiagnosticTestItem("sensors_motion", "Датчики руху та світла", "Акселерометр, гіроскоп, наближення, освітлення", TestCategory.SENSORS),
-        DiagnosticTestItem("conn_network", "Wi-Fi, Bluetooth та GPS", "Перевірка модулів зв'язку та навігації", TestCategory.CONNECTIVITY)
+        DiagnosticTestItem("conn_network", "Зв'язок: Wi-Fi, BT, SIM, GPS", "Перемикачі та детальна діагностика мереж", TestCategory.CONNECTIVITY)
     )
 }

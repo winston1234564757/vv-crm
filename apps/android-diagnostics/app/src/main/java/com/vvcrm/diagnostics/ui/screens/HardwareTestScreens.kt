@@ -2,8 +2,11 @@ package com.vvcrm.diagnostics.ui.screens
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -14,10 +17,13 @@ import android.media.*
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
+import android.telephony.TelephonyManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -682,29 +688,302 @@ private fun SensorCard(name: String, value: String) {
 @Composable
 fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var pingResult by remember { mutableStateOf("Перевірка...") }
+
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshTick++
+    }
+    val panelLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshTick++
+    }
+
+    LaunchedEffect(refreshTick) {
+        pingResult = "Перевірка..."
+        pingResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val start = System.currentTimeMillis()
+                val url = java.net.URL("https://mobimarket-ua.vercel.app/api/shop/search?q=ping")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    requestMethod = "GET"
+                }
+                val code = conn.responseCode
+                conn.disconnect()
+                val ms = System.currentTimeMillis() - start
+                "Доступний ($ms мс, HTTP $code)"
+            }.getOrElse { "Немає інтернету (${it.javaClass.simpleName})" }
+        }
+    }
+
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     val locManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
 
-    val activeNet = cm.getNetworkCapabilities(cm.activeNetwork)
+    val activeNet = remember(refreshTick) { cm.getNetworkCapabilities(cm.activeNetwork) }
     val hasWifi = activeNet?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    val hasCellular = activeNet?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
     val wifiEnabled = wifiManager.isWifiEnabled
+    @Suppress("DEPRECATION")
+    val wifiInfo = remember(refreshTick) { runCatching { wifiManager.connectionInfo }.getOrNull() }
+    val ssid = wifiInfo?.ssid?.replace("\"", "")?.takeIf { it != "<unknown ssid>" } ?: "Потрібен GPS/дозвіл"
+    val linkSpeed = wifiInfo?.linkSpeed ?: -1
+    val freqMhz = wifiInfo?.frequency ?: -1
+    val rssi = wifiInfo?.rssi ?: -127
+    @Suppress("DEPRECATION")
+    val ipInt = wifiInfo?.ipAddress ?: 0
+    val ipStr = if (ipInt != 0) {
+        "${ipInt and 0xff}.${ipInt shr 8 and 0xff}.${ipInt shr 16 and 0xff}.${ipInt shr 24 and 0xff}"
+    } else "Немає IP"
+
     val btEnabled = runCatching { btManager.adapter?.isEnabled == true }.getOrDefault(false)
+    val btName = runCatching { btManager.adapter?.name }.getOrNull() ?: "Bluetooth"
+    val btPaired = runCatching { btManager.adapter?.bondedDevices?.size ?: 0 }.getOrDefault(0)
+
+    val simStateLabel = when (tm.simState) {
+        TelephonyManager.SIM_STATE_READY -> "Готова"
+        TelephonyManager.SIM_STATE_ABSENT -> "Відсутня"
+        TelephonyManager.SIM_STATE_PIN_REQUIRED -> "Потрібен PIN"
+        else -> "Невідомо (${tm.simState})"
+    }
+    val operatorName = tm.networkOperatorName?.takeIf { it.isNotBlank() } ?: "Немає мережі"
+    val netGen = runCatching {
+        when (tm.dataNetworkType) {
+            TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
+            TelephonyManager.NETWORK_TYPE_LTE -> "4G LTE"
+            TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSPA, TelephonyManager.NETWORK_TYPE_HSPAP, TelephonyManager.NETWORK_TYPE_UMTS -> "3G"
+            TelephonyManager.NETWORK_TYPE_EDGE, TelephonyManager.NETWORK_TYPE_GPRS -> "2G"
+            else -> if (hasCellular) "Мобільна активна" else "Не підключено"
+        }
+    }.getOrDefault("Невідомо")
+
     val gpsEnabled = runCatching { locManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+    val lastLocation = remember(refreshTick) {
+        runCatching {
+            locManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        }.getOrNull()
+    }
 
     TestScaffold(
-        title = "Мережа, Bluetooth та GPS",
-        subtitle = "Стан бездротових модулів пристрою",
+        title = "Детальна діагностика зв'язку",
+        subtitle = "Перемикачі Wi-Fi / Bluetooth, SIM, GPS та Ping",
         onBack = onBack,
         onResult = { status, details ->
-            onResult(status, details ?: "Wi-Fi=$wifiEnabled, BT=$btEnabled, GPS=$gpsEnabled")
+            onResult(status, details ?: "Wi-Fi=$wifiEnabled, BT=$btEnabled, SIM=$simStateLabel, GPS=$gpsEnabled, Ping=$pingResult")
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SensorCard("Wi-Fi модуль", if (wifiEnabled) (if (hasWifi) "Увімкнено та підключено" else "Увімкнено (немає підключення)") else "Вимкнено")
-            SensorCard("Bluetooth модуль", if (btEnabled) "Увімкнено" else "Вимкнено або не підтримується")
-            SensorCard("GPS / Навігація", if (gpsEnabled) "Увімкнено" else "Вимкнено в налаштуваннях")
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+            // Quick Toggles Row
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            Intent(Settings.Panel.ACTION_WIFI)
+                        } else {
+                            Intent(Settings.ACTION_WIFI_SETTINGS)
+                        }
+                        panelLauncher.launch(intent)
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Wifi, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (wifiEnabled) "Wi-Fi: ВКЛ" else "Wi-Fi: ВИКЛ", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!btEnabled) {
+                            runCatching {
+                                btLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                            }.onFailure {
+                                btLauncher.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            }
+                        } else {
+                            btLauncher.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Bluetooth, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (btEnabled) "BT: ВКЛ" else "BT: ВИКЛ", maxLines = 1, softWrap = false)
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { refreshTick++ },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Оновити статус", maxLines = 1, softWrap = false)
+                }
+                FilledTonalButton(
+                    onClick = { scope.launch { refreshTick++ } },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Тест Ping", maxLines = 1, softWrap = false)
+                }
+            }
+
+            SensorCard(
+                "Wi-Fi детально",
+                if (wifiEnabled) {
+                    if (hasWifi) {
+                        val band = if (freqMhz > 4900) "5 ГГц" else if (freqMhz > 2400) "2.4 ГГц" else "$freqMhz МГц"
+                        "Підключено: $ssid • $band • $linkSpeed Mbps • $rssi dBm • IP: $ipStr"
+                    } else "Увімкнено (немає підключення до роутера)"
+                } else "Вимкнено"
+            )
+            SensorCard("Мобільний зв'язок та SIM", "Оператор: $operatorName • SIM: $simStateLabel • Тип: $netGen")
+            SensorCard("Bluetooth", if (btEnabled) "Увімкнено ($btName) • Збережених пристроїв: $btPaired" else "Вимкнено")
+            SensorCard(
+                "GPS / Навігація",
+                if (gpsEnabled) {
+                    if (lastLocation != null) {
+                        "Увімкнено • %.4f, %.4f (±${lastLocation.accuracy.toInt()} м)".format(lastLocation.latitude, lastLocation.longitude)
+                    } else "Увімкнено (очікування фіксації супутників)"
+                } else "Вимкнено в налаштуваннях"
+            )
+            SensorCard("Інтернет / Сервер VV CRM", pingResult)
+        }
+    }
+}
+
+@Composable
+fun CpuStressTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
+    val context = LocalContext.current
+    val cores = remember { Runtime.getRuntime().availableProcessors() }
+    var isRunning by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var mops by remember { mutableDoubleStateOf(0.0) }
+    var startTempC by remember { mutableDoubleStateOf(0.0) }
+    var currentTempC by remember { mutableDoubleStateOf(0.0) }
+    var cpuFreqMhz by remember { mutableIntStateOf(0) }
+    var statusText by remember { mutableStateOf("Готовий до 12-секундного стрес-тесту ($cores ядер)") }
+
+    fun readBatteryTemp(): Double {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        return tenths / 10.0
+    }
+
+    fun readCpuCurFreqMhz(): Int {
+        return runCatching {
+            val khz = java.io.File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+                .takeIf { it.exists() && it.canRead() }
+                ?.readText()?.trim()?.toIntOrNull() ?: 0
+            khz / 1000
+        }.getOrDefault(0)
+    }
+
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        startTempC = readBatteryTemp()
+        currentTempC = startTempC
+        progress = 0f
+        elapsedSec = 0
+        statusText = "Навантаження $cores ядер CPU..."
+
+        val totalOps = java.util.concurrent.atomic.AtomicLong(0)
+        val stopFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        val workers = (0 until cores).map {
+            launch(Dispatchers.Default) {
+                var x = 1.0001
+                var localOps = 0L
+                while (!stopFlag.get() && isActive) {
+                    for (i in 0 until 10_000) {
+                        x = kotlin.math.sqrt(x * 1.000001 + i)
+                        if (x > 1_000_000.0) x = 1.0001
+                    }
+                    localOps += 10_000
+                    if (localOps >= 100_000) {
+                        totalOps.addAndGet(localOps)
+                        localOps = 0
+                    }
+                }
+                totalOps.addAndGet(localOps)
+            }
+        }
+
+        val durationSec = 12
+        for (sec in 1..durationSec) {
+            delay(1000)
+            elapsedSec = sec
+            progress = sec.toFloat() / durationSec
+            currentTempC = readBatteryTemp()
+            cpuFreqMhz = readCpuCurFreqMhz()
+            mops = (totalOps.get() / (sec * 1_000_000.0))
+        }
+
+        stopFlag.set(true)
+        workers.forEach { it.cancel() }
+        isRunning = false
+        val deltaTemp = currentTempC - startTempC
+        statusText = "Завершено! ${"%.1f".format(mops)} MOPS • ΔT: ${if (deltaTemp >= 0) "+" else ""}${"%.1f".format(deltaTemp)}°C"
+    }
+
+    TestScaffold(
+        title = "Процесор та стабільність",
+        subtitle = "Багатопоточний стрес-тест ($cores ядер)",
+        onBack = onBack,
+        onResult = { status, details ->
+            onResult(status, details ?: "$cores ядер • ${"%.1f".format(mops)} MOPS • Temp ${currentTempC}°C")
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgSurface)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(statusText, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)),
+                color = if (isRunning) AccentTeal else StatusPass,
+                trackColor = BgSecondary
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SensorCard("Час", "$elapsedSec / 12 с")
+            }
+            SensorCard("Продуктивність", "${"%.2f".format(mops)} MOPS (${cores} потоків)")
+            SensorCard("Температура АКБ", "Старт: $startTempC°C → Зараз: $currentTempC°C")
+            if (cpuFreqMhz > 0) {
+                SensorCard("Частота CPU0", "$cpuFreqMhz МГц")
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = { isRunning = true },
+                enabled = !isRunning,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Speed, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (isRunning) "Тест виконується..." else "Запустити стрес-тест (12 с)")
+            }
         }
     }
 }

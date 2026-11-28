@@ -6,7 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -283,11 +283,14 @@ fun ReportAndSyncScreen(
                 }
                 FilledTonalIconButton(
                     onClick = {
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:*%2306%23"))
-                        runCatching { context.startActivity(dialIntent) }
+                        val infoIntent = Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+                        runCatching { context.startActivity(infoIntent) }
+                            .onFailure {
+                                Toast.makeText(context, "Відкрийте Налаштування → Про телефон", Toast.LENGTH_SHORT).show()
+                            }
                     }
                 ) {
-                    Icon(Icons.Rounded.Dialpad, contentDescription = "Набрати *#06#")
+                    Icon(Icons.Rounded.PermDeviceInformation, contentDescription = "Про телефон (скопіювати IMEI)")
                 }
             }
 

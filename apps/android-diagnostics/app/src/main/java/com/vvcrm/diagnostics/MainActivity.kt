@@ -1,18 +1,25 @@
 package com.vvcrm.diagnostics
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -37,6 +44,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             VVDiagnosticsTheme {
+                val context = LocalContext.current
+                val permissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) {
+                    viewModel.refreshSystemInfo()
+                }
+
+                LaunchedEffect(Unit) {
+                    val required = buildList {
+                        add(Manifest.permission.CAMERA)
+                        add(Manifest.permission.RECORD_AUDIO)
+                        add(Manifest.permission.ACCESS_FINE_LOCATION)
+                        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        add(Manifest.permission.READ_PHONE_STATE)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            add(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    }
+                    val missing = required.filter {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isNotEmpty()) {
+                        permissionLauncher.launch(missing.toTypedArray())
+                    }
+                }
+
                 val navController = rememberNavController()
                 val systemInfo by viewModel.systemInfo.collectAsStateWithLifecycle()
                 val tests by viewModel.tests.collectAsStateWithLifecycle()
@@ -88,6 +121,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onResult = finish
                             )
+                            "hw_cpu_stress" -> CpuStressTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                             "sensors_motion" -> SensorsTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                             "conn_network" -> ConnectivityTestScreen(onBack = { navController.popBackStack() }, onResult = finish)
                         }

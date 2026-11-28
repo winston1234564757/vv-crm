@@ -96,6 +96,37 @@ object SystemInfoCollector {
         val voltageMv = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
         val tech = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Li-ion"
 
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val chargeCounterUah = runCatching {
+            batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        }.getOrDefault(Long.MIN_VALUE)
+        val currentNowUa = runCatching {
+            batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        }.getOrDefault(Long.MIN_VALUE)
+        val currentMa = if (currentNowUa != Long.MIN_VALUE && currentNowUa != 0L) {
+            (currentNowUa / 1000L).toInt()
+        } else null
+
+        val cycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
+        } else {
+            readSysfsInt("/sys/class/power_supply/battery/cycle_count")
+        }
+
+        val designMah = readDesignCapacityMah(context)
+        val sysfsFullMah = readSysfsInt("/sys/class/power_supply/battery/charge_full")?.let { raw ->
+            if (raw > 100_000) raw / 1000 else raw
+        }?.takeIf { it in 500..20_000 }
+
+        val gaugeFullMah = if (chargeCounterUah > 100_000 && batteryPct in 5..100) {
+            ((chargeCounterUah / 1000.0) / (batteryPct / 100.0)).roundToInt()
+        } else null
+
+        val estimatedFullMah = sysfsFullMah ?: gaugeFullMah
+        val realHealthPct = if (designMah != null && designMah > 0 && estimatedFullMah != null) {
+            ((estimatedFullMah.toDouble() / designMah.toDouble()) * 100.0).roundToInt().coerceIn(1, 100)
+        } else null
+
         val rootReasons = detectRootIndicators()
         val adbEnabled = runCatching {
             Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
@@ -131,6 +162,11 @@ object SystemInfoCollector {
             batteryTempC = tempC,
             batteryVoltageMv = voltageMv,
             batteryTechnology = tech,
+            batteryDesignMah = designMah,
+            batteryEstimatedFullMah = estimatedFullMah,
+            batteryHealthPct = realHealthPct,
+            batteryCycleCount = cycleCount,
+            batteryCurrentMa = currentMa,
             isRooted = rootReasons.isNotEmpty(),
             rootIndicators = rootReasons,
             bootloaderStatus = bootloaderStatus,
@@ -206,6 +242,24 @@ object SystemInfoCollector {
             (getMethod.invoke(null, key, "") as? String).orEmpty()
         }.getOrDefault("")
     }
+
+    @SuppressLint("PrivateApi")
+    private fun readDesignCapacityMah(context: Context): Int? {
+        val fromProfile = runCatching {
+            val clazz = Class.forName("com.android.internal.os.PowerProfile")
+            val instance = clazz.getConstructor(Context::class.java).newInstance(context)
+            val capacity = clazz.getMethod("getBatteryCapacity").invoke(instance) as? Double
+            capacity?.roundToInt()?.takeIf { it in 500..20_000 }
+        }.getOrNull()
+        if (fromProfile != null) return fromProfile
+
+        val fromSysfs = readSysfsInt("/sys/class/power_supply/battery/charge_full_design")
+        return fromSysfs?.let { raw -> if (raw > 100_000) raw / 1000 else raw }?.takeIf { it in 500..20_000 }
+    }
+
+    private fun readSysfsInt(path: String): Int? = runCatching {
+        File(path).takeIf { it.exists() && it.canRead() }?.readText()?.trim()?.toIntOrNull()
+    }.getOrNull()
 
     private fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
 }

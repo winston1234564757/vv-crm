@@ -159,14 +159,37 @@ fun DashboardScreen(
                     color = TextPrimary
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val chargeText = if (systemInfo.batteryLevel >= 0) "${systemInfo.batteryLevel}% (${systemInfo.batteryStatus})" else "Завантаження..."
                     SpecChip(
-                        label = "Батарея",
-                        value = if (systemInfo.batteryLevel >= 0) "${systemInfo.batteryLevel}% (${systemInfo.batteryHealth})" else "Завантаження...",
+                        label = "Заряд та температура",
+                        value = "$chargeText • ${systemInfo.batteryTempC}°C",
                         modifier = Modifier.weight(1f)
                     )
+                    val healthText = buildString {
+                        if (systemInfo.batteryHealthPct != null) {
+                            append("${systemInfo.batteryHealthPct}% ")
+                        } else {
+                            append("${systemInfo.batteryHealth} ")
+                        }
+                        if (systemInfo.batteryEstimatedFullMah != null && systemInfo.batteryDesignMah != null) {
+                            append("(${systemInfo.batteryEstimatedFullMah}/${systemInfo.batteryDesignMah} mAh)")
+                        } else if (systemInfo.batteryEstimatedFullMah != null) {
+                            append("(~${systemInfo.batteryEstimatedFullMah} mAh)")
+                        } else if (systemInfo.batteryDesignMah != null) {
+                            append("(Проект: ${systemInfo.batteryDesignMah} mAh)")
+                        }
+                        if (systemInfo.batteryCycleCount != null) {
+                            append(" • ${systemInfo.batteryCycleCount} ц.")
+                        }
+                    }.trim()
                     SpecChip(
-                        label = "Температура",
-                        value = "${systemInfo.batteryTempC}°C",
+                        label = "Здоров'я АКБ",
+                        value = healthText,
+                        highlight = when {
+                            (systemInfo.batteryHealthPct ?: 100) < 75 -> StatusFail
+                            (systemInfo.batteryHealthPct ?: 100) < 85 -> StatusWarn
+                            else -> StatusPass
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
