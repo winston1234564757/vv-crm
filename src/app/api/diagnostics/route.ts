@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
       const deviceInsert: Database["public"]["Tables"]["devices"]["Insert"] = {
         brand: data.device_brand,
         model: data.device_model,
-        type: "smartphone",
+        type: "phone",
         imei: data.imei ?? null,
         serial_number: data.serial_number ?? null,
         ram: data.intake.ram ?? (data.ram_total_gb ? `${Math.round(data.ram_total_gb)} GB` : null),
