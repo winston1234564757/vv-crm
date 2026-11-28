@@ -97,25 +97,28 @@ fun TestScaffold(
             OutlinedButton(
                 onClick = { onResult(TestStatus.SKIPPED, "Пропущено майстром") },
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Пропуск", color = StatusWarn, fontWeight = FontWeight.SemiBold)
+                Text("Пропуск", color = StatusWarn, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
             Button(
                 onClick = { onResult(TestStatus.FAILED, "Виявлено дефект") },
                 colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Дефект", fontWeight = FontWeight.SemiBold)
+                Text("Дефект", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
             Button(
                 onClick = { onResult(TestStatus.PASSED, "Тест пройдено") },
                 colors = ButtonDefaults.buttonColors(containerColor = StatusPass, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Справний", fontWeight = FontWeight.SemiBold)
+                Text("Справний", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -590,7 +593,7 @@ private fun ButtonIndicatorRow(label: String, pressed: Boolean) {
     val borderColor = if (pressed) StatusPass else BorderSubtle
     Row(
         modifier = Modifier
-            .fillMaxWidth(0.9f)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(BgSurface)
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
@@ -598,11 +601,19 @@ private fun ButtonIndicatorRow(label: String, pressed: Boolean) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = TextPrimary, fontWeight = FontWeight.Medium)
+        Text(
+            text = label,
+            color = TextPrimary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(12.dp))
         Text(
             text = if (pressed) "НАТИСНУТО" else "Очікування...",
             color = if (pressed) StatusPass else TextSecondary,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

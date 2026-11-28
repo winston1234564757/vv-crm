@@ -99,31 +99,43 @@ fun DashboardScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
+                Text(
+                    text = "Пройдено: $passed/$total • Помилок: $failed",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = InverseInk
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Пройдено: $passed/$total • Помилок: $failed",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = InverseInk
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onResetAll) {
-                            Text("Скинути", color = InverseMuted)
-                        }
-                        Button(
-                            onClick = onOpenReport,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentTeal,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text("Оформити в CRM", fontWeight = FontWeight.SemiBold)
-                        }
+                    OutlinedButton(
+                        onClick = onResetAll,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, InverseBorder)
+                    ) {
+                        Text("Скинути", color = InverseMuted, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = onOpenReport,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentTeal,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            "Оформити в CRM",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }

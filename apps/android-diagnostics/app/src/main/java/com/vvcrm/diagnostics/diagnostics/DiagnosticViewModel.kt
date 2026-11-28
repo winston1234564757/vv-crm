@@ -35,7 +35,11 @@ sealed class SyncState {
 class DiagnosticViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("vv_diagnostics_prefs", Context.MODE_PRIVATE)
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     private val _systemInfo = MutableStateFlow(SystemInfoCollector.placeholder())
     val systemInfo: StateFlow<SystemInfoSnapshot> = _systemInfo.asStateFlow()

@@ -14,7 +14,7 @@ const diagnosticTestResultSchema = z.object({
 });
 
 const deviceIntakeSchema = z.object({
-  create_device: z.boolean().default(false),
+  create_device: z.boolean().default(true),
   cost_price: z.number().nonnegative().optional().nullable(),
   price: z.number().nonnegative().optional().nullable(),
   condition_grade: z
@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
         cost_price: data.intake.cost_price ?? 0,
         price: data.intake.price ?? 0,
         needs_repair: needsRepair,
-        status: needsRepair ? "diagnosing" : "in_stock",
+        status: needsRepair ? "service" : "in_stock",
         is_visible: false,
         notes: data.notes ?? null,
         source: "other",
