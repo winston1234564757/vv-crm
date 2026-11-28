@@ -199,7 +199,14 @@ object SystemInfoCollector {
             else -> "N/A"
         }
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
-        val mdmAdminCount = runCatching { dpm?.activeAdmins?.size ?: 0 }.getOrDefault(0)
+        val mdmAdminCount = runCatching {
+            val ignored = setOf(
+                "com.google.android.gms",
+                "com.samsung.android.fmm",
+                "com.android.settings"
+            )
+            dpm?.activeAdmins?.count { it.packageName !in ignored } ?: 0
+        }.getOrDefault(0)
 
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         val simSlotCount = runCatching {
