@@ -117,6 +117,11 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             if (_storageLabel.value.isBlank() && collected.suggestedStorageLabel.isNotBlank()) {
                 _storageLabel.value = collected.suggestedStorageLabel
             }
+            if (_imei.value.isBlank()) {
+                SystemInfoCollector.tryReadImei(getApplication())?.let { detected ->
+                    updateImei(detected)
+                }
+            }
         }
     }
 

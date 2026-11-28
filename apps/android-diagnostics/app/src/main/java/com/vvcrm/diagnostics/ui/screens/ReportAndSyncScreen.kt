@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,7 +70,6 @@ fun ReportAndSyncScreen(
     val batteryHealthPct by viewModel.batteryHealthPct.collectAsState()
 
     val imei by viewModel.imei.collectAsState()
-    val testerName by viewModel.testerName.collectAsState()
     val notes by viewModel.notes.collectAsState()
     val serverUrl by viewModel.serverUrl.collectAsState()
     val apiKey by viewModel.apiKey.collectAsState()
@@ -268,7 +268,7 @@ fun ReportAndSyncScreen(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
@@ -281,15 +281,16 @@ fun ReportAndSyncScreen(
                 FilledTonalIconButton(onClick = { showQrScanner = true }) {
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Сканувати IMEI/QR")
                 }
+                FilledTonalIconButton(
+                    onClick = {
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:*%2306%23"))
+                        runCatching { context.startActivity(dialIntent) }
+                    }
+                ) {
+                    Icon(Icons.Rounded.Dialpad, contentDescription = "Набрати *#06#")
+                }
             }
 
-            OutlinedTextField(
-                value = testerName,
-                onValueChange = viewModel::updateTesterName,
-                label = { Text("Ім'я приймальника / майстра") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
             OutlinedTextField(
                 value = notes,
                 onValueChange = viewModel::updateNotes,

@@ -5,11 +5,14 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import com.vvcrm.diagnostics.model.SystemInfoSnapshot
 import java.io.File
 import kotlin.math.roundToInt
@@ -178,6 +181,21 @@ object SystemInfoCollector {
             }
         }
         return reasons
+    }
+
+    @SuppressLint("MissingPermission", "HardwareIds")
+    fun tryReadImei(context: Context): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return null
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return null
+        return runCatching {
+            val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+            @Suppress("DEPRECATION")
+            tm.imei?.takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
     @SuppressLint("PrivateApi")
