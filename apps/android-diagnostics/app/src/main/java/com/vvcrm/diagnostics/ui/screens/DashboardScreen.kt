@@ -31,6 +31,7 @@ fun DashboardScreen(
     systemInfo: SystemInfoSnapshot,
     tests: List<DiagnosticTestItem>,
     onRefreshSystemInfo: () -> Unit,
+    onOpenBatteryDetail: () -> Unit,
     onOpenTest: (DiagnosticTestItem) -> Unit,
     onResetAll: () -> Unit,
     onOpenReport: () -> Unit
@@ -183,14 +184,17 @@ fun DashboardScreen(
                         }
                     }.trim()
                     SpecChip(
-                        label = "Здоров'я АКБ",
+                        label = "Здоров'я АКБ →",
                         value = healthText,
                         highlight = when {
                             (systemInfo.batteryHealthPct ?: 100) < 75 -> StatusFail
                             (systemInfo.batteryHealthPct ?: 100) < 85 -> StatusWarn
                             else -> StatusPass
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenBatteryDetail)
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                             systemInfo = systemInfo,
                             tests = tests,
                             onRefreshSystemInfo = { viewModel.refreshSystemInfo() },
+                            onOpenBatteryDetail = { navController.navigate("battery_detail") },
                             onOpenTest = { item ->
                                 if (item.id == "hw_buttons") {
                                     volUpState.value = false
@@ -131,6 +132,17 @@ class MainActivity : ComponentActivity() {
                         interceptVolumeKeys = false
                         ReportAndSyncScreen(
                             viewModel = viewModel,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable("battery_detail") {
+                        interceptVolumeKeys = false
+                        BatteryDetailScreen(
+                            initialInfo = systemInfo,
+                            onApplyHealthPct = { pct ->
+                                viewModel.updateBatteryHealthPct(pct.toString())
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }

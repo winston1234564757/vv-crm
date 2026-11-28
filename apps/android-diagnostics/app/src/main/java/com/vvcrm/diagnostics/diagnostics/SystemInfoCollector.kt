@@ -107,6 +107,32 @@ object SystemInfoCollector {
             (currentNowUa / 1000L).toInt()
         } else null
 
+        val currentAvgUa = runCatching {
+            batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+        }.getOrDefault(Long.MIN_VALUE)
+        val averageCurrentMa = if (currentAvgUa != Long.MIN_VALUE && currentAvgUa != 0L) {
+            (currentAvgUa / 1000L).toInt()
+        } else null
+
+        val chargeCounterMah = if (chargeCounterUah > 0 && chargeCounterUah != Long.MIN_VALUE) {
+            (chargeCounterUah / 1000L).toInt()
+        } else null
+
+        val energyNwh = runCatching {
+            batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+        }.getOrDefault(Long.MIN_VALUE)
+        val energyMwh = if (energyNwh > 0 && energyNwh != Long.MIN_VALUE) {
+            (energyNwh / 1_000_000L).toInt()
+        } else null
+
+        val pluggedCode = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val batteryPlugged = when (pluggedCode) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "AC (Мережа)"
+            BatteryManager.BATTERY_PLUGGED_USB -> "USB (ПК)"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Бездротова"
+            else -> "Від батареї"
+        }
+
         val cycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
         } else {
@@ -167,6 +193,10 @@ object SystemInfoCollector {
             batteryHealthPct = realHealthPct,
             batteryCycleCount = cycleCount,
             batteryCurrentMa = currentMa,
+            batteryAverageCurrentMa = averageCurrentMa,
+            batteryChargeCounterMah = chargeCounterMah,
+            batteryEnergyMwh = energyMwh,
+            batteryPlugged = batteryPlugged,
             isRooted = rootReasons.isNotEmpty(),
             rootIndicators = rootReasons,
             bootloaderStatus = bootloaderStatus,

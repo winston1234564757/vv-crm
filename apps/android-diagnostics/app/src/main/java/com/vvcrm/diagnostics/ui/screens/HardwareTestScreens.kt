@@ -868,43 +868,111 @@ fun ConnectivityTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -
 @Composable
 fun CpuStressTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Unit) {
     val context = LocalContext.current
-    val cores = remember { Runtime.getRuntime().availableProcessors() }
+    val cores = remember { Runtime.getRuntime().availableProcessors().coerceAtLeast(1) }
+    var durationSec by remember { mutableIntStateOf(30) }
+    var threadCount by remember { mutableIntStateOf(cores) }
     var isRunning by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var elapsedSec by remember { mutableIntStateOf(0) }
     var mops by remember { mutableDoubleStateOf(0.0) }
+    var peakMops by remember { mutableDoubleStateOf(0.0) }
+    var throttlingPct by remember { mutableIntStateOf(0) }
+
     var startTempC by remember { mutableDoubleStateOf(0.0) }
+    var peakTempC by remember { mutableDoubleStateOf(0.0) }
     var currentTempC by remember { mutableDoubleStateOf(0.0) }
-    var cpuFreqMhz by remember { mutableIntStateOf(0) }
-    var statusText by remember { mutableStateOf("Готовий до 12-секундного стрес-тесту ($cores ядер)") }
+    var startVoltageMv by remember { mutableIntStateOf(0) }
+    var minVoltageMv by remember { mutableIntStateOf(0) }
+    var currentVoltageMv by remember { mutableIntStateOf(0) }
+    var startBatteryPct by remember { mutableIntStateOf(0) }
+    var currentBatteryPct by remember { mutableIntStateOf(0) }
+    var currentMa by remember { mutableIntStateOf(0) }
+    var thermalStatusLabel by remember { mutableStateOf("NONE") }
+    var coreFreqsText by remember { mutableStateOf("—") }
+    var ramUsageText by remember { mutableStateOf("—") }
+    var statusText by remember { mutableStateOf("Оберіть тривалість і запустіть тест ($cores ядер)") }
 
-    fun readBatteryTemp(): Double {
+    data class TelemetrySample(
+        val tempC: Double,
+        val voltageMv: Int,
+        val batteryPct: Int,
+        val currentMa: Int,
+        val thermalLabel: String,
+        val coreFreqs: String,
+        val ramText: String
+    )
+
+    fun sampleTelemetry(): TelemetrySample {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-        return tenths / 10.0
-    }
+        val tempC = (intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+        val voltMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+        val lvl = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (lvl >= 0 && scale > 0) (lvl * 100) / scale else -1
 
-    fun readCpuCurFreqMhz(): Int {
-        return runCatching {
-            val khz = java.io.File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
-                .takeIf { it.exists() && it.canRead() }
-                ?.readText()?.trim()?.toIntOrNull() ?: 0
-            khz / 1000
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val curMa = runCatching {
+            (bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000L).toInt()
         }.getOrDefault(0)
+
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            when (pm.currentThermalStatus) {
+                android.os.PowerManager.THERMAL_STATUS_NONE -> "NONE"
+                android.os.PowerManager.THERMAL_STATUS_LIGHT -> "LIGHT"
+                android.os.PowerManager.THERMAL_STATUS_MODERATE -> "MODERATE"
+                android.os.PowerManager.THERMAL_STATUS_SEVERE -> "SEVERE"
+                android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "CRITICAL"
+                android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "EMERGENCY"
+                else -> "OTHER"
+            }
+        } else "N/A"
+
+        val freqs = (0 until cores).mapNotNull { idx ->
+            runCatching {
+                val khz = java.io.File("/sys/devices/system/cpu/cpu$idx/cpufreq/scaling_cur_freq")
+                    .takeIf { it.exists() && it.canRead() }
+                    ?.readText()?.trim()?.toIntOrNull()
+                khz?.let { "C$idx:${it / 1000}" }
+            }.getOrNull()
+        }.joinToString(" ").ifBlank { "Обмежено SELinux" }
+
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mem = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mem)
+        val totalMb = (mem.totalMem / 1_048_576L).toInt()
+        val availMb = (mem.availMem / 1_048_576L).toInt()
+        val ramStr = "${totalMb - availMb}/$totalMb MB"
+
+        return TelemetrySample(tempC, voltMv, pct, curMa, thermal, freqs, ramStr)
     }
 
     LaunchedEffect(isRunning) {
         if (!isRunning) return@LaunchedEffect
-        startTempC = readBatteryTemp()
-        currentTempC = startTempC
+        val initSample = withContext(Dispatchers.IO) { sampleTelemetry() }
+        startTempC = initSample.tempC
+        peakTempC = initSample.tempC
+        currentTempC = initSample.tempC
+        startVoltageMv = initSample.voltageMv
+        minVoltageMv = initSample.voltageMv
+        currentVoltageMv = initSample.voltageMv
+        startBatteryPct = initSample.batteryPct
+        currentBatteryPct = initSample.batteryPct
+        currentMa = initSample.currentMa
+        thermalStatusLabel = initSample.thermalLabel
+        coreFreqsText = initSample.coreFreqs
+        ramUsageText = initSample.ramText
+
         progress = 0f
         elapsedSec = 0
-        statusText = "Навантаження $cores ядер CPU..."
+        peakMops = 0.0
+        throttlingPct = 0
+        statusText = "Навантаження $threadCount потоків ($durationSec с)..."
 
         val totalOps = java.util.concurrent.atomic.AtomicLong(0)
         val stopFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        val workers = (0 until cores).map {
+        val workers = (0 until threadCount).map {
             launch(Dispatchers.Default) {
                 var x = 1.0001
                 var localOps = 0L
@@ -923,29 +991,59 @@ fun CpuStressTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> U
             }
         }
 
-        val durationSec = 12
+        var prevOps = 0L
+        var abortedThermal = false
         for (sec in 1..durationSec) {
             delay(1000)
             elapsedSec = sec
             progress = sec.toFloat() / durationSec
-            currentTempC = readBatteryTemp()
-            cpuFreqMhz = readCpuCurFreqMhz()
-            mops = (totalOps.get() / (sec * 1_000_000.0))
+
+            val nowOps = totalOps.get()
+            val secMops = (nowOps - prevOps) / 1_000_000.0
+            prevOps = nowOps
+            mops = secMops
+            if (secMops > peakMops) peakMops = secMops
+            if (peakMops > 0) {
+                throttlingPct = (((peakMops - secMops) / peakMops) * 100.0).toInt().coerceIn(0, 99)
+            }
+
+            val s = withContext(Dispatchers.IO) { sampleTelemetry() }
+            currentTempC = s.tempC
+            if (s.tempC > peakTempC) peakTempC = s.tempC
+            currentVoltageMv = s.voltageMv
+            if (s.voltageMv in 1 until minVoltageMv) minVoltageMv = s.voltageMv
+            currentBatteryPct = s.batteryPct
+            currentMa = s.currentMa
+            thermalStatusLabel = s.thermalLabel
+            coreFreqsText = s.coreFreqs
+            ramUsageText = s.ramText
+
+            if (s.tempC >= 48.0 || s.thermalLabel == "CRITICAL" || s.thermalLabel == "EMERGENCY") {
+                abortedThermal = true
+                break
+            }
         }
 
         stopFlag.set(true)
         workers.forEach { it.cancel() }
         isRunning = false
-        val deltaTemp = currentTempC - startTempC
-        statusText = "Завершено! ${"%.1f".format(mops)} MOPS • ΔT: ${if (deltaTemp >= 0) "+" else ""}${"%.1f".format(deltaTemp)}°C"
+        val deltaTemp = peakTempC - startTempC
+        val voltDrop = startVoltageMv - minVoltageMv
+        statusText = if (abortedThermal) {
+            "Автостоп (захист від перегріву: ${currentTempC}°C)!"
+        } else {
+            "Готово! Пік ${"%.1f".format(peakMops)} MOPS • Тротлінг $throttlingPct% • ΔT +${"%.1f".format(deltaTemp)}°C • ΔV -${voltDrop}mV"
+        }
     }
 
     TestScaffold(
         title = "Процесор та стабільність",
-        subtitle = "Багатопоточний стрес-тест ($cores ядер)",
+        subtitle = "Налаштування часу, потоків та повне зняття телеметрії",
         onBack = onBack,
         onResult = { status, details ->
-            onResult(status, details ?: "$cores ядер • ${"%.1f".format(mops)} MOPS • Temp ${currentTempC}°C")
+            val voltDrop = (startVoltageMv - minVoltageMv).coerceAtLeast(0)
+            val summary = "${threadCount}п/${durationSec}с • Пік ${"%.1f".format(peakMops)} MOPS • Тротлінг $throttlingPct% • T:${startTempC}→${peakTempC}°C • ΔV:-${voltDrop}mV • Thermal:$thermalStatusLabel"
+            onResult(status, details ?: summary)
         }
     ) {
         Column(
@@ -954,35 +1052,66 @@ fun CpuStressTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> U
                 .clip(RoundedCornerShape(12.dp))
                 .background(BgSurface)
                 .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(statusText, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            if (!isRunning) {
+                Text("Тривалість тесту: $durationSec с", style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(15 to "15с", 30 to "30с", 60 to "1хв", 180 to "3хв", 300 to "5хв").forEach { (sec, label) ->
+                        FilterChip(
+                            selected = durationSec == sec,
+                            onClick = { durationSec = sec },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Slider(
+                    value = durationSec.toFloat(),
+                    onValueChange = { durationSec = (it.toInt() / 5) * 5 },
+                    valueRange = 5f..300f,
+                    steps = 58
+                )
+
+                Text("Кількість потоків: $threadCount", style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1 to "1 потік", (cores / 2).coerceAtLeast(1) to "${(cores / 2).coerceAtLeast(1)} ядра", cores to "Усі ($cores)").distinctBy { it.first }.forEach { (cnt, label) ->
+                        FilterChip(
+                            selected = threadCount == cnt,
+                            onClick = { threadCount = cnt },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            Text(statusText, color = TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             LinearProgressIndicator(
                 progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
                 color = if (isRunning) AccentTeal else StatusPass,
                 trackColor = BgSecondary
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SensorCard("Час", "$elapsedSec / 12 с")
-            }
-            SensorCard("Продуктивність", "${"%.2f".format(mops)} MOPS (${cores} потоків)")
-            SensorCard("Температура АКБ", "Старт: $startTempC°C → Зараз: $currentTempC°C")
-            if (cpuFreqMhz > 0) {
-                SensorCard("Частота CPU0", "$cpuFreqMhz МГц")
-            }
-            Spacer(Modifier.weight(1f))
+
+            SensorCard("Час / Продуктивність", "$elapsedSec / $durationSec с • ${"%.2f".format(mops)} MOPS (Пік ${"%.2f".format(peakMops)}) • Тротлінг $throttlingPct%")
+            SensorCard("Температура та Thermal API", "Старт: $startTempC°C → Пік: $peakTempC°C → Зараз: $currentTempC°C • Статус: $thermalStatusLabel")
+            SensorCard("Живлення під навантаженням", "Заряд: $startBatteryPct% → $currentBatteryPct% • Напруга: ${currentVoltageMv} mV (мін ${minVoltageMv} mV) • Струм: $currentMa mA")
+            SensorCard("Частоти ядер CPU (МГц)", coreFreqsText)
+            SensorCard("Оперативна пам'ять (RAM)", ramUsageText)
+
             Button(
                 onClick = { isRunning = true },
                 enabled = !isRunning,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentTeal, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Icon(Icons.Rounded.Speed, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (isRunning) "Тест виконується..." else "Запустити стрес-тест (12 с)")
+                Text(if (isRunning) "Тест виконується..." else "Запустити тест ($durationSec с)", fontWeight = FontWeight.SemiBold)
             }
         }
     }
