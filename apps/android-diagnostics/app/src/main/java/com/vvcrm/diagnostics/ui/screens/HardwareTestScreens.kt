@@ -617,7 +617,8 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
                 val st = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
                 val v = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
                 val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                val c = runCatching { (bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000L).toInt() }.getOrDefault(0)
+                val rawCurr = runCatching { bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrDefault(Long.MIN_VALUE)
+                val c = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.normalizeCurrentMa(rawCurr) ?: 0
 
                 plugged = when (p) {
                     BatteryManager.BATTERY_PLUGGED_AC -> "AC (Мережевий блок)"
@@ -1118,9 +1119,8 @@ fun CpuStressTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> U
         val pct = if (lvl >= 0 && scale > 0) (lvl * 100) / scale else -1
 
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val curMa = runCatching {
-            (bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000L).toInt()
-        }.getOrDefault(0)
+        val rawCurr = runCatching { bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrDefault(Long.MIN_VALUE)
+        val curMa = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.normalizeCurrentMa(rawCurr) ?: 0
 
         val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager

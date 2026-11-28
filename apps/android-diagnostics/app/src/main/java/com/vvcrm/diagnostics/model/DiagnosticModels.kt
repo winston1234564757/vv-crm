@@ -68,6 +68,8 @@ data class SystemInfoSnapshot(
     val batteryChargeCounterMah: Int? = null,
     val batteryEnergyMwh: Int? = null,
     val batteryPlugged: String = "Battery",
+    val batteryNegotiatedWatts: Double? = null,
+    val batteryEstimateSource: String = "",
     val isRooted: Boolean,
     val rootIndicators: List<String>,
     val bootloaderStatus: String,

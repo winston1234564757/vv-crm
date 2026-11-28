@@ -104,26 +104,20 @@ object SystemInfoCollector {
         val tech = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Li-ion"
 
         val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val chargeCounterUah = runCatching {
+        val chargeCounterRaw = runCatching {
             batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         }.getOrDefault(Long.MIN_VALUE)
-        val currentNowUa = runCatching {
+        val currentNowRaw = runCatching {
             batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         }.getOrDefault(Long.MIN_VALUE)
-        val currentMa = if (currentNowUa != Long.MIN_VALUE && currentNowUa != 0L) {
-            (currentNowUa / 1000L).toInt()
-        } else null
+        val currentMa = normalizeCurrentMa(currentNowRaw)
 
-        val currentAvgUa = runCatching {
+        val currentAvgRaw = runCatching {
             batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
         }.getOrDefault(Long.MIN_VALUE)
-        val averageCurrentMa = if (currentAvgUa != Long.MIN_VALUE && currentAvgUa != 0L) {
-            (currentAvgUa / 1000L).toInt()
-        } else null
+        val averageCurrentMa = normalizeCurrentMa(currentAvgRaw)
 
-        val chargeCounterMah = if (chargeCounterUah > 0 && chargeCounterUah != Long.MIN_VALUE) {
-            (chargeCounterUah / 1000L).toInt()
-        } else null
+        val chargeCounterMah = normalizeChargeMah(chargeCounterRaw)
 
         val energyNwh = runCatching {
             batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
@@ -140,6 +134,15 @@ object SystemInfoCollector {
             else -> "Від батареї"
         }
 
+        // Negotiated USB-C PD / AFC port wattage from BatteryManager sticky intent
+        val maxChargeCurrUa = batteryIntent?.getIntExtra("max_charging_current", -1) ?: -1
+        val maxChargeVoltUv = batteryIntent?.getIntExtra("max_charging_voltage", -1) ?: -1
+        val negotiatedWatts = if (maxChargeCurrUa > 0 && maxChargeVoltUv > 0 && pluggedCode != 0) {
+            val currA = if (maxChargeCurrUa > 50_000) maxChargeCurrUa / 1_000_000.0 else maxChargeCurrUa / 1000.0
+            val voltV = if (maxChargeVoltUv > 50_000) maxChargeVoltUv / 1_000_000.0 else maxChargeVoltUv / 1000.0
+            round2(currA * voltV)
+        } else null
+
         val cycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
         } else {
@@ -147,15 +150,28 @@ object SystemInfoCollector {
         }
 
         val designMah = readDesignCapacityMah(context)
-        val sysfsFullMah = readSysfsInt("/sys/class/power_supply/battery/charge_full")?.let { raw ->
-            if (raw > 100_000) raw / 1000 else raw
-        }?.takeIf { it in 500..20_000 }
+        val fgFullCapNom = readSysfsInt("/sys/class/power_supply/battery/fg_fullcapnom")
+            ?.let { raw -> if (raw > 50_000) raw / 1000 else raw }
+            ?.takeIf { it in 500..20_000 }
+        val sysfsFullMah = readSysfsInt("/sys/class/power_supply/battery/charge_full")
+            ?.let { raw -> if (raw > 50_000) raw / 1000 else raw }
+            ?.takeIf { it in 500..20_000 }
 
-        val gaugeFullMah = if (chargeCounterUah > 100_000 && batteryPct in 5..100) {
-            ((chargeCounterUah / 1000.0) / (batteryPct / 100.0)).roundToInt()
+        val fuelGaugePct = runCatching {
+            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        }.getOrDefault(-1).takeIf { it in 5..100 } ?: batteryPct
+
+        val gaugeFullMah = if (chargeCounterMah != null && fuelGaugePct in 5..100) {
+            (chargeCounterMah / (fuelGaugePct / 100.0)).roundToInt().takeIf { it in 500..20_000 }
         } else null
 
-        val estimatedFullMah = sysfsFullMah ?: gaugeFullMah
+        val (estimatedFullMah, estimateSource) = when {
+            fgFullCapNom != null -> fgFullCapNom to "Samsung Fuel Gauge (fg_fullcapnom)"
+            sysfsFullMah != null -> sysfsFullMah to "Kernel Fuel Gauge (charge_full)"
+            gaugeFullMah != null -> gaugeFullMah to "Coulomb Counter (миттєва оцінка)"
+            else -> null to ""
+        }
+
         val realHealthPct = if (designMah != null && designMah > 0 && estimatedFullMah != null) {
             ((estimatedFullMah.toDouble() / designMah.toDouble()) * 100.0).roundToInt().coerceIn(1, 100)
         } else null
@@ -248,6 +264,8 @@ object SystemInfoCollector {
             batteryChargeCounterMah = chargeCounterMah,
             batteryEnergyMwh = energyMwh,
             batteryPlugged = batteryPlugged,
+            batteryNegotiatedWatts = negotiatedWatts,
+            batteryEstimateSource = estimateSource,
             isRooted = rootReasons.isNotEmpty(),
             rootIndicators = rootReasons,
             bootloaderStatus = bootloaderStatus,
@@ -355,6 +373,21 @@ object SystemInfoCollector {
 
         val fromSysfs = readSysfsInt("/sys/class/power_supply/battery/charge_full_design")
         return fromSysfs?.let { raw -> if (raw > 100_000) raw / 1000 else raw }?.takeIf { it in 500..20_000 }
+    }
+
+    /**
+     * Normalizes BatteryManager current readings across OEMs:
+     * AOSP specifies microamperes (uA), while many Samsung/MediaTek devices report milliamperes (mA) directly.
+     */
+    fun normalizeCurrentMa(raw: Long): Int? {
+        if (raw == Long.MIN_VALUE || raw == 0L) return null
+        val absVal = kotlin.math.abs(raw)
+        return if (absVal > 50_000L) (raw / 1000L).toInt() else raw.toInt()
+    }
+
+    fun normalizeChargeMah(raw: Long): Int? {
+        if (raw == Long.MIN_VALUE || raw <= 0L) return null
+        return if (raw > 50_000L) (raw / 1000L).toInt() else raw.toInt()
     }
 
     private fun readSysfsInt(path: String): Int? = runCatching {

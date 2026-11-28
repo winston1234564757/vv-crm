@@ -150,6 +150,9 @@ fun BatteryDetailScreen(
                     if (isNotEmpty()) append(" / ")
                     append("Завод: ${liveInfo.batteryDesignMah} mAh")
                 }
+                if (liveInfo.batteryEstimateSource.isNotBlank()) {
+                    append("\nДжерело: ${liveInfo.batteryEstimateSource}")
+                }
                 if (isEmpty()) append("Контролер не віддає ємність у mAh на цьому ROM")
             }
             Text(capSummary, style = MaterialTheme.typography.bodySmall, color = InverseMuted)
@@ -214,12 +217,15 @@ fun BatteryDetailScreen(
                 liveInfo.batteryAverageCurrentMa?.let { "${if (it > 0) "+" else ""}$it mA" } ?: "Недоступно"
             )
             BatteryMetricRow(
-                "Потужність (Wattage)",
+                "Потужність на АКБ (Wattage)",
                 wattage?.let { w ->
-                    val fast = if (w >= 15.0 && liveInfo.batteryStatus == "Charging") " • Швидка зарядка" else ""
+                    val fast = if (w >= 12.0 && liveInfo.batteryStatus == "Charging") " • Швидка зарядка" else ""
                     "${"%.2f".format(w)} W$fast"
                 } ?: "Недоступно"
             )
+            if (liveInfo.batteryNegotiatedWatts != null) {
+                BatteryMetricRow("Порт (USB-C PD / AFC)", "${"%.1f".format(liveInfo.batteryNegotiatedWatts)} W макс.")
+            }
             BatteryMetricRow("Температура", "${liveInfo.batteryTempC}°C")
             BatteryMetricRow("Системний статус (Health)", liveInfo.batteryHealth)
         }
