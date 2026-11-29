@@ -32,6 +32,7 @@ import com.vvcrm.diagnostics.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -42,6 +43,7 @@ fun BatteryDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var liveInfo by remember { mutableStateOf(initialInfo) }
     var calState by remember { mutableStateOf(BatteryCalibrationService.readState(context)) }
 
@@ -101,7 +103,11 @@ fun BatteryDetailScreen(
                 )
             }
             IconButton(onClick = {
-                liveInfo = SystemInfoCollector.collect(context)
+                scope.launch {
+                    liveInfo = withContext(Dispatchers.IO) {
+                        SystemInfoCollector.collect(context)
+                    }
+                }
             }) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "Оновити", tint = AccentTealInk)
             }
@@ -207,7 +213,8 @@ fun BatteryDetailScreen(
             if (calState.isRunning || calState.elapsedSec > 0L) {
                 val mins = calState.elapsedSec / 60
                 val secs = calState.elapsedSec % 60
-                BatteryMetricRow("Прогрес заряду", "${calState.startPct}% → ${calState.currentPct}% (%02d:%02d)".format(mins, secs))
+                val timeStr = "%02d:%02d".format(mins, secs)
+                BatteryMetricRow("Прогрес заряду", "${calState.startPct}% → ${calState.currentPct}% ($timeStr)")
                 BatteryMetricRow("Набрано ємності", "+${calState.addedMah.toInt()} mAh")
                 calState.estimatedCapacityMah?.let { est ->
                     BatteryMetricRow("Точна оцінка сесії", "$est mAh (${calState.estimatedHealthPct ?: 0}%)")
@@ -218,9 +225,13 @@ fun BatteryDetailScreen(
                 if (!calState.isRunning) {
                     Button(
                         onClick = {
-                            val svcIntent = Intent(context, BatteryCalibrationService::class.java)
-                            ContextCompat.startForegroundService(context, svcIntent)
-                            calState = calState.copy(isRunning = true)
+                            runCatching {
+                                val svcIntent = Intent(context, BatteryCalibrationService::class.java)
+                                ContextCompat.startForegroundService(context, svcIntent)
+                                calState = calState.copy(isRunning = true)
+                            }.onFailure { err ->
+                                android.widget.Toast.makeText(context, "Помилка сервісу: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
                         shape = RoundedCornerShape(10.dp),
