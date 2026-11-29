@@ -56,9 +56,14 @@ fun ClientPassportTab(
 ) {
     val context = LocalContext.current
     val passport = state.passport
-    var showPrice by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var imeiCopied by remember { mutableStateOf(false) }
+
+    fun openShop() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MOBIMARKET_SHOP_URL))
+        runCatching { context.startActivity(intent) }
+            .onFailure { Toast.makeText(context, "Не вдалося відкрити магазин", Toast.LENGTH_SHORT).show() }
+    }
 
     LaunchedEffect(imeiCopied) {
         if (imeiCopied) {
@@ -232,7 +237,7 @@ fun ClientPassportTab(
             }
         }
 
-        // 2. Differentiation Anchor: Holographic Warranty Vault Card
+        // 2. Holographic Warranty Vault Card
         val isRevoked = passport.status == "revoked"
         val isExpired = passport.status == "expired"
         val progress = if (isRevoked || isExpired || passport.daysTotal <= 0) {
@@ -258,7 +263,6 @@ fun ClientPassportTab(
                 .background(heroBrush)
                 .border(1.dp, InverseBorder, RoundedCornerShape(24.dp)),
         ) {
-            // Subtle ambient glow circles in background
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
                     color = AccentLime.copy(alpha = 0.08f),
@@ -276,7 +280,6 @@ fun ClientPassportTab(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Status Pill & Pass ID
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -326,7 +329,6 @@ fun ClientPassportTab(
                     )
                 }
 
-                // Device Name & Owner Badge
                 val deviceTitle = listOf(passport.device.brand, passport.device.model)
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
@@ -380,7 +382,6 @@ fun ClientPassportTab(
                     }
                 }
 
-                // Owner Chip if customer was attached at sale
                 if (!passport.customerName.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -488,7 +489,6 @@ fun ClientPassportTab(
             )
         }
 
-        // Full-width Service Status Bento Card
         val openReq = passport.openServiceRequest
         Surface(
             modifier = Modifier
@@ -566,7 +566,186 @@ fun ClientPassportTab(
             }
         }
 
-        // 4. Device Technical Passport (2-Column Bento Specs + Interactive IMEI Pill)
+        // 4. High-Impact Promotional Bento Ad Banner -> /shop
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF06103A), Color(0xFF0F2D9E), Color(0xFF0B5FFF)),
+                        start = Offset(0f, 0f),
+                        end = Offset(1000f, 700f),
+                    )
+                )
+                .border(1.5.dp, AccentLime.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
+                .clickable { openShop() },
+        ) {
+            // Luminous Electric Lime & Cobalt glow orbs
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    color = AccentLime.copy(alpha = 0.22f),
+                    radius = size.width * 0.42f,
+                    center = Offset(size.width * 0.92f, size.height * 0.12f),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.08f),
+                    radius = size.width * 0.32f,
+                    center = Offset(size.width * 0.08f, size.height * 0.85f),
+                )
+            }
+
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Promo Top Row: Live Badge + Hot Offer Tag
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = AccentLime,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = TextPrimary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "MOBIMARKET SHOP",
+                                color = TextPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp)),
+                    ) {
+                        Text(
+                            text = "TRADE-IN • ГАРАНТІЯ",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                // Ad Headline & Subcopy
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Оновлюйся вигідно або добирай захист до смартфона",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 25.sp,
+                    )
+                    Text(
+                        text = "Перевірені флагмани, чохли, захисне скло та швидкі зарядки з доставкою по всій Україні",
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                // 3 Glassmorphic Mini-Bento Category Cards inside the Ad Banner
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PromoMiniBentoCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Smartphone,
+                        title = "Смартфони",
+                        subtitle = "Вигідний обмін",
+                    )
+                    PromoMiniBentoCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Shield,
+                        title = "Захист 360°",
+                        subtitle = "Скло та чохли",
+                    )
+                    PromoMiniBentoCard(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Bolt,
+                        title = "Зарядки",
+                        subtitle = "Fast Charge",
+                    )
+                }
+
+                // Irresistible Electric Lime CTA Button
+                Button(
+                    onClick = { openShop() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentLime,
+                        contentColor = TextPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Storefront,
+                                contentDescription = null,
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Відкрити магазин MobiMarket",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(TextPrimary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = AccentLime,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Device Technical Passport (2-Column Bento Specs + Open Price + Interactive IMEI Pill)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -627,49 +806,13 @@ fun ClientPassportTab(
                         label = "Гарантія",
                         value = "${passport.daysTotal} днів",
                     )
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = passport.purchasePrice != null) {
-                                showPrice = !showPrice
-                            },
-                        shape = RoundedCornerShape(12.dp),
-                        color = BgPrimary,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column {
-                                Text("Вартість", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                Text(
-                                    text = if (passport.purchasePrice == null) {
-                                        "—"
-                                    } else if (showPrice) {
-                                        "${passport.purchasePrice.toInt()} ₴"
-                                    } else {
-                                        "••••• ₴"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary,
-                                )
-                            }
-                            if (passport.purchasePrice != null) {
-                                Icon(
-                                    imageVector = if (showPrice) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Показати/сховати ціну",
-                                    tint = AccentCobalt,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
+                    SpecMiniCell(
+                        modifier = Modifier.weight(1f),
+                        label = "Вартість покупки",
+                        value = passport.purchasePrice?.let { "${it.toInt()} ₴" } ?: "—",
+                    )
                 }
 
-                // Interactive Copyable IMEI Capsule (Design Spell)
                 if (!passport.device.imei.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier
@@ -744,120 +887,6 @@ fun ClientPassportTab(
             }
         }
 
-        // 5. MobiMarket /shop Showcase CTA Banner
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .clickable {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MOBIMARKET_SHOP_URL))
-                    runCatching { context.startActivity(intent) }
-                        .onFailure { Toast.makeText(context, "Не вдалося відкрити магазин", Toast.LENGTH_SHORT).show() }
-                },
-            shape = RoundedCornerShape(20.dp),
-            color = BgSurface,
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.5.dp, AccentCobalt.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFFFFFFFF), Color(0xFFEDF1FA))
-                        )
-                    )
-                    .padding(16.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = AccentLime.copy(alpha = 0.22f),
-                        ) {
-                            Text(
-                                text = "КАТАЛОГ MOBIMARKET • /SHOP",
-                                color = Color(0xFF365314),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                        Icon(
-                            Icons.Rounded.Storefront,
-                            contentDescription = null,
-                            tint = AccentCobalt,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Техніка, яка працює на вас",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = TextPrimary,
-                        )
-                        Text(
-                            text = "Перевірені смартфони з гарантією, оригінальні аксесуари та вигідний обмін Trade-In онлайн.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Смартфони", "Аксесуари", "Trade-In").forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = BgSurface,
-                                modifier = Modifier.border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
-                            ) {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MOBIMARKET_SHOP_URL))
-                            runCatching { context.startActivity(intent) }
-                                .onFailure { Toast.makeText(context, "Не вдалося відкрити магазин", Toast.LENGTH_SHORT).show() }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(13.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentCobalt,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text(
-                            text = "Перейти в магазин",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-
         // 6. Warranty Terms Card
         if (!passport.warrantyTerms.isNullOrBlank()) {
             Surface(
@@ -902,6 +931,51 @@ fun ClientPassportTab(
             Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp), tint = TextSecondary)
             Spacer(Modifier.width(6.dp))
             Text("Активувати інший пристрій", color = TextSecondary, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun PromoMiniBentoCard(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+) {
+    Surface(
+        modifier = modifier.border(
+            1.dp,
+            Color.White.copy(alpha = 0.16f),
+            RoundedCornerShape(13.dp),
+        ),
+        shape = RoundedCornerShape(13.dp),
+        color = Color.White.copy(alpha = 0.10f),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = AccentLime,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
