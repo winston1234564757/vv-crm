@@ -85,12 +85,12 @@ export const repairStatusLog: LabelMap = { ...repairStatus, ...LEGACY_REPAIR_STA
  * ній — гірше за застарілу, але зрозумілу назву.
  */
 export const repairStatusPublic: LabelMap = {
-  received: { label: "Прийнято в ремонт", tone: "info" },
+  received: { label: "Прийнято", tone: "info" },
   diagnostics: { label: "Діагностика", tone: "warning" },
-  in_progress: { label: "Ремонтується", tone: "accent" },
-  awaiting_parts: { label: "Очікування запчастин", tone: "danger" },
+  awaiting_parts: { label: "Чекає деталь", tone: "danger" },
+  in_progress: { label: "Ремонтуємо", tone: "accent" },
   ready: { label: "Готовий до видачі", tone: "success" },
-  handed_over: { label: "Видано клієнту", tone: "neutral" },
+  handed_over: { label: "Отримано", tone: "neutral" },
   cancelled: { label: "Скасовано", tone: "danger" },
   completed: { label: "Виконано", tone: "success" },
 };
@@ -101,6 +101,8 @@ export const repairSource: LabelMap = {
   phone: { label: "Телефон", tone: "neutral" },
   online: { label: "Онлайн", tone: "neutral" },
   marketplace: { label: "Маркетплейс", tone: "neutral" },
+  site_booking: { label: "Запис з сайту", tone: "accent" },
+  care_app: { label: "MobiMarket Care", tone: "warning" },
 };
 
 /** `repairs.payment_status` — enum `payment_status`. */
@@ -240,6 +242,21 @@ export const partType: LabelMap = {
   other: { label: "Інше", tone: "neutral" },
 };
 
+/* ----------------------------------------------------------------- services */
+
+/** `services.category` — plain text. */
+export const serviceCategory: LabelMap = {
+  diagnostics: { label: "Діагностика", tone: "info" },
+  display: { label: "Дисплей та екран", tone: "accent" },
+  battery: { label: "Акумулятор (АКБ)", tone: "success" },
+  charging: { label: "Роз'єм зарядки", tone: "info" },
+  software: { label: "ПЗ / Прошивка / FRP", tone: "accent" },
+  cleaning: { label: "Чистка та охолодження", tone: "success" },
+  board: { label: "Ремонт плати", tone: "warning" },
+  setup: { label: "Налаштування", tone: "warning" },
+  other: { label: "Інший ремонт", tone: "neutral" },
+};
+
 /* ---------------------------------------------------------------- customers */
 
 /** `customers.vip_status` — plain text. */
@@ -283,11 +300,11 @@ export const orderStatus: LabelMap = {
 
 /** Клієнтські формулювання для публічного трекера. Ті самі ключі. */
 export const orderStatusPublic: LabelMap = {
-  new: { label: "Прийнято замовлення", tone: "info" },
-  ordered: { label: "Замовлено у постачальника", tone: "accent" },
-  arrived: { label: "Прибуло на склад", tone: "warning" },
-  ready: { label: "Готове до видачі", tone: "success" },
-  completed: { label: "Видано клієнту", tone: "neutral" },
+  new: { label: "Прийнято / Очікує підтвердження", tone: "info" },
+  ordered: { label: "Підтверджено / В роботі", tone: "accent" },
+  arrived: { label: "Доставлено / На складі", tone: "warning" },
+  ready: { label: "Готово до видачі / Відправки", tone: "success" },
+  completed: { label: "Виконано", tone: "success" },
   cancelled: { label: "Скасовано", tone: "danger" },
 };
 

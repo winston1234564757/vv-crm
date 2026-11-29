@@ -283,6 +283,7 @@ export type Database = {
           accessories_included: string | null
           battery_health: number | null
           brand: string | null
+          care_installation_id: string | null
           charging_port: string | null
           color: string | null
           condition_description: string | null
@@ -332,6 +333,7 @@ export type Database = {
           accessories_included?: string | null
           battery_health?: number | null
           brand?: string | null
+          care_installation_id?: string | null
           charging_port?: string | null
           color?: string | null
           condition_description?: string | null
@@ -381,6 +383,7 @@ export type Database = {
           accessories_included?: string | null
           battery_health?: number | null
           brand?: string | null
+          care_installation_id?: string | null
           charging_port?: string | null
           color?: string | null
           condition_description?: string | null
@@ -1056,6 +1059,8 @@ export type Database = {
           photo_urls: string[] | null
           price: number
           promo_code_used: string | null
+          client_order_id: string | null
+          passport_request_id: string | null
           source: Database["public"]["Enums"]["repair_source"] | null
           status: string
           technician_notes_internal: string | null
@@ -1101,6 +1106,8 @@ export type Database = {
           photo_urls?: string[] | null
           price?: number
           promo_code_used?: string | null
+          client_order_id?: string | null
+          passport_request_id?: string | null
           source?: Database["public"]["Enums"]["repair_source"] | null
           status?: string
           technician_notes_internal?: string | null
@@ -1146,6 +1153,8 @@ export type Database = {
           photo_urls?: string[] | null
           price?: number
           promo_code_used?: string | null
+          client_order_id?: string | null
+          passport_request_id?: string | null
           source?: Database["public"]["Enums"]["repair_source"] | null
           status?: string
           technician_notes_internal?: string | null
@@ -2023,11 +2032,195 @@ export type Database = {
           },
         ]
       }
+      device_passports: {
+        Row: {
+          activated_at: string | null
+          activation_count: number
+          client_session_hash: string | null
+          created_at: string
+          device_id: string | null
+          device_snapshot: Json
+          diagnostic_id: string | null
+          id: string
+          installation_id: string | null
+          last_seen_at: string | null
+          max_activations: number
+          purchase_price: number | null
+          revoked_reason: string | null
+          sale_id: string
+          sale_item_id: string | null
+          status: string
+          token_version: number
+          updated_at: string
+          warranty_end: string
+          warranty_start: string
+          warranty_terms_snapshot: string | null
+          warranty_token_hash: string
+        }
+        Insert: {
+          activated_at?: string | null
+          activation_count?: number
+          client_session_hash?: string | null
+          created_at?: string
+          device_id?: string | null
+          device_snapshot?: Json
+          diagnostic_id?: string | null
+          id?: string
+          installation_id?: string | null
+          last_seen_at?: string | null
+          max_activations?: number
+          purchase_price?: number | null
+          revoked_reason?: string | null
+          sale_id: string
+          sale_item_id?: string | null
+          status?: string
+          token_version?: number
+          updated_at?: string
+          warranty_end: string
+          warranty_start: string
+          warranty_terms_snapshot?: string | null
+          warranty_token_hash: string
+        }
+        Update: {
+          activated_at?: string | null
+          activation_count?: number
+          client_session_hash?: string | null
+          created_at?: string
+          device_id?: string | null
+          device_snapshot?: Json
+          diagnostic_id?: string | null
+          id?: string
+          installation_id?: string | null
+          last_seen_at?: string | null
+          max_activations?: number
+          purchase_price?: number | null
+          revoked_reason?: string | null
+          sale_id?: string
+          sale_item_id?: string | null
+          status?: string
+          token_version?: number
+          updated_at?: string
+          warranty_end?: string
+          warranty_start?: string
+          warranty_terms_snapshot?: string | null
+          warranty_token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_passports_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_passports_diagnostic_id_fkey"
+            columns: ["diagnostic_id"]
+            isOneToOne: false
+            referencedRelation: "device_diagnostics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_passports_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_passports_sale_item_id_fkey"
+            columns: ["sale_item_id"]
+            isOneToOne: false
+            referencedRelation: "sale_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      passport_service_requests: {
+        Row: {
+          contact_phone: string | null
+          created_at: string
+          description: string
+          device_id: string | null
+          id: string
+          issue_category: string
+          passport_id: string
+          self_check_summary: Json | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          contact_phone?: string | null
+          created_at?: string
+          description: string
+          device_id?: string | null
+          id?: string
+          issue_category?: string
+          passport_id: string
+          self_check_summary?: Json | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          contact_phone?: string | null
+          created_at?: string
+          description?: string
+          device_id?: string | null
+          id?: string
+          issue_category?: string
+          passport_id?: string
+          self_check_summary?: Json | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "passport_service_requests_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "passport_service_requests_passport_id_fkey"
+            columns: ["passport_id"]
+            isOneToOne: false
+            referencedRelation: "device_passports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      api_rate_limits: {
+        Row: {
+          count: number
+          key: string
+          window_expires_at: string
+        }
+        Insert: {
+          count?: number
+          key: string
+          window_expires_at: string
+        }
+        Update: {
+          count?: number
+          key?: string
+          window_expires_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      check_rate_limit: {
+        Args: {
+          p_key: string
+          p_max: number
+          p_window_seconds: number
+        }
+        Returns: boolean
+      }
       account_apply: {
         Args: {
           p_amount: number
@@ -2211,7 +2404,13 @@ export type Database = {
         | "customer_return"
         | "other"
       payment_status: "unpaid" | "paid" | "partial"
-      repair_source: "walk_in" | "phone" | "online" | "marketplace"
+      repair_source:
+        | "walk_in"
+        | "phone"
+        | "online"
+        | "marketplace"
+        | "site_booking"
+        | "care_app"
       sale_type: "retail" | "wholesale" | "online"
     }
     CompositeTypes: {

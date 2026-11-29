@@ -8,6 +8,7 @@ import { ListPageShell } from "@/components/list/ListPageShell";
 import { useListQuery } from "@/components/list/useListQuery";
 import { Tabs, type TabItem } from "@/components/ui/Tabs";
 import { Toolbar, SearchField } from "@/components/ui/Toolbar";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { Select } from "@/components/ui/Select";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -38,7 +39,7 @@ import {
 import { repairColumns, repairCard } from "./repair-columns";
 import type { RepairRow, RepairWithPayments } from "./repair-types";
 
-type Segment = "all" | RepairGroup | "debt";
+type Segment = "all" | RepairGroup | "intake" | "debt";
 
 interface Customer {
   id: string;
@@ -60,6 +61,7 @@ export function RepairsClient({
   cashRegisters,
 }: RepairsClientProps) {
   const router = useRouter();
+  const periodFilter = usePeriodFilter("month");
   const query = useListQuery({
     mode: "client",
     filters: { seg: "all", status: "all", source: "all" },
@@ -90,6 +92,7 @@ export function RepairsClient({
   const base = useMemo(() => {
     const q = query.search.trim().toLowerCase();
     return rows.filter((r) => {
+      if (!periodFilter.matchesDate(r.completed_at ?? r.created_at)) return false;
       if (q) {
         const hay = [r.customer_name, r.customer_phone, r.device_name, r.issue, r.id]
           .filter(Boolean)
@@ -101,7 +104,7 @@ export function RepairsClient({
       if (query.filters.source !== "all" && r.source !== query.filters.source) return false;
       return true;
     });
-  }, [rows, query.search, query.filters]);
+  }, [rows, query.search, query.filters, periodFilter]);
 
   const counts = useMemo(() => {
     const c: Record<Segment, number> = {
@@ -110,10 +113,12 @@ export function RepairsClient({
       ready: 0,
       done: 0,
       cancelled: 0,
+      intake: 0,
       debt: 0,
     };
     for (const r of base) {
       c[repairGroup(r.status)] += 1;
+      if (r.source === "site_booking" || r.source === "care_app") c.intake += 1;
       if (isUnpaid(r, r.paid_amount)) c.debt += 1;
     }
     return c;
@@ -121,12 +126,18 @@ export function RepairsClient({
 
   const visible = useMemo(() => {
     if (segment === "all") return base;
+    if (segment === "intake") {
+      return base.filter((r) => r.source === "site_booking" || r.source === "care_app");
+    }
     if (segment === "debt") return base.filter((r) => isUnpaid(r, r.paid_amount));
     return base.filter((r) => repairGroup(r.status) === segment);
   }, [base, segment]);
 
   const tabs: TabItem<Segment>[] = [
     { value: "all", label: "Усі", count: counts.all },
+    ...(counts.intake > 0
+      ? [{ value: "intake" as Segment, label: "Онлайн-заявки", count: counts.intake }]
+      : []),
     ...REPAIR_GROUP_ORDER.map((g) => ({
       value: g as Segment,
       label: repairGroupLabels[g],
@@ -225,6 +236,8 @@ export function RepairsClient({
   return (
     <>
       <InlineError message={error} onClose={() => setError("")} />
+
+      <PeriodFilterBar filter={periodFilter} className="mb-3" />
 
       <Tabs
         tabs={tabs}

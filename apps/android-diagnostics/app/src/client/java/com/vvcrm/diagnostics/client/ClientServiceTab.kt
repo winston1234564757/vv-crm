@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -185,7 +187,7 @@ fun ClientServiceTab(
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Telegram", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
                     }
@@ -334,7 +336,7 @@ fun ClientServiceTab(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.FactCheck, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.FactCheck, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(18.dp))
                             Text(
                                 text = "Додано результати самоперевірки пристрою",
                                 style = MaterialTheme.typography.labelMedium,
@@ -483,7 +485,7 @@ fun ClientServiceTab(
                         if (isBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                         } else {
-                            Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Надіслати заявку", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }

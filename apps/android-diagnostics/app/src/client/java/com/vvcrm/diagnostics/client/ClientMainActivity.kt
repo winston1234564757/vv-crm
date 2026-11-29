@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,7 +22,7 @@ import com.vvcrm.diagnostics.ui.theme.*
 
 private enum class CareTab(val label: String, val icon: ImageVector) {
     PASSPORT("Паспорт", Icons.Rounded.VerifiedUser),
-    CERTIFICATE("Сертифікат", Icons.Rounded.FactCheck),
+    CERTIFICATE("Сертифікат", Icons.AutoMirrored.Rounded.FactCheck),
     SELF_CHECK("Перевірка", Icons.Rounded.TouchApp),
     SERVICE("Сервіс", Icons.Rounded.SupportAgent),
 }
