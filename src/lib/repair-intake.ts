@@ -117,6 +117,7 @@ export async function createCareRepairFromRequest(
     deviceSnapshot: unknown;
     category: string;
     description: string;
+    customerName?: string | null;
     contactPhone?: string | null;
     selfCheckSummary?: Record<string, unknown> | null;
   },
@@ -141,9 +142,16 @@ export async function createCareRepairFromRequest(
     customerId = sale.customer_id;
   } else if (opts.contactPhone) {
     customerId = await findOrCreateCustomerByPhone(admin, {
-      name: "Клієнт MobiMarket Care",
+      name: opts.customerName?.trim() || "Клієнт MobiMarket Care",
       phone: opts.contactPhone,
     });
+    if (customerId && opts.saleId) {
+      await admin
+        .from("sales")
+        .update({ customer_id: customerId })
+        .eq("id", opts.saleId)
+        .is("customer_id", null);
+    }
   }
 
   const snap =

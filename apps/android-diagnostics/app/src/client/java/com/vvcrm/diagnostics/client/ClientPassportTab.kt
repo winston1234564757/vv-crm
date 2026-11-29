@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,12 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vvcrm.diagnostics.ui.theme.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,6 +49,7 @@ private const val MOBIMARKET_SHOP_URL = "https://mobimarket-ua.vercel.app/shop"
 fun ClientPassportTab(
     state: ClientUiState.Active,
     onRefresh: () -> Unit,
+    onGoToCertificate: () -> Unit,
     onGoToSelfCheck: () -> Unit,
     onGoToService: () -> Unit,
     onReset: () -> Unit,
@@ -53,6 +58,14 @@ fun ClientPassportTab(
     val passport = state.passport
     var showPrice by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var imeiCopied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(imeiCopied) {
+        if (imeiCopied) {
+            delay(2000)
+            imeiCopied = false
+        }
+    }
 
     if (showResetDialog) {
         AlertDialog(
@@ -92,7 +105,7 @@ fun ClientPassportTab(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Brand Header with MM Logo Capsule
+        // 1. Top Brand Shell Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -100,36 +113,43 @@ fun ClientPassportTab(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(13.dp),
                     color = BgSurface,
-                    modifier = Modifier.border(1.5.dp, AccentLime, RoundedCornerShape(12.dp)),
+                    modifier = Modifier.border(1.5.dp, AccentLime, RoundedCornerShape(13.dp)),
                 ) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = AccentLime, fontWeight = FontWeight.ExtraBold)) {
-                                append("M")
-                            }
-                            withStyle(SpanStyle(color = AccentCobalt, fontWeight = FontWeight.ExtraBold)) {
-                                append("M")
-                            }
+                            withStyle(SpanStyle(color = AccentLime, fontWeight = FontWeight.ExtraBold)) { append("M") }
+                            withStyle(SpanStyle(color = AccentCobalt, fontWeight = FontWeight.ExtraBold)) { append("M") }
                         },
                         fontSize = 18.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                     )
                 }
                 Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "MobiMarket Care",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (state.isOffline) StatusWarn else StatusPass),
+                        )
+                    }
                     Text(
-                        text = "MobiMarket Care",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimary,
-                    )
-                    Text(
-                        text = "Цифровий паспорт та гарантія",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = if (state.isOffline) "Офлайн-режим • дані збережено" else "Цифровий паспорт та захист",
+                        style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary,
                     )
                 }
@@ -139,7 +159,7 @@ fun ClientPassportTab(
                 shape = CircleShape,
                 color = BgSurface,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .border(1.dp, BorderSubtle, CircleShape)
                     .clip(CircleShape)
                     .clickable(enabled = !state.isRefreshing) { onRefresh() },
@@ -167,7 +187,7 @@ fun ClientPassportTab(
         if (passport.appVersionStatus.updateRequired) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = StatusWarnBg,
             ) {
                 Row(
@@ -193,8 +213,8 @@ fun ClientPassportTab(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp)),
-                shape = RoundedCornerShape(10.dp),
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp)),
+                shape = RoundedCornerShape(12.dp),
                 color = BgSecondary,
             ) {
                 Row(
@@ -204,7 +224,7 @@ fun ClientPassportTab(
                 ) {
                     Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                     Text(
-                        text = "Останнє оновлення: $formattedCache (офлайн)",
+                        text = "Останнє оновлення: $formattedCache",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary,
                     )
@@ -212,7 +232,7 @@ fun ClientPassportTab(
             }
         }
 
-        // Premium Warranty Hero Card
+        // 2. Differentiation Anchor: Holographic Warranty Vault Card
         val isRevoked = passport.status == "revoked"
         val isExpired = passport.status == "expired"
         val progress = if (isRevoked || isExpired || passport.daysTotal <= 0) {
@@ -224,26 +244,47 @@ fun ClientPassportTab(
         val heroBrush = if (isRevoked) {
             Brush.linearGradient(listOf(Color(0xFF45101B), Color(0xFF2B0910)))
         } else {
-            Brush.linearGradient(listOf(InverseSurface, Color(0xFF1338BE)))
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF071347), InverseSurface, Color(0xFF1338BE)),
+                start = Offset(0f, 0f),
+                end = Offset(900f, 600f),
+            )
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(heroBrush)
-                .border(1.dp, InverseBorder, RoundedCornerShape(22.dp))
-                .padding(20.dp),
+                .border(1.dp, InverseBorder, RoundedCornerShape(24.dp)),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Subtle ambient glow circles in background
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    color = AccentLime.copy(alpha = 0.08f),
+                    radius = size.width * 0.38f,
+                    center = Offset(size.width * 0.92f, size.height * 0.15f),
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.05f),
+                    radius = size.width * 0.28f,
+                    center = Offset(size.width * 0.1f, size.height * 0.9f),
+                )
+            }
+
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Status Pill & Pass ID
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val statusLabel = when {
-                        isRevoked -> "АНУЛЬОВАНО"
-                        isExpired -> "ЗАКІНЧИЛАСЬ"
+                        isRevoked -> "ТАЛОН АНУЛЬОВАНО"
+                        isExpired -> "ТЕРМІН ЗАВЕРШЕНО"
                         else -> "ГАРАНТІЯ АКТИВНА"
                     }
                     val badgeBg = when {
@@ -253,9 +294,9 @@ fun ClientPassportTab(
                     }
                     val badgeText = if (isRevoked || isExpired) Color.White else TextPrimary
 
-                    Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
+                    Surface(shape = RoundedCornerShape(20.dp), color = badgeBg) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -270,49 +311,101 @@ fun ClientPassportTab(
                                 color = badgeText,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
 
-                    if (!isRevoked && !isExpired) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.12f),
-                        ) {
-                            Text(
-                                text = "${passport.daysRemaining} дн. залишилось",
-                                color = AccentLime,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
+                    Text(
+                        text = "CARE #${passport.passportId.take(6).uppercase()}",
+                        color = InverseMuted,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
 
+                // Device Name & Owner Badge
                 val deviceTitle = listOf(passport.device.brand, passport.device.model)
                     .filter { it.isNotBlank() }
                     .joinToString(" ")
                     .ifBlank { "Смартфон MobiMarket" }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = deviceTitle,
-                        color = InverseInk,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                    val subtitleSpecs = listOfNotNull(
-                        passport.device.ram?.takeIf { it.isNotBlank() },
-                        passport.device.storage?.takeIf { it.isNotBlank() },
-                        passport.device.color?.takeIf { it.isNotBlank() },
-                    ).joinToString(" • ")
-                    if (subtitleSpecs.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
-                            text = subtitleSpecs,
-                            color = InverseMuted,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = deviceTitle,
+                            color = InverseInk,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 28.sp,
                         )
+                        val subtitleSpecs = listOfNotNull(
+                            passport.device.ram?.takeIf { it.isNotBlank() },
+                            passport.device.storage?.takeIf { it.isNotBlank() },
+                            passport.device.color?.takeIf { it.isNotBlank() },
+                        ).joinToString(" • ")
+                        if (subtitleSpecs.isNotBlank()) {
+                            Text(
+                                text = subtitleSpecs,
+                                color = InverseMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+
+                    if (!isRevoked && !isExpired) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "${passport.daysRemaining}",
+                                color = AccentLime,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 28.sp,
+                            )
+                            Text(
+                                text = "дн. захисту",
+                                color = InverseMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+
+                // Owner Chip if customer was attached at sale
+                if (!passport.customerName.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.1f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = AccentLime,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Власник: ${passport.customerName}",
+                                color = InverseInk,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -326,9 +419,10 @@ fun ClientPassportTab(
                     Button(
                         onClick = onGoToService,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = TextPrimary),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(46.dp),
                     ) {
-                        Text("Зв'язатися з підтримкою", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        Text("Зв'язатися з підтримкою", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -345,23 +439,304 @@ fun ClientPassportTab(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Column {
-                                Text("Початок гарантії", color = InverseMuted, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = "Початок: ${formatShortDate(passport.warrantyStart)}",
+                                color = InverseMuted,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(
+                                text = "Діє до: ${formatShortDate(passport.warrantyEnd)}",
+                                color = InverseInk,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Bento Interactive Hub (2 Tiles + 1 Full-Width Service Banner)
+        val cert = passport.diagnosticCertificate
+        val certBadge = if (cert != null) "${cert.passedCount} тестів ОК" else "Перевірено"
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoFeatureTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.AutoMirrored.Rounded.FactCheck,
+                iconBg = AccentCobaltSubtle,
+                iconTint = AccentCobalt,
+                badgeText = certBadge,
+                badgeColor = StatusPass,
+                title = "Сертифікат",
+                subtitle = "Звіт інженера",
+                onClick = onGoToCertificate,
+            )
+            BentoFeatureTile(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.TouchApp,
+                iconBg = Color(0xFFF0FDF4),
+                iconTint = StatusPass,
+                badgeText = "6 модулів",
+                badgeColor = AccentCobalt,
+                title = "Самоперевірка",
+                subtitle = "Екран, звук, камера",
+                onClick = onGoToSelfCheck,
+            )
+        }
+
+        // Full-width Service Status Bento Card
+        val openReq = passport.openServiceRequest
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .border(
+                    width = 1.dp,
+                    color = if (openReq != null) AccentCobalt.copy(alpha = 0.4f) else BorderSubtle,
+                    shape = RoundedCornerShape(18.dp),
+                )
+                .clickable(onClick = onGoToService),
+            shape = RoundedCornerShape(18.dp),
+            color = BgSurface,
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (openReq != null) AccentCobalt else AccentCobaltSubtle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SupportAgent,
+                        contentDescription = null,
+                        tint = if (openReq != null) Color.White else AccentCobalt,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (openReq != null) "Активна заявка в сервісі" else "Сервіс та підтримка 24/7",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                        if (openReq != null) {
+                            Surface(shape = RoundedCornerShape(6.dp), color = AccentCobaltSubtle) {
                                 Text(
-                                    text = formatShortDate(passport.warrantyStart),
-                                    color = InverseInk,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = "В ОБРОБЦІ",
+                                    color = AccentCobalt,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Діє до", color = InverseMuted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Text(
+                        text = if (openReq != null) {
+                            openReq.description
+                        } else {
+                            "Швидкий зв'язок у Telegram або запис на гарантійний огляд"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = AccentCobalt,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        // 4. Device Technical Passport (2-Column Bento Specs + Interactive IMEI Pill)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
+            color = BgSurface,
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Технічний паспорт пристрою",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                    )
+                    Icon(
+                        Icons.Rounded.Memory,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                val config = listOfNotNull(
+                    passport.device.ram?.takeIf { it.isNotBlank() },
+                    passport.device.storage?.takeIf { it.isNotBlank() },
+                ).joinToString(" / ").ifBlank { "Стандарт" }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SpecMiniCell(
+                        modifier = Modifier.weight(1f),
+                        label = "Пам'ять",
+                        value = config,
+                    )
+                    SpecMiniCell(
+                        modifier = Modifier.weight(1f),
+                        label = "Дата покупки",
+                        value = formatShortDate(passport.warrantyStart),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SpecMiniCell(
+                        modifier = Modifier.weight(1f),
+                        label = "Гарантія",
+                        value = "${passport.daysTotal} днів",
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = passport.purchasePrice != null) {
+                                showPrice = !showPrice
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = BgPrimary,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Вартість", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 Text(
-                                    text = formatShortDate(passport.warrantyEnd),
-                                    color = AccentLime,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = if (passport.purchasePrice == null) {
+                                        "—"
+                                    } else if (showPrice) {
+                                        "${passport.purchasePrice.toInt()} ₴"
+                                    } else {
+                                        "••••• ₴"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
                                 )
+                            }
+                            if (passport.purchasePrice != null) {
+                                Icon(
+                                    imageVector = if (showPrice) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Показати/сховати ціну",
+                                    tint = AccentCobalt,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Interactive Copyable IMEI Capsule (Design Spell)
+                if (!passport.device.imei.isNullOrBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                1.dp,
+                                if (imeiCopied) StatusPass.copy(alpha = 0.5f) else BorderSubtle,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("IMEI", passport.device.imei))
+                                imeiCopied = true
+                                Toast.makeText(context, "IMEI скопійовано в буфер", Toast.LENGTH_SHORT).show()
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (imeiCopied) StatusPassBg else BgPrimary,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = "IMEI / Ідентифікатор",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                )
+                                Text(
+                                    text = passport.device.imei,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = TextPrimary,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (imeiCopied) StatusPass else BgSurface,
+                                modifier = Modifier.border(
+                                    1.dp,
+                                    if (imeiCopied) StatusPass else BorderSubtle,
+                                    RoundedCornerShape(8.dp),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (imeiCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                        contentDescription = "Копіювати IMEI",
+                                        tint = if (imeiCopied) Color.White else AccentCobalt,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = if (imeiCopied) "Скопійовано" else "Копіювати",
+                                        color = if (imeiCopied) Color.White else AccentCobalt,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -369,32 +744,7 @@ fun ClientPassportTab(
             }
         }
 
-        // Quick Actions Grid
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            QuickActionTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.TouchApp,
-                iconBg = AccentCobaltSubtle,
-                iconTint = AccentCobalt,
-                title = "Самоперевірка",
-                subtitle = "Екран, звук, камера",
-                onClick = onGoToSelfCheck,
-            )
-            QuickActionTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.SupportAgent,
-                iconBg = Color(0xFFF0FDF4),
-                iconTint = StatusPass,
-                title = "Сервіс 24/7",
-                subtitle = if (passport.openServiceRequest != null) "Є активна заявка" else "Оформити звернення",
-                onClick = onGoToService,
-            )
-        }
-
-        // Premium Shop CTA Card -> /shop
+        // 5. MobiMarket /shop Showcase CTA Banner
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -426,14 +776,14 @@ fun ClientPassportTab(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = AccentLime.copy(alpha = 0.2f),
+                            color = AccentLime.copy(alpha = 0.22f),
                         ) {
                             Text(
-                                text = "КАТАЛОГ MOBIMARKET",
-                                color = Color(0xFF3F6212),
+                                text = "КАТАЛОГ MOBIMARKET • /SHOP",
+                                color = Color(0xFF365314),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             )
                         }
                         Icon(
@@ -448,14 +798,32 @@ fun ClientPassportTab(
                         Text(
                             text = "Техніка, яка працює на вас",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = TextPrimary,
                         )
                         Text(
-                            text = "Перевірені смартфони з гарантією, аксесуари та вигідний Trade-In у нашому магазині.",
+                            text = "Перевірені смартфони з гарантією, оригінальні аксесуари та вигідний обмін Trade-In онлайн.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                         )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Смартфони", "Аксесуари", "Trade-In").forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BgSurface,
+                                modifier = Modifier.border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
+                            ) {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
 
                     Button(
@@ -464,8 +832,10 @@ fun ClientPassportTab(
                             runCatching { context.startActivity(intent) }
                                 .onFailure { Toast.makeText(context, "Не вдалося відкрити магазин", Toast.LENGTH_SHORT).show() }
                         },
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(13.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AccentCobalt,
                             contentColor = Color.White,
@@ -488,105 +858,7 @@ fun ClientPassportTab(
             }
         }
 
-        // Purchase & Device Details
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
-            shape = RoundedCornerShape(16.dp),
-            color = BgSurface,
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Деталі покупки та пристрою",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                )
-
-                val config = listOfNotNull(
-                    passport.device.ram,
-                    passport.device.storage,
-                    passport.device.color,
-                ).joinToString(" • ")
-                if (config.isNotBlank()) {
-                    DetailRow("Конфігурація", config)
-                }
-                if (!passport.device.imei.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("IMEI", passport.device.imei))
-                                Toast.makeText(context, "IMEI скопійовано", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("IMEI", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = passport.device.imei,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
-                                color = TextPrimary,
-                            )
-                            Icon(
-                                Icons.Rounded.ContentCopy,
-                                contentDescription = "Копіювати IMEI",
-                                tint = AccentCobalt,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                    }
-                }
-                if (!passport.device.serialNumber.isNullOrBlank()) {
-                    DetailRow("Серійний №", passport.device.serialNumber, mono = true)
-                }
-                DetailRow("Дата покупки", formatShortDate(passport.warrantyStart))
-
-                if (passport.purchasePrice != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Вартість", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (showPrice) "${passport.purchasePrice.toInt()} ₴" else "••••• ₴",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary,
-                            )
-                            IconButton(
-                                onClick = { showPrice = !showPrice },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (showPrice) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Показати/сховати ціну",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Warranty Terms
+        // 6. Warranty Terms Card
         if (!passport.warrantyTerms.isNullOrBlank()) {
             Surface(
                 modifier = Modifier
@@ -599,12 +871,18 @@ fun ClientPassportTab(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = "Умови гарантії",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Rounded.Policy, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(17.dp))
+                        Text(
+                            text = "Умови гарантії MobiMarket",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                    }
                     Text(
                         text = passport.warrantyTerms,
                         style = MaterialTheme.typography.bodySmall,
@@ -614,10 +892,12 @@ fun ClientPassportTab(
             }
         }
 
-        // Reset session option
+        // 7. Reset session option
         TextButton(
             onClick = { showResetDialog = true },
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .heightIn(min = 48.dp),
         ) {
             Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp), tint = TextSecondary)
             Spacer(Modifier.width(6.dp))
@@ -627,35 +907,57 @@ fun ClientPassportTab(
 }
 
 @Composable
-private fun QuickActionTile(
+private fun BentoFeatureTile(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     iconBg: Color,
     iconTint: Color,
+    badgeText: String,
+    badgeColor: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = BgSurface,
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = badgeColor.copy(alpha = 0.12f),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -679,20 +981,30 @@ private fun QuickActionTile(
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, mono: Boolean = false) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun SpecMiniCell(
+    modifier: Modifier = Modifier,
+    label: String,
+    value: String,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = BgPrimary,
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-            color = TextPrimary,
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -5,8 +5,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -18,11 +20,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vvcrm.diagnostics.ui.theme.*
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -31,12 +35,24 @@ fun ClientServiceTab(
     passport: ClientPassportPayload,
     prefilledReport: SelfCheckReport?,
     onConsumePrefill: () -> Unit,
-    onSubmit: (category: String, description: String, phone: String?, selfCheck: String?, cb: (Boolean, String) -> Unit) -> Unit,
+    onSubmit: (
+        category: String,
+        description: String,
+        phone: String?,
+        selfCheck: String?,
+        name: String?,
+        cb: (Boolean, String) -> Unit
+    ) -> Unit,
     onUpdate: (description: String, phone: String?, cb: (Boolean, String) -> Unit) -> Unit,
     onCancel: (cb: (Boolean, String) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val openReq = passport.openServiceRequest
+
+    // Check if the sale already recorded the customer's phone & name
+    val saleCustomerPhone = passport.customerPhone?.takeIf { it.count(Char::isDigit) >= 9 }
+    val saleCustomerName = passport.customerName?.takeIf { it.isNotBlank() }
+    val hasSaleCustomerPhone = saleCustomerPhone != null
 
     val categories = remember {
         listOf(
@@ -56,9 +72,13 @@ fun ClientServiceTab(
     var description by remember(openReq?.id) {
         mutableStateOf(openReq?.description ?: "")
     }
-    var contactPhone by remember(openReq?.id) {
-        mutableStateOf(openReq?.contactPhone ?: "")
+    var contactPhone by remember(openReq?.id, saleCustomerPhone) {
+        mutableStateOf(openReq?.contactPhone ?: saleCustomerPhone ?: "")
     }
+    var contactName by remember(saleCustomerName) {
+        mutableStateOf(saleCustomerName ?: "")
+    }
+    var overrideSalePhone by remember { mutableStateOf(false) }
     var attachedSelfCheck by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     var showCancelDialog by remember { mutableStateOf(false) }
@@ -126,39 +146,53 @@ fun ClientServiceTab(
             Text(
                 text = "Сервіс та підтримка",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = TextPrimary,
             )
             Text(
-                text = "Прямий зв'язок із менеджером та гарантійні звернення",
+                text = "Прямий зв'язок із менеджером та офіційні гарантійні звернення",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
             )
         }
 
-        // Direct Support Card
+        // 1. Direct Support Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
-            shape = RoundedCornerShape(16.dp),
+                .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
             color = BgSurface,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Швидкий зв'язок",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AccentCobaltSubtle),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.HeadsetMic, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(18.dp))
+                        }
+                        Text(
+                            text = "Швидкий зв'язок",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = StatusPassBg,
@@ -167,7 +201,7 @@ fun ClientServiceTab(
                             text = passport.support.workingHours,
                             style = MaterialTheme.typography.labelSmall,
                             color = StatusPass,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             maxLines = 1,
                             softWrap = false,
@@ -182,39 +216,43 @@ fun ClientServiceTab(
                             runCatching { context.startActivity(intent) }
                                 .onFailure { Toast.makeText(context, "Не вдалося відкрити Telegram", Toast.LENGTH_SHORT).show() }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Telegram", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                        Text("Telegram", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = {
                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${passport.support.phone}"))
                             runCatching { context.startActivity(intent) }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp), tint = AccentCobalt)
                         Spacer(Modifier.width(6.dp))
-                        Text("Подзвонити", color = AccentCobalt, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                        Text("Подзвонити", color = AccentCobalt, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Active Repairs from CRM
+        // 2. Active Repairs from CRM
         if (passport.activeRepairs.isNotEmpty()) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
-                shape = RoundedCornerShape(16.dp),
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp)),
+                shape = RoundedCornerShape(18.dp),
                 color = BgSurface,
             ) {
                 Column(
@@ -228,23 +266,38 @@ fun ClientServiceTab(
                         color = TextPrimary,
                     )
                     passport.activeRepairs.forEach { repair ->
-                        Row(
+                        Surface(
+                            shape = RoundedCornerShape(11.dp),
+                            color = BgPrimary,
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = repair.issue ?: "Сервісне обслуговування",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = repair.status.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AccentCobalt,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = repair.issue ?: "Сервісне обслуговування",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = AccentCobaltSubtle,
+                                ) {
+                                    Text(
+                                        text = repair.status.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AccentCobalt,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -267,17 +320,17 @@ fun ClientServiceTab(
             return
         }
 
-        // Service Request Card
+        // 3. Service Request Intake / Active Request Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
-            shape = RoundedCornerShape(16.dp),
+                .border(1.dp, BorderSubtle, RoundedCornerShape(20.dp)),
+            shape = RoundedCornerShape(20.dp),
             color = BgSurface,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -286,15 +339,15 @@ fun ClientServiceTab(
                 ) {
                     Text(
                         text = if (openReq != null) "Активна заявка в сервіс" else "Оформити звернення в сервіс",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
                         color = TextPrimary,
                     )
                     if (openReq != null) {
                         val statusLabel = when (openReq.status) {
                             "in_progress" -> "В РОБОТІ"
                             "resolved" -> "ВИРІШЕНО"
-                            else -> "ОЧІКУЄ"
+                            else -> "ПРИЙНЯТО"
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -307,52 +360,236 @@ fun ClientServiceTab(
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             )
                         }
                     }
                 }
 
-                Text(
-                    text = if (openReq != null) {
-                        "Категорія: ${categories.firstOrNull { it.first == openReq.issueCategory }?.second ?: "Інше"}. Ви можете доповнити опис або скасувати звернення."
-                    } else {
-                        "Модель та IMEI пристрою передаються автоматично. Заявка одразу надходить менеджеру в сервісний відділ."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
+                // 3-Step Visual Timeline when there is an active request
+                if (openReq != null) {
+                    val activeStep = when (openReq.status) {
+                        "in_progress" -> 2
+                        "resolved" -> 3
+                        else -> 1
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = BgPrimary,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RequestStepPill("1. Прийнято", activeStep >= 1)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(2.dp)
+                                    .padding(horizontal = 6.dp)
+                                    .background(if (activeStep >= 2) AccentCobalt else BorderSubtle),
+                            )
+                            RequestStepPill("2. Діагностика", activeStep >= 2)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(2.dp)
+                                    .padding(horizontal = 6.dp)
+                                    .background(if (activeStep >= 3) StatusPass else BorderSubtle),
+                            )
+                            RequestStepPill("3. Готово", activeStep >= 3)
+                        }
+                    }
+                }
+
+                // Smart Customer Data Section
+                if (hasSaleCustomerPhone && !overrideSalePhone) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, StatusPass.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = StatusPassBg,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(StatusPass.copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = StatusPass,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = listOfNotNull(saleCustomerName, saleCustomerPhone).joinToString(" • "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                )
+                                Text(
+                                    text = "Дані покупця та модель передаються автоматично",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                            if (openReq == null) {
+                                TextButton(
+                                    onClick = { overrideSalePhone = true },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "Змінити",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AccentCobalt,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Sale did NOT have customer phone OR user clicked "Змінити"
+                    val phoneDigitsCount = contactPhone.count { it.isDigit() }
+                    val isPhoneValid = phoneDigitsCount >= 9
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!hasSaleCustomerPhone && openReq == null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = AccentCobaltSubtle,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ContactPhone,
+                                        contentDescription = null,
+                                        tint = AccentCobalt,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "При покупці номер не вказувався — будь ласка, залиште телефон для зв'язку з майстром",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AccentCobalt,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = contactName,
+                                onValueChange = { if (it.length <= 60) contactName = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Ваше ім'я") },
+                                placeholder = { Text("Як до вас звертатися?") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = contactPhone,
+                            onValueChange = { if (it.length <= 32) contactPhone = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            label = {
+                                Text(
+                                    if (!hasSaleCustomerPhone) {
+                                        "Контактний телефон (обов'язково) *"
+                                    } else {
+                                        "Контактний телефон"
+                                    }
+                                )
+                            },
+                            placeholder = { Text("+380...") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            supportingText = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = if (isPhoneValid) {
+                                            "Номер коректний ✓"
+                                        } else {
+                                            "Введіть номер телефону (мінімум 10 цифр)"
+                                        },
+                                        color = if (isPhoneValid) StatusPass else StatusWarn,
+                                    )
+                                    if (hasSaleCustomerPhone && overrideSalePhone) {
+                                        Text(
+                                            text = "Повернути номер з покупки",
+                                            color = AccentCobalt,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable {
+                                                contactPhone = saleCustomerPhone ?: ""
+                                                overrideSalePhone = false
+                                            },
+                                        )
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                    }
+                }
 
                 if (attachedSelfCheck != null && openReq == null) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, AccentCobalt.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-                        shape = RoundedCornerShape(10.dp),
+                            .border(1.dp, AccentCobalt.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
+                        shape = RoundedCornerShape(12.dp),
                         color = AccentCobaltSubtle,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.FactCheck, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(18.dp))
                             Text(
-                                text = "Додано результати самоперевірки пристрою",
+                                text = "Прикріплено звіт самоперевірки пристрою",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AccentCobalt,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                 }
 
                 if (openReq == null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Що саме турбує?",
+                            text = "Оберіть категорію звернення",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = TextPrimary,
                         )
                         FlowRow(
@@ -377,7 +614,7 @@ fun ClientServiceTab(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = AccentCobalt,
                                         selectedLabelColor = Color.White,
-                                        containerColor = BgSecondary,
+                                        containerColor = BgPrimary,
                                         labelColor = TextPrimary,
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
@@ -393,39 +630,37 @@ fun ClientServiceTab(
                 }
 
                 val trimmedDescLen = description.trim().length
+                val effectivePhoneToSubmit = if (hasSaleCustomerPhone && !overrideSalePhone) {
+                    saleCustomerPhone
+                } else {
+                    contactPhone.trim().ifBlank { null }
+                }
+                val isPhoneReady = (effectivePhoneToSubmit?.count { it.isDigit() } ?: 0) >= 9
+                val isFormValid = trimmedDescLen >= 5 && isPhoneReady
+
                 OutlinedTextField(
                     value = description,
                     onValueChange = { if (it.length <= 1500) description = it },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     maxLines = 6,
-                    label = { Text("Опис проблеми") },
-                    placeholder = { Text("Наприклад: швидко розряджається або мерехтить екран") },
+                    label = { Text("Опис проблеми *") },
+                    placeholder = { Text("Опишіть, що саме працює некоректно...") },
                     supportingText = {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = if (trimmedDescLen < 5) "Мінімум 5 символів" else "Готово до відправки",
-                                color = if (trimmedDescLen < 5) TextSecondary else StatusPass,
+                                text = when {
+                                    trimmedDescLen < 5 -> "Опишіть проблему (мінімум 5 символів)"
+                                    !isPhoneReady -> "Вкажіть контактний номер телефону вище"
+                                    else -> "Готово до відправки ✓"
+                                },
+                                color = if (isFormValid) StatusPass else TextSecondary,
                             )
                             Text("$trimmedDescLen / 1500", color = TextSecondary)
                         }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                )
-
-                OutlinedTextField(
-                    value = contactPhone,
-                    onValueChange = { if (it.length <= 32) contactPhone = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    label = { Text("Контактний телефон (необов'язково)") },
-                    placeholder = { Text("+380...") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     shape = RoundedCornerShape(12.dp),
                 )
@@ -435,29 +670,33 @@ fun ClientServiceTab(
                         Button(
                             onClick = {
                                 isBusy = true
-                                onUpdate(description.trim(), contactPhone.trim().ifBlank { null }) { _, msg ->
+                                onUpdate(description.trim(), effectivePhoneToSubmit) { _, msg ->
                                     isBusy = false
                                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            enabled = !isBusy && trimmedDescLen >= 5,
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            enabled = !isBusy && isFormValid,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             if (isBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                             } else {
-                                Text("Оновити", maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                                Text("Зберегти зміни", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                             }
                         }
                         OutlinedButton(
                             onClick = { showCancelDialog = true },
                             enabled = !isBusy,
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text("Скасувати", color = StatusFail, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold)
+                            Text("Скасувати", color = StatusFail, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
@@ -467,8 +706,9 @@ fun ClientServiceTab(
                             onSubmit(
                                 selectedCategory,
                                 description.trim(),
-                                contactPhone.trim().ifBlank { null },
+                                effectivePhoneToSubmit,
                                 attachedSelfCheck,
+                                contactName.trim().ifBlank { saleCustomerName },
                             ) { ok, msg ->
                                 isBusy = false
                                 if (ok) {
@@ -477,21 +717,41 @@ fun ClientServiceTab(
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
                         },
-                        enabled = !isBusy && trimmedDescLen >= 5,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !isBusy && isFormValid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(13.dp),
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                         } else {
                             Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Надіслати заявку", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text("Надіслати заявку в сервіс", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RequestStepPill(label: String, reached: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (reached) AccentCobaltSubtle else BgSurface,
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (reached) FontWeight.ExtraBold else FontWeight.Medium,
+            color = if (reached) AccentCobalt else TextSecondary,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }

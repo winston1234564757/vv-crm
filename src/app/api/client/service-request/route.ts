@@ -15,7 +15,8 @@ const createRequestSchema = z.object({
     .enum(["battery", "screen", "touch", "audio", "camera", "connectivity", "other"])
     .default("other"),
   description: z.string().trim().min(5).max(1500),
-  contact_phone: z.string().trim().min(6).max(32).optional().nullable(),
+  contact_name: z.string().trim().max(80).optional().nullable(),
+  contact_phone: z.string().trim().max(32).optional().nullable(),
   self_check_summary: z.record(z.string(), z.unknown()).optional().nullable(),
 });
 
@@ -55,6 +56,42 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Check if the sale already has customer name & phone
+    let saleCustomerName: string | null = null;
+    let saleCustomerPhone: string | null = null;
+    if (passport.sale_id) {
+      const { data: saleRow } = await admin
+        .from("sales")
+        .select("customer_id, customers(name, phone)")
+        .eq("id", passport.sale_id)
+        .maybeSingle();
+
+      const rawCust = saleRow?.customers;
+      const cust = Array.isArray(rawCust) ? rawCust[0] : rawCust;
+      if (cust) {
+        const cName = cust.name?.trim() || null;
+        const cPhone = cust.phone?.trim() || null;
+        const cDigits = cPhone ? cPhone.replace(/\D/g, "") : "";
+        saleCustomerName = cName && cName !== "—" ? cName : null;
+        saleCustomerPhone = cDigits.length >= 9 ? cPhone : null;
+      }
+    }
+
+    const suppliedPhone = parsed.data.contact_phone?.trim() || null;
+    const suppliedDigits = suppliedPhone ? suppliedPhone.replace(/\D/g, "") : "";
+    const effectivePhone =
+      suppliedDigits.length >= 9 ? suppliedPhone : saleCustomerPhone;
+
+    if (!effectivePhone) {
+      return NextResponse.json(
+        { error: "Вкажіть ваш контактний номер телефону для зв'язку." },
+        { status: 400 }
+      );
+    }
+
+    const effectiveName =
+      parsed.data.contact_name?.trim() || saleCustomerName || "Клієнт MobiMarket Care";
+
     const { data: created, error } = await admin
       .from("passport_service_requests")
       .insert({
@@ -63,7 +100,7 @@ export async function POST(request: NextRequest) {
         status: "open",
         issue_category: parsed.data.issue_category,
         description: parsed.data.description,
-        contact_phone: parsed.data.contact_phone ?? null,
+        contact_phone: effectivePhone,
         self_check_summary: (parsed.data.self_check_summary as Json) ?? null,
       })
       .select("id, status, issue_category, description, contact_phone, created_at, updated_at")
@@ -87,14 +124,14 @@ export async function POST(request: NextRequest) {
           : {};
       const deviceLabel = [snap.brand, snap.model].filter(Boolean).join(" ") || "Пристрій";
       const imeiLabel = snap.imei ? String(snap.imei) : "—";
-      const phoneLabel = parsed.data.contact_phone ?? "Не вказано";
 
       const msg = [
         `<b>🛡️ Звернення з MobiMarket Care</b>\n`,
+        `<b>Клієнт:</b> ${escHtml(effectiveName)}`,
+        `<b>Телефон:</b> ${escHtml(effectivePhone)}`,
         `<b>Пристрій:</b> ${escHtml(deviceLabel)}`,
         `<b>IMEI:</b> <code>${escHtml(imeiLabel)}</code>`,
         `<b>Категорія:</b> ${escHtml(parsed.data.issue_category)}`,
-        `<b>Телефон:</b> ${escHtml(phoneLabel)}`,
         `<b>Опис:</b> ${escHtml(parsed.data.description)}`,
       ].join("\n");
 
@@ -108,7 +145,8 @@ export async function POST(request: NextRequest) {
         deviceSnapshot: passport.device_snapshot,
         category: parsed.data.issue_category,
         description: parsed.data.description,
-        contactPhone: parsed.data.contact_phone ?? null,
+        customerName: effectiveName,
+        contactPhone: effectivePhone,
         selfCheckSummary: parsed.data.self_check_summary ?? null,
       });
       revalidatePath("/admin/repairs");

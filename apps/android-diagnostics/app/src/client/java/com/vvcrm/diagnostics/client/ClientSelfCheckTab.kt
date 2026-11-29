@@ -183,6 +183,7 @@ fun ClientSelfCheckTab(
     )
     val passedCount = allItems.count { it.third == CheckStatus.OK }
     val issueItems = allItems.filter { it.third == CheckStatus.ISSUE }
+    val testedCount = passedCount + issueItems.size
 
     Column(
         modifier = Modifier
@@ -192,39 +193,84 @@ fun ClientSelfCheckTab(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column {
+            Text(
+                text = "Самоперевірка пристрою",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextPrimary,
+            )
+            Text(
+                text = "Інтерактивна діагностика основних модулів за 1 хвилину",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+        }
+
+        // Live Progress Dashboard Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, BorderSubtle, RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
+            color = BgSurface,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Самоперевірка пристрою",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = "Швидкі тести основних функцій без складних налаштувань",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
-            }
-            if (passedCount > 0 || issueItems.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (issueItems.isNotEmpty()) StatusFailBg else StatusPassBg,
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "$passedCount/${allItems.size} ОК",
-                        color = if (issueItems.isNotEmpty()) StatusFail else StatusPass,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    Column {
+                        Text(
+                            text = "Прогрес перевірки: $testedCount із ${allItems.size}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = when {
+                                issueItems.isNotEmpty() -> "Виявлено несправностей: ${issueItems.size}"
+                                testedCount == allItems.size -> "Усі модулі працюють бездоганно ✓"
+                                else -> "Запустіть тести нижче або відмітьте стан"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when {
+                                issueItems.isNotEmpty() -> StatusFail
+                                testedCount == allItems.size -> StatusPass
+                                else -> TextSecondary
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (testedCount > 0) {
+                        TextButton(
+                            onClick = {
+                                screenStatus = CheckStatus.UNTESTED
+                                touchStatus = CheckStatus.UNTESTED
+                                audioStatus = CheckStatus.UNTESTED
+                                cameraStatus = CheckStatus.UNTESTED
+                                vibrationStatus = CheckStatus.UNTESTED
+                                batteryStatus = CheckStatus.UNTESTED
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("Скинути", color = AccentCobalt, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
+                LinearProgressIndicator(
+                    progress = { (testedCount.toFloat() / allItems.size.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = if (issueItems.isNotEmpty()) StatusFail else StatusPass,
+                    trackColor = BgSecondary,
+                )
             }
         }
 
