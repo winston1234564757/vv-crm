@@ -95,6 +95,13 @@ Everything else stands: no gradients on panels, buttons, badges or text; no glow
 - **Navigation** — grouped sidebar (5 domain groups + Dashboard/Settings/Store-launch standalone), single source `src/lib/nav-config.ts`. Active state = full background tint (`--color-accent-subtle`), never a side-stripe.
 - **Tables** — border separation, no card-in-card. Header = label style. Hover wash on interactive rows. `overflow-x-auto` on mobile.
 
+### Icons: repair and service
+
+- **Source:** Lucide React, already installed. The single repair symbol is the rounded outline **Wrench**, accessed through `IconRepair` in `src/components/icons.tsx`.
+- **Usage:** repair/service links and actions across the storefront, menus, navigation, FAQ, tracking, forms and CRM. Import `IconRepair` rather than a separate Wrench, an inline tool SVG or a repair emoji.
+- **Geometry:** 24×24 source grid; `strokeWidth={1.75}`, round caps/joins, `currentColor`, no fill. Use 16px next to compact labels, 18–20px in navigation and 20–24px in larger states. Keep a 44px minimum interactive target independent of glyph size.
+- **Accessibility:** decorative SVGs use `aria-hidden`; icon-only controls carry their own Ukrainian accessible label. Color comes from the surrounding default/active/disabled state.
+
 ## 6. Motion
 
 - 150–250 ms UI transitions; easing `cubic-bezier(0.23, 1, 0.32, 1)` (strong ease-out, no bounce).
@@ -120,3 +127,15 @@ Everything else stands: no gradients on panels, buttons, badges or text; no glow
 - Don't use display/serif fonts in labels, buttons or data.
 - Don't nest cards — including inside a bento cell — or animate layout properties (width/height/top/left).
 - Don't reach for a modal first — exhaust inline / progressive alternatives.
+
+
+## 8. Storefront task pages
+
+The public `/shop` storefront keeps its blue/lime brand tokens. CRM modal workflows remain independent.
+
+- Cart `/shop/cart`, wishlist `/shop/wishlist`, checkout `/shop/checkout`, repair booking `/shop/repair/booking` and Trade-In valuation `/shop/trade-in/evaluate` are full pages with an H1, a visible parent link and ordinary document scrolling. Use `StorefrontTaskPage`; never mount these forms in a portal, drawer or dialog.
+- Keep the existing server validation, pricing, promo and submission actions. A route transition must not submit a form.
+- Cart/wishlist retain their established local storage. Unsubmitted form drafts and repair selection use session storage in the current tab, with memory fallback. Clear form drafts after successful submission; never put contact data in URLs. Service and desired product IDs may appear in query parameters.
+- Do not render the floating mobile cart over task pages. Empty cart/checkout states link to the catalog. Navigation menus, search suggestions and filter controls remain contextual navigation controls.
+- Product photo enlargement uses `/shop/device/[id]/photos` and `/shop/accessory/[id]/photos`; keep the product return link visible. Gallery thumbnails are selection buttons, not route tabs.
+- Mark personal task pages `noindex,follow`; they are not marketing landing pages.

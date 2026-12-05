@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseError } from "../errors";
-import { ZodError, z } from "zod";
+import { z } from "zod";
 
 describe("Error Parser", () => {
   it("should return string as is", () => {
@@ -95,5 +95,46 @@ describe("Error Parser", () => {
       message: 'duplicate key value violates unique constraint "something_else_key"',
     };
     expect(parseError(genericDup)).toBe("Запис із такими даними вже існує.");
+  });
+
+  it("should translate promo, old_price, date-window, and cross-table trigger errors", () => {
+    expect(
+      parseError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "shop_promotions_code_unique"',
+      }),
+    ).toBe("Такий промокод уже існує в акціях вітрини.");
+
+    expect(
+      parseError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "partners_promo_code_unique"',
+      }),
+    ).toBe("Такий партнерський промокод уже існує.");
+
+    expect(
+      parseError({
+        code: "23514",
+        message: 'new row for relation "devices" violates check constraint "devices_old_price_gt_price"',
+      }),
+    ).toBe("Стара ціна має бути більшою за поточну ціну.");
+
+    expect(
+      parseError({
+        code: "23514",
+        message: 'new row for relation "accessories" violates check constraint "accessories_old_price_gt_price"',
+      }),
+    ).toBe("Стара ціна має бути більшою за поточну ціну.");
+
+    expect(
+      parseError({
+        code: "23514",
+        message: 'new row for relation "shop_banners" violates check constraint "shop_banners_dates_valid"',
+      }),
+    ).toBe("Дата завершення має бути пізнішою за дату початку.");
+
+    expect(
+      parseError(new Error("Промокод уже використовується у таблиці партнерів")),
+    ).toBe("Промокод уже використовується у таблиці партнерів");
   });
 });

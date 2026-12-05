@@ -12,6 +12,11 @@ export interface SafeDistribution {
   net_profit: number;
 }
 
+export interface FundDistribution {
+  reinvest_percent: number;
+  profit_percent: number;
+}
+
 export interface SalesTargets {
   /** Ціль по чистому прибутку за день. null = не задано. */
   daily: number | null;
@@ -73,6 +78,9 @@ export interface ParsedSettings {
   distribution_repairs: SafeDistribution;
   receipt_settings: ReceiptSettings;
   sales_targets: SalesTargets;
+  finance_reinvest_fund: number;
+  finance_profit_fund: number;
+  finance_distribution_shares: FundDistribution;
   /**
    * Момент, з якого рахуються гроші (ISO timestamp). До магазину справжнього
    * відкриття були тестові продажі "з рук" — вони лишаються в базі, але не
@@ -232,6 +240,9 @@ export async function getSettings(): Promise<ParsedSettings> {
     distribution_tech: { opex: 40, growth: 30, net_profit: 30 },
     distribution_accessories: { opex: 40, growth: 30, net_profit: 30 },
     distribution_repairs: { opex: 40, growth: 30, net_profit: 30 },
+    finance_reinvest_fund: 0,
+    finance_profit_fund: 0,
+    finance_distribution_shares: { reinvest_percent: 40, profit_percent: 60 },
     sales_targets: { daily: null, monthly: null },
     finance_epoch: null,
     capital_category_id: null,
@@ -291,6 +302,20 @@ export async function getSettings(): Promise<ParsedSettings> {
       resolved.capital_category_id = parseCapitalCategoryId(s.value);
     } else if (s.key === "receipt_settings") {
       resolved.receipt_settings = parseReceiptSettings(s.value, defaultSettings.receipt_settings);
+    } else if (s.key === "finance_reinvest_fund") {
+      const v = s.value as { amount?: number } | number | null;
+      resolved.finance_reinvest_fund = typeof v === "object" && v !== null && typeof v.amount === "number" ? v.amount : typeof v === "number" ? v : 0;
+    } else if (s.key === "finance_profit_fund") {
+      const v = s.value as { amount?: number } | number | null;
+      resolved.finance_profit_fund = typeof v === "object" && v !== null && typeof v.amount === "number" ? v.amount : typeof v === "number" ? v : 0;
+    } else if (s.key === "finance_distribution_shares") {
+      const v = s.value as { reinvest_percent?: number; profit_percent?: number } | null;
+      if (typeof v === "object" && v !== null) {
+        resolved.finance_distribution_shares = {
+          reinvest_percent: typeof v.reinvest_percent === "number" ? v.reinvest_percent : 40,
+          profit_percent: typeof v.profit_percent === "number" ? v.profit_percent : 60,
+        };
+      }
     }
   }
 

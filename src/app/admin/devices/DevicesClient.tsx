@@ -13,17 +13,19 @@ import { Badge } from "@/components/ui/Badge";
 import Drawer from "@/components/ui/Drawer";
 import Modal from "@/components/ui/Modal";
 import { InlineError } from "@/components/ui/InlineError";
-import { IconDevice, IconTruck, IconEdit, IconDelete, IconCash, IconRepair } from "@/components/icons";
+import { IconDevice, IconTruck, IconEdit, IconDelete, IconCash, IconRepair, IconCheck } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
 
 import { DeviceForm } from "@/components/forms/device/DeviceForm";
 import { DeviceDetailView } from "@/components/DeviceDetailView";
 import { SaleForm } from "@/components/forms/SaleForm";
 import { AddDeviceButton } from "./AddDeviceButton";
+import { DevicesAnalyticsPanel } from "./DevicesAnalyticsPanel";
 
 import {
   deleteDevice,
   updateDeviceStatus,
+  updateDevicePrice,
   bulkUpdateDevicesStatus,
   bulkUpdateDevicesTtn,
   receiveDeviceFromTransit,
@@ -36,7 +38,16 @@ import { optionsOf, deviceType, deviceCondition } from "@/lib/domain-labels";
 import { STAGE_ORDER, stageLabels, type DeviceStage } from "@/lib/device-stage";
 import type { DeviceRepairMap } from "@/lib/data-devices";
 import { activeColumns, archiveColumns, deviceCard, stageOf } from "./device-columns";
-import { type DeviceRow, type DeviceWithRepairs, profitOf } from "./device-types";
+import {
+  type DeviceRow,
+  type DeviceWithRepairs,
+  totalCostOf,
+  profitOf,
+  roiOf,
+  daysOnShelf,
+  agingBucketOf,
+  formatDeviceListingText,
+} from "./device-types";
 
 type Segment = "all" | DeviceStage | "attention";
 
@@ -69,12 +80,14 @@ export function DevicesClient({
   const query = useListQuery({
     mode: "client",
     filters: {
-      stage: "all",
+      stage: "in_stock",
       type: "all",
       brand: "all",
       cond: "all",
+      aging: "all",
       margin: "all",
       period: "all",
+      sort: "newest",
     },
   });
 
@@ -82,6 +95,7 @@ export function DevicesClient({
   const [isPending, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTtn, setBulkTtn] = useState("");
+  const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
 
   const [selectedDevice, setSelectedDevice] = useState<DeviceWithRepairs | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -90,9 +104,11 @@ export function DevicesClient({
   const [deletingDevice, setDeletingDevice] = useState<DeviceWithRepairs | null>(null);
   const [selectedSafeId, setSelectedSafeId] = useState("");
 
-  // Starting a repair on our own device. This replaces the intake form's
-  // "Внутрішній (Склад)" toggle, which created rows that /admin/repairs then
-  // filtered out — every orphaned repair row came from there.
+  // Quick repricing modal state
+  const [repricingDevice, setRepricingDevice] = useState<DeviceWithRepairs | null>(null);
+  const [newPriceValue, setNewPriceValue] = useState("");
+
+  // Warehouse repair modal state
   const [repairing, setRepairing] = useState<DeviceWithRepairs | null>(null);
   const [repairIssue, setRepairIssue] = useState("");
   const [repairCost, setRepairCost] = useState("0");
@@ -105,13 +121,13 @@ export function DevicesClient({
 
   const brands = useMemo(
     () =>
-      Array.from(new Set(devices.map((d) => d.brand).filter(Boolean)))
+      Array.from(new Set(devices.map((d) => d.brand?.trim()).filter(Boolean)))
         .sort()
         .map((b) => ({ value: b as string, label: b as string })),
     [devices],
   );
 
-  const segment = (query.filters.stage ?? "all") as Segment;
+  const segment = (query.filters.stage ?? "in_stock") as Segment;
   const isArchiveView = segment === "archived";
 
   /**
@@ -121,23 +137,30 @@ export function DevicesClient({
    */
   const base = useMemo(() => {
     const q = query.search.trim().toLowerCase();
-    return rows.filter((d) => {
+    const nowMs = Date.now();
+
+    const filtered = rows.filter((d) => {
       if (q) {
-        const haystack = [d.brand, d.model, d.imei, d.sku, d.serial_number]
+        const haystack = [d.brand, d.model, d.imei, d.sku, d.serial_number, d.storage, d.color]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       if (query.filters.type !== "all" && d.type !== query.filters.type) return false;
-      if (query.filters.brand !== "all" && d.brand !== query.filters.brand) return false;
+      if (query.filters.brand !== "all" && d.brand?.trim() !== query.filters.brand) return false;
       if (query.filters.cond !== "all" && d.condition_grade !== query.filters.cond) return false;
+
+      if (query.filters.aging !== "all") {
+        const bucket = agingBucketOf(daysOnShelf(d, nowMs));
+        if (bucket !== query.filters.aging) return false;
+      }
 
       if (query.filters.margin !== "all") {
         const p = profitOf(d);
-        const ros = d.price > 0 ? (p / d.price) * 100 : 0;
-        if (query.filters.margin === "high" && !(p >= 5000 || ros >= 25)) return false;
-        if (query.filters.margin === "low" && !(p >= 0 && p < 2000)) return false;
+        const roi = roiOf(d);
+        if (query.filters.margin === "high" && !(p >= 3000 || roi >= 80)) return false;
+        if (query.filters.margin === "low" && !(p >= 0 && (p < 1500 || roi < 30))) return false;
         if (query.filters.margin === "deficit" && p >= 0) return false;
       }
 
@@ -155,6 +178,27 @@ export function DevicesClient({
           return false;
       }
       return true;
+    });
+
+    const sortMode = query.filters.sort ?? "newest";
+    return [...filtered].sort((a, b) => {
+      if (sortMode === "oldest") {
+        return daysOnShelf(b, nowMs) - daysOnShelf(a, nowMs);
+      }
+      if (sortMode === "margin_desc") {
+        return profitOf(b) - profitOf(a);
+      }
+      if (sortMode === "roi_desc") {
+        return roiOf(b) - roiOf(a);
+      }
+      if (sortMode === "price_desc") {
+        return b.price - a.price;
+      }
+      if (sortMode === "price_asc") {
+        return a.price - b.price;
+      }
+      // default "newest"
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }, [rows, query.search, query.filters]);
 
@@ -183,9 +227,13 @@ export function DevicesClient({
   }, [base, segment]);
 
   const tabs: TabItem<Segment>[] = [
+    { value: "in_stock", label: stageLabels.in_stock, count: counts.in_stock },
+    ...STAGE_ORDER.filter((s) => s !== "in_stock").map((s) => ({
+      value: s as Segment,
+      label: stageLabels[s],
+      count: counts[s],
+    })),
     { value: "all", label: "Усі", count: counts.all },
-    ...STAGE_ORDER.map((s) => ({ value: s as Segment, label: stageLabels[s], count: counts[s] })),
-    // Only worth a tab when there is something wrong to look at.
     ...(counts.attention > 0
       ? [{ value: "attention" as Segment, label: "Потребує уваги", count: counts.attention }]
       : []),
@@ -200,18 +248,23 @@ export function DevicesClient({
     });
   }
 
+  const handleOpenReprice = (d: DeviceWithRepairs) => {
+    setRepricingDevice(d);
+    setNewPriceValue(String(d.price));
+  };
+
+  const handleCopyRowListing = async (d: DeviceWithRepairs) => {
+    try {
+      await navigator.clipboard.writeText(formatDeviceListingText(d));
+      setCopiedRowId(d.id);
+      setTimeout(() => setCopiedRowId((prev) => (prev === d.id ? null : prev)), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const columns = isArchiveView ? archiveColumns() : activeColumns();
 
-  /**
-   * Row actions, per stage. Two rules from the design review are enforced here:
-   *
-   * 1. `sold` is unreachable from a row — a sale goes through SaleForm so that
-   *    money and stock move together.
-   * 2. The archive is closed. The previous archive view offered "Повернути в
-   *    дорогу" on any device with `status !== 'transit'`, which included sold
-   *    ones: one click put a sold device back into circulation while its sale
-   *    row stayed untouched. Reversing a sale is an operation on the sale.
-   */
   const actionColumn = {
     key: "actions",
     header: "",
@@ -220,6 +273,8 @@ export function DevicesClient({
     cell: (d: DeviceWithRepairs) => {
       const { stage } = stageOf(d);
       const archived = stage === "archived";
+      const isCopied = copiedRowId === d.id;
+
       return (
         <div className="flex items-center justify-end gap-1">
           {stage === "transit" && (
@@ -235,12 +290,45 @@ export function DevicesClient({
             </Button>
           )}
           {!archived && stage !== "transit" && (
-            <Button size="sm" variant="secondary" leadingIcon={<IconCash size={13} />} onClick={() => setSellingDevice(d)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              leadingIcon={<IconCash size={13} />}
+              onClick={() => setSellingDevice(d)}
+            >
               Продати
             </Button>
           )}
-          {/* Only the move that matters at this stage gets words. The rest are
-              icons, or the row would spend 350px on buttons. */}
+          {!archived && (
+            <button
+              type="button"
+              title="Скопіювати готовий пост для Telegram / OLX"
+              onClick={() => handleCopyRowListing(d)}
+              className={cn(
+                iconBtn,
+                isCopied && "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20",
+              )}
+            >
+              {isCopied ? (
+                <IconCheck size={14} />
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              )}
+            </button>
+          )}
+          {!archived && (
+            <button
+              type="button"
+              title="Швидка зміна ціни (Переоцінка)"
+              onClick={() => handleOpenReprice(d)}
+              className={cn(iconBtn, "font-bold text-xs")}
+            >
+              ₴
+            </button>
+          )}
           {!archived && stage !== "transit" && stage !== "in_repair" && (
             <button
               type="button"
@@ -289,9 +377,34 @@ export function DevicesClient({
     },
   };
 
+  const repricePreviewCost = repricingDevice ? totalCostOf(repricingDevice) : 0;
+  const repricePreviewNum = Number(newPriceValue) || 0;
+  const repricePreviewMargin = repricePreviewNum - repricePreviewCost;
+  const repricePreviewRoi =
+    repricePreviewCost > 0 ? Math.round((repricePreviewMargin / repricePreviewCost) * 100) : 0;
+
   return (
     <>
       <InlineError message={error} onClose={() => setError("")} />
+
+      <DevicesAnalyticsPanel
+        devices={rows}
+        activeAging={query.filters.aging ?? "all"}
+        activeType={query.filters.type ?? "all"}
+        activeBrand={query.filters.brand ?? "all"}
+        activeStage={segment}
+        onSelectAging={(b) => query.setFilter("aging", b)}
+        onSelectType={(t) => query.setFilter("type", t)}
+        onSelectBrand={(b) => query.setFilter("brand", b)}
+        onSelectStage={(s) => query.setFilter("stage", s)}
+        onQuickPriceEdit={handleOpenReprice}
+        onResetFilters={() => {
+          query.setFilter("aging", "all");
+          query.setFilter("type", "all");
+          query.setFilter("brand", "all");
+          query.setFilter("margin", "all");
+        }}
+      />
 
       <Tabs
         tabs={tabs}
@@ -375,7 +488,7 @@ export function DevicesClient({
                 value={query.draftSearch}
                 onChange={(e) => query.setDraftSearch(e.target.value)}
                 onClear={query.clearSearch}
-                placeholder="Бренд, модель, IMEI, SKU..."
+                placeholder="Бренд, модель, пам'ять, IMEI..."
               />
             }
           >
@@ -408,6 +521,30 @@ export function DevicesClient({
             </Select>
 
             <Select
+              value={query.filters.aging}
+              onChange={(e) => query.setFilter("aging", e.target.value)}
+              inline
+              aria-label="Вік на складі"
+            >
+              <option value="all">Будь-який вік</option>
+              <option value="fresh">🟢 Свіжі (до 14 днів)</option>
+              <option value="normal">🟡 У нормі (15–44 дні)</option>
+              <option value="stale">🔴 Залежані (45+ днів)</option>
+            </Select>
+
+            <Select
+              value={query.filters.margin}
+              onChange={(e) => query.setFilter("margin", e.target.value)}
+              inline
+              aria-label="Прибутковість"
+            >
+              <option value="all">Будь-яка маржа</option>
+              <option value="high">Висока маржа (≥3000 ₴ / ROI ≥80%)</option>
+              <option value="low">Низька маржа (&lt;1500 ₴ / ROI &lt;30%)</option>
+              <option value="deficit">Збиткові</option>
+            </Select>
+
+            <Select
               value={query.filters.cond}
               onChange={(e) => query.setFilter("cond", e.target.value)}
               inline
@@ -421,33 +558,33 @@ export function DevicesClient({
               ))}
             </Select>
 
-            {/* Margin and period only earn their space where the money is final. */}
             {isArchiveView && (
-              <>
-                <Select
-                  value={query.filters.margin}
-                  onChange={(e) => query.setFilter("margin", e.target.value)}
-                  inline
-                  aria-label="Прибутковість"
-                >
-                  <option value="all">Будь-який прибуток</option>
-                  <option value="high">Високомаржинальні</option>
-                  <option value="low">Низькомаржинальні</option>
-                  <option value="deficit">Збиткові</option>
-                </Select>
-                <Select
-                  value={query.filters.period}
-                  onChange={(e) => query.setFilter("period", e.target.value)}
-                  inline
-                  aria-label="Період"
-                >
-                  <option value="all">За весь час</option>
-                  <option value="today">Сьогодні</option>
-                  <option value="week">7 днів</option>
-                  <option value="month">Цей місяць</option>
-                </Select>
-              </>
+              <Select
+                value={query.filters.period}
+                onChange={(e) => query.setFilter("period", e.target.value)}
+                inline
+                aria-label="Період"
+              >
+                <option value="all">За весь час</option>
+                <option value="today">Сьогодні</option>
+                <option value="week">7 днів</option>
+                <option value="month">Цей місяць</option>
+              </Select>
             )}
+
+            <Select
+              value={query.filters.sort}
+              onChange={(e) => query.setFilter("sort", e.target.value)}
+              inline
+              aria-label="Сортування"
+            >
+              <option value="newest">Сортування: Спочатку новіші</option>
+              <option value="oldest">Сортування: Найдовше на складі</option>
+              <option value="margin_desc">Сортування: Найбільша маржа (₴)</option>
+              <option value="roi_desc">Сортування: Найвищий ROI (%)</option>
+              <option value="price_desc">Сортування: Від найдорожчих</option>
+              <option value="price_asc">Сортування: Від найдешевших</option>
+            </Select>
           </Toolbar>
         }
         empty={{
@@ -462,13 +599,121 @@ export function DevicesClient({
               ? "Дані про ремонти узгоджені з картками пристроїв."
               : "Додайте перший пристрій — він одразу стане на конвеєр.",
           icon: <IconDevice size={20} />,
-          action: segment === "all" ? <AddDeviceButton parts={parts} safes={safes} registers={registers} size="half" /> : undefined,
+          action:
+            segment === "all" || segment === "in_stock" ? (
+              <AddDeviceButton parts={parts} safes={safes} registers={registers} size="half" />
+            ) : undefined,
         }}
         noResults={{
           title: "Нічого не знайдено",
-          description: "Подивіться на лічильники етапів — можливо, пристрій на іншому.",
+          description: "Подивіться на лічильники етапів або скиньте фільтри віку/маржі.",
         }}
       />
+
+      {/* Швидка переоцінка пристрою в 1 клік */}
+      <Modal
+        isOpen={!!repricingDevice}
+        onClose={() => setRepricingDevice(null)}
+        title="Швидка переоцінка пристрою"
+        description={
+          repricingDevice
+            ? `${repricingDevice.brand} ${repricingDevice.model} ${repricingDevice.storage ?? ""}`.trim()
+            : undefined
+        }
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRepricingDevice(null)}>
+              Скасувати
+            </Button>
+            <Button
+              isLoading={isPending}
+              disabled={!newPriceValue || Number(newPriceValue) < 0}
+              onClick={() =>
+                repricingDevice &&
+                run(
+                  () => updateDevicePrice(repricingDevice.id, Number(newPriceValue)),
+                  () => setRepricingDevice(null),
+                )
+              }
+            >
+              Зберегти нову ціну
+            </Button>
+          </>
+        }
+      >
+        {repricingDevice && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface-subtle/50 p-3 text-xs tabular-nums">
+              <div>
+                <div className="text-muted">Вкладено</div>
+                <div className="mt-0.5 font-bold text-ink">
+                  {repricePreviewCost.toLocaleString("uk-UA")} ₴
+                </div>
+              </div>
+              <div>
+                <div className="text-muted">Нова маржа</div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-bold",
+                    repricePreviewMargin < 0 ? "text-danger" : "text-emerald-700",
+                  )}
+                >
+                  {repricePreviewMargin > 0
+                    ? `+${repricePreviewMargin.toLocaleString("uk-UA")} ₴`
+                    : `${repricePreviewMargin.toLocaleString("uk-UA")} ₴`}
+                </div>
+              </div>
+              <div>
+                <div className="text-muted">Новий ROI</div>
+                <div
+                  className={cn(
+                    "mt-0.5 font-bold",
+                    repricePreviewRoi < 0
+                      ? "text-danger"
+                      : repricePreviewRoi < 25
+                        ? "text-amber-700"
+                        : "text-emerald-700",
+                  )}
+                >
+                  {repricePreviewRoi > 0 ? `+${repricePreviewRoi}%` : `${repricePreviewRoi}%`}
+                </div>
+              </div>
+            </div>
+
+            <Input
+              label="Нова роздрібна ціна, ₴"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={newPriceValue}
+              onChange={(e) => setNewPriceValue(e.target.value)}
+            />
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted">Швидкі знижки від поточної ціни ({repricingDevice.price.toLocaleString("uk-UA")} ₴):</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: "−5%", val: Math.round((repricingDevice.price * 0.95) / 50) * 50 },
+                  { label: "−10%", val: Math.round((repricingDevice.price * 0.9) / 50) * 50 },
+                  { label: "−300 ₴", val: Math.max(0, repricingDevice.price - 300) },
+                  { label: "−500 ₴", val: Math.max(0, repricingDevice.price - 500) },
+                  { label: "У нуль (собівартість)", val: repricePreviewCost },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setNewPriceValue(String(preset.val))}
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent hover:text-accent cursor-pointer tabular-nums"
+                  >
+                    {preset.label} ({preset.val.toLocaleString("uk-UA")} ₴)
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Перегляд і редагування */}
       <Drawer

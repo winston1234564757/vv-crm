@@ -4,6 +4,7 @@ import { loadDataset } from "./profit-dataset";
 import { sliceProfit, sliceExpenses } from "./profit";
 import { buildBridge, netWorth, type CashBridge, type NetWorth } from "./bridge";
 import { supabaseCast } from "./utils/supabase";
+import { filterActiveAccounts, splitByKind } from "@/lib/utils/finance";
 import { getAllTransactions, getAllRegistersRaw, getAllSafesRaw } from "./request-cache";
 import { writtenOffValue, type StockMovement } from "./inventory-cost";
 
@@ -140,9 +141,10 @@ export async function getMoneyPicture(): Promise<MoneyPicture> {
   const accessories = supabaseCast<{ cost_price: number; stock: number }[]>(accRes.data ?? []);
   const parts = supabaseCast<PartRow[]>(partRes.data ?? []);
 
+  const activeRegisters = filterActiveAccounts(registers);
   const worth = netWorth({
-    registers: registers.reduce((s, r) => s + r.balance, 0),
-    safes: safes.reduce((s, r) => s + r.balance, 0),
+    registers: splitByKind(activeRegisters).total,
+    safes: 0,
     /* Склад — за собівартістю і тільки те, що ще можна продати. Проданий
        апарат тут був би подвійним рахунком: його гроші вже в касі. */
     devicesAtCost: devices

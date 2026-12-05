@@ -3,6 +3,7 @@
 import { 
   IconEdit, IconFinance, IconBox, IconTruck 
 } from "./icons";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 
 interface Purchase {
   id: string;
@@ -42,9 +43,11 @@ const statusColors: Record<string, string> = {
 };
 
 export function SupplierDetailView({ supplier, purchases, onEdit, onClose }: SupplierDetailViewProps) {
-  const totalPurchasesCount = purchases.length;
-  const totalPurchasesVolume = purchases
-    .filter(p => p.status !== "cancelled")
+  const periodFilter = usePeriodFilter("month");
+  const filteredPurchases = purchases.filter((p) => periodFilter.matchesDate(p.created_at));
+  const totalPurchasesCount = filteredPurchases.length;
+  const totalPurchasesVolume = filteredPurchases
+    .filter((p) => p.status !== "cancelled")
     .reduce((sum, p) => sum + p.total_amount, 0);
 
   return (
@@ -135,8 +138,9 @@ export function SupplierDetailView({ supplier, purchases, onEdit, onClose }: Sup
             <span className="text-violet"><IconBox size={18} /></span>
             <h3 className="font-semibold text-sm text-text-primary tracking-tight">Історія замовлень</h3>
           </div>
-          {purchases.length === 0 ? (
-            <p className="text-text-muted italic py-4">Немає замовлень у цього постачальника</p>
+          <PeriodFilterBar filter={periodFilter} compact />
+          {filteredPurchases.length === 0 ? (
+            <p className="text-text-muted italic py-4">За обраний період ({periodFilter.label}) замовлень немає</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left">
@@ -150,7 +154,7 @@ export function SupplierDetailView({ supplier, purchases, onEdit, onClose }: Sup
                   </tr>
                 </thead>
                 <tbody>
-                  {purchases.map((p) => (
+                  {filteredPurchases.map((p) => (
                     <tr key={p.id} className="border-b border-warm-border/40 last:border-0 text-text-primary">
                       <td className="py-2.5 font-mono">#{p.id.substring(0, 8)}</td>
                       <td className="py-2.5 text-text-secondary">{new Date(p.created_at).toLocaleDateString("uk-UA")}</td>

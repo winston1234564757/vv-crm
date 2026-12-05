@@ -55,11 +55,18 @@ export interface ReceiptDevice {
   condition?: string;
 }
 
+export interface WarrantyPassportQr {
+  label: string;
+  imei?: string | null;
+  qrData: string;
+}
+
 /** A receipt after the operator's edits, ready to print. */
 export interface ResolvedReceipt {
   type: ReceiptType;
-  /** Full id; only the first eight characters are printed. */
+  /** Full id; only the first eight characters are printed unless trackingToken/orderNo exists. */
   id: string;
+  trackingToken?: string;
   /** Already formatted for display — this module does no date handling. */
   date: string;
   company: ReceiptCompany;
@@ -70,6 +77,7 @@ export interface ResolvedReceipt {
   showBuyer: boolean;
   showQr: boolean;
   qrData: string;
+  warrantyPassports?: WarrantyPassportQr[];
 
   customerName: string;
   customerPhone?: string;
@@ -218,9 +226,13 @@ export function composeReceipt(receipt: ResolvedReceipt, columns = DEFAULT_WIDTH
 
   blocks.push({ kind: "divider" });
 
-  // Document meta — an order shows its human number, others the uuid prefix.
+  // Document meta — an order shows its human number, a repair shows its receipt number.
   const docNo =
-    type === "order" && receipt.order ? receipt.order.orderNo : receipt.id.substring(0, 8);
+    type === "order" && receipt.order
+      ? receipt.order.orderNo
+      : type.startsWith("repair") && receipt.trackingToken
+        ? receipt.trackingToken
+        : receipt.id.substring(0, 8);
   blocks.push(...body(`${receipt.title} №${docNo}`, columns, { bold: true }));
   blocks.push(...body(`Дата: ${receipt.date}`, columns));
   if (type === "sale" && receipt.registerName) {
@@ -265,7 +277,27 @@ export function composeReceipt(receipt: ResolvedReceipt, columns = DEFAULT_WIDTH
 
   if (receipt.showQr && receipt.qrData) {
     blocks.push({ kind: "blank" });
+    if (type.startsWith("repair")) {
+      blocks.push(text("Відстежити ремонт онлайн:", { align: "center", bold: true }));
+    } else if (type === "order") {
+      blocks.push(text("Відстежити замовлення:", { align: "center", bold: true }));
+    }
     blocks.push({ kind: "qr", data: receipt.qrData });
+  }
+
+  if (receipt.showQr && receipt.warrantyPassports && receipt.warrantyPassports.length > 0) {
+    for (const p of receipt.warrantyPassports) {
+      if (!p.qrData) continue;
+      blocks.push({ kind: "blank" });
+      blocks.push(text("Гарантійний паспорт (Care):", { align: "center", bold: true }));
+      for (const l of wrap(p.label, columns)) {
+        blocks.push(text(l, { align: "center" }));
+      }
+      if (p.imei) {
+        blocks.push(text(`IMEI: ${p.imei}`, { align: "center" }));
+      }
+      blocks.push({ kind: "qr", data: p.qrData });
+    }
   }
 
   if (receipt.footerText) {
@@ -383,7 +415,17 @@ function composeRepairBody(receipt: ResolvedReceipt, columns: number): Block[] {
     blocks.push(...body(receipt.issue, columns, { bold: true }));
   }
 
-  if (isAcceptance) return blocks;
+  if (isAcceptance) {
+    blocks.push({ kind: "divider" });
+    const priceLabel =
+      receipt.price && receipt.price > 0
+        ? `${money(receipt.price)} грн`
+        : "Після діагностики";
+    blocks.push(
+      ...labelValue("Орієнтовна сума:", priceLabel, columns).map((l) => text(l, { bold: true })),
+    );
+    return blocks;
+  }
 
   const repairItems = receipt.repairItems ?? [];
   if (repairItems.length > 0) {

@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Input } from "@/components/ui/Input";
+import { MerchandisingFields } from "@/components/forms/MerchandisingFields";
 import { DeviceFormData } from "@/lib/types/device.types";
 import { PREDEFINED_STORAGES, type StorageType } from "@/lib/types/device.types";
 import type { ActionState } from "@/lib/actions/types";
@@ -16,6 +18,25 @@ interface DeviceFormMainProps {
   state: ActionState;
 }
 
+function inferDeviceType(brand: string, model: string): string | null {
+  const b = brand.trim().toLowerCase();
+  const m = model.trim().toLowerCase();
+  const full = `${b} ${m}`;
+  if (
+    ["dell", "hp", "lenovo", "asus", "acer", "msi", "macbook", "gigabyte"].includes(b) ||
+    /\b(macbook|thinkpad|ideapad|inspiron|latitude|pavilion|elitebook|probook|vivobook|zenbook|nitro|legion|rog|tuf)\b/i.test(full)
+  ) {
+    return "laptop";
+  }
+  if (/\b(ipad|tab|pad|galaxy tab|mi pad|redmi pad|matepad)\b/i.test(full)) {
+    return "tablet";
+  }
+  if (/\b(apple watch|galaxy watch|mi band|amazfit|garmin|watch)\b/i.test(full)) {
+    return "watch";
+  }
+  return null;
+}
+
 function DeviceFormMain({
   device,
   storageType,
@@ -26,6 +47,23 @@ function DeviceFormMain({
   setType,
   state,
 }: DeviceFormMainProps) {
+  const [priceValue, setPriceValue] = useState<string>(
+    device?.price !== undefined && device?.price !== null ? String(device.price) : "",
+  );
+  void state;
+
+  const handleAutoInferType = (e: React.FocusEvent<HTMLInputElement>) => {
+    if (device?.id) return; // Don't override arbitrarily on edit unless user changes type
+    const formEl = e.currentTarget.form;
+    if (!formEl) return;
+    const brandVal = (formEl.elements.namedItem("brand") as HTMLInputElement | null)?.value ?? "";
+    const modelVal = (formEl.elements.namedItem("model") as HTMLInputElement | null)?.value ?? "";
+    const inferred = inferDeviceType(brandVal, modelVal);
+    if (inferred && inferred !== type) {
+      setType(inferred);
+    }
+  };
+
   return (
     <div className="space-y-5 p-2">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -46,8 +84,8 @@ function DeviceFormMain({
           </select>
         </div>
 
-        <Input label="Бренд" name="brand" required placeholder="Apple, Lenovo, Samsung..." defaultValue={device?.brand ?? ""} />
-        <Input label="Модель" name="model" required placeholder="iPhone 15 Pro, ThinkPad T14..." defaultValue={device?.model ?? ""} />
+        <Input label="Бренд" name="brand" required placeholder="Apple, Lenovo, Samsung..." defaultValue={device?.brand ?? ""} onBlur={handleAutoInferType} />
+        <Input label="Модель" name="model" required placeholder="iPhone 15 Pro, ThinkPad T14..." defaultValue={device?.model ?? ""} onBlur={handleAutoInferType} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -107,10 +145,34 @@ function DeviceFormMain({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Input label="Собівартість (грн)" name="cost_price" type="number" required placeholder="12000" defaultValue={device?.cost_price.toString() ?? ""} />
-        <Input label="Ціна продажу (грн)" name="price" type="number" required placeholder="15000" defaultValue={device?.price.toString() ?? ""} />
+        <Input
+          label="Ціна продажу (грн)"
+          name="price"
+          type="number"
+          required
+          placeholder="15000"
+          value={priceValue}
+          onChange={(e) => setPriceValue(e.target.value)}
+        />
+        <Input
+          label="Гарантія (міс.)"
+          name="warranty_months"
+          type="number"
+          min="0"
+          max="60"
+          placeholder="3"
+          defaultValue={device?.warranty_months !== undefined && device?.warranty_months !== null ? String(device.warranty_months) : "3"}
+        />
       </div>
+
+      <MerchandisingFields
+        currentPrice={priceValue}
+        initialOldPrice={device?.old_price}
+        initialPromoBadge={device?.promo_badge}
+        initialIsFeatured={device?.is_featured}
+      />
 
       <div>
         <label className="mb-1.5 block text-xs font-medium text-text-secondary">Опис (опціонально)</label>
@@ -130,7 +192,7 @@ function DeviceFormMain({
             type="checkbox" 
             name="is_visible" 
             value="true" 
-            defaultChecked={device?.is_visible ?? false} 
+            defaultChecked={device?.is_visible ?? true} 
             className="h-4.5 w-4.5 rounded border-iris/20 text-violet focus:ring-violet cursor-pointer" 
           />
           <span className="text-sm font-medium text-text-primary">Показувати на вітрині</span>

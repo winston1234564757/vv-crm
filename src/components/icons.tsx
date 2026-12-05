@@ -1,3 +1,5 @@
+import { Wrench } from "lucide-react";
+
 function IconDownload({ size = 14, className }: { size?: number, className?: string }) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -95,14 +97,9 @@ function IconAccessory({ size = 20 }: { size?: number }) {
   );
 }
 
-function IconRepair({ size = 20 }: { size?: number }) {
+function IconRepair({ size = 20, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <path d="M14.5 3.5L16.5 5.5L12 10L10 8L14.5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-      <path d="M10 8L7 5H3L5 7.5L8 10L10 8Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-      <path d="M12 10L16.5 14.5L14.5 16.5L10 12L12 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-      <path d="M8 10L5.5 12.5L7 16L10 12L8 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/>
-    </svg>
+    <Wrench size={size} className={className} strokeWidth={1.75} aria-hidden="true" focusable="false" />
   );
 }
 

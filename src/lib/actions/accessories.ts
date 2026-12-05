@@ -1,23 +1,24 @@
 "use server";
 import { requireRole } from "@/lib/utils/rbac";
-import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseError } from "@/lib/utils/errors";
+import {
+  normalizeOldPriceForPrice,
+  optionalOldPriceFormSchema,
+  optionalPromoBadgeFormSchema,
+} from "@/lib/validation/storefront-promo";
 import type { ActionState } from "./types";
 import type { Database } from "@/types/database";
-import { SupabaseClient } from "@supabase/supabase-js";
 import { uploadMediaFiles } from "@/lib/supabase/storage";
 import { ACCESSORY_TYPES } from "@/lib/domain-labels";
 import { inferAccessorySpecs } from "@/lib/accessories-specs";
 import { MONEY_ROLES } from "@/lib/roles";
 
-type DeviceUpdate = Database["public"]["Tables"]["devices"]["Update"];
 type AccessoryInsert = Database["public"]["Tables"]["accessories"]["Insert"];
 type AccessoryUpdate = Database["public"]["Tables"]["accessories"]["Update"];
-type ServiceInsert = Database["public"]["Tables"]["services"]["Insert"];
-type ServiceUpdate = Database["public"]["Tables"]["services"]["Update"];
 
 
 const accessorySchema = z.object({
@@ -30,14 +31,29 @@ const accessorySchema = z.object({
   stock: z.coerce.number().min(0),
   warranty_months: z.coerce.number().min(0).optional().default(6),
   description: z.string().nullable().optional(),
-  is_visible: z.coerce.boolean().optional().default(false),
-  source: z.string().optional().default("supplier"),
+  is_visible: z.coerce.boolean().optional().default(true),
+  old_price: optionalOldPriceFormSchema,
+  promo_badge: optionalPromoBadgeFormSchema,
+  is_featured: z.coerce.boolean().optional().default(false),
+  source: z
+    .enum([
+      "supplier",
+      "trade_in",
+      "buyout",
+      "olx",
+      "customer_return",
+      "marketplace",
+      "other",
+    ])
+    .optional()
+    .default("supplier"),
   barcode: z.string().nullable().optional(),
   warehouse_location: z.string().nullable().optional(),
   supplier_sku: z.string().nullable().optional(),
   min_stock: z.coerce.number().min(0).optional().default(3),
   photo_urls: z.array(z.string()).optional().default([]),
   compatible_model: z.string().nullable().optional(),
+  screen_size: z.string().trim().nullable().optional(),
   connector_in: z.string().nullable().optional(),
   connector_out: z.string().nullable().optional(),
   ports_count: z.preprocess(
@@ -48,6 +64,14 @@ const accessorySchema = z.object({
     (v) => (v === "" || v === null || v === undefined ? null : Number(v)),
     z.number().int().min(1).max(500).nullable().optional(),
   ),
+}).superRefine((val, ctx) => {
+  if (val.type === "screen_protector" && (!val.screen_size || val.screen_size.trim() === "")) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["screen_size"],
+      message: "Для захисного скла обов'язково вкажіть діагональ екрана (напр. 6.1\")",
+    });
+  }
 });
 
 export async function createAccessory(prevState: ActionState | null, formData: FormData): Promise<ActionState> {
@@ -62,12 +86,16 @@ export async function createAccessory(prevState: ActionState | null, formData: F
       warranty_months: formData.get("warranty_months") || null,
       description: formData.get("description") || null,
       is_visible: formData.get("is_visible") === "true",
+      old_price: formData.get("old_price") ?? null,
+      promo_badge: formData.get("promo_badge") ?? null,
+      is_featured: formData.get("is_featured") === "true",
       source: formData.get("source") || "supplier",
       barcode: formData.get("barcode") || null,
       warehouse_location: formData.get("warehouse_location") || null,
       supplier_sku: formData.get("supplier_sku") || null,
       min_stock: formData.get("min_stock") || "3",
       compatible_model: formData.get("compatible_model") || null,
+      screen_size: (formData.get("screen_size") as string | null)?.trim() || null,
       connector_in: (formData.get("connector_in") as string | null)?.trim() || null,
       connector_out: (formData.get("connector_out") as string | null)?.trim() || null,
       ports_count: formData.get("ports_count") || null,
@@ -115,12 +143,16 @@ export async function createAccessory(prevState: ActionState | null, formData: F
 
     const totalCost = parsed.cost_price * parsed.stock;
     const inferred = inferAccessorySpecs(parsed.type, parsed.name);
+    const safeOldPrice = normalizeOldPriceForPrice(parsed.old_price, parsed.price);
 
     // 2. Perform insert
     const { data: inserted, error } = await supabase.from("accessories").insert({
       type: parsed.type,
       name: parsed.name,
       price: parsed.price,
+      old_price: safeOldPrice,
+      promo_badge: parsed.promo_badge,
+      is_featured: parsed.is_featured,
       cost_price: parsed.cost_price,
       stock: parsed.stock,
       warranty_months: parsed.warranty_months,
@@ -133,6 +165,7 @@ export async function createAccessory(prevState: ActionState | null, formData: F
       min_stock: parsed.min_stock,
       photo_urls: parsed.photo_urls,
       compatible_model: parsed.compatible_model ?? null,
+      screen_size: parsed.screen_size ?? null,
       connector_in: parsed.connector_in ?? inferred.connector_in,
       connector_out: parsed.connector_out ?? inferred.connector_out,
       ports_count: parsed.ports_count ?? inferred.ports_count,
@@ -175,6 +208,8 @@ export async function createAccessory(prevState: ActionState | null, formData: F
 
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     
     return { success: true };
   } catch (err) {
@@ -196,12 +231,16 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
       warranty_months: formData.get("warranty_months") || null,
       description: formData.get("description") || null,
       is_visible: formData.get("is_visible") === "true",
+      old_price: formData.get("old_price") ?? null,
+      promo_badge: formData.get("promo_badge") ?? null,
+      is_featured: formData.get("is_featured") === "true",
       source: formData.get("source") || "supplier",
       barcode: formData.get("barcode") || null,
       warehouse_location: formData.get("warehouse_location") || null,
       supplier_sku: formData.get("supplier_sku") || null,
       min_stock: formData.get("min_stock") || "3",
       compatible_model: formData.get("compatible_model") || null,
+      screen_size: (formData.get("screen_size") as string | null)?.trim() || null,
       connector_in: (formData.get("connector_in") as string | null)?.trim() || null,
       connector_out: (formData.get("connector_out") as string | null)?.trim() || null,
       ports_count: formData.get("ports_count") || null,
@@ -213,18 +252,6 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
 
     const supabase = await createClient();
     
-    // Upload photos if any
-    const photoFiles = formData.getAll("photos").filter(f => f instanceof File && f.size > 0) as File[];
-    if (photoFiles.length > 0) {
-      const { data: existingAcc } = await supabase.from("accessories").select("photo_urls").eq("id", id).single();
-      const existingUrls = existingAcc?.photo_urls || [];
-      const newUrls = await uploadMediaFiles(photoFiles, "accessories");
-      parsed.photo_urls = [...existingUrls, ...newUrls];
-    } else {
-      // Don't overwrite existing photos if no new ones are uploaded
-      delete (parsed as any).photo_urls;
-    }
-
     /* `payment_method` описує платіж, а не аксесуар — колонки під нього в
        `accessories` немає, тож у запис він не їде.
 
@@ -238,9 +265,59 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
        devtools за десять секунд, і дірка, закрита тільки версткою, — це не
        закрита дірка. Форма далі шле поле, і це нормально — схема його
        перевірить, а запис проігнорує. */
-    const { payment_method: _method, stock: _stock, ...accessoryFields } = parsed;
+    const {
+      payment_method: _method,
+      stock: _stock,
+      photo_urls: _placeholderPhotos,
+      old_price: parsedOldPrice,
+      promo_badge: parsedPromoBadge,
+      ...restAccessoryFields
+    } = parsed;
+    void _method;
+    void _stock;
+    void _placeholderPhotos;
 
-    const { error } = await supabase.from("accessories").update(accessoryFields as AccessoryUpdate).eq("id", id);
+    const accessoryFields: AccessoryUpdate = { ...restAccessoryFields };
+
+    // Upload photos if any, and read existing old_price if field wasn't submitted
+    const photoFiles = formData.getAll("photos").filter(f => f instanceof File && f.size > 0) as File[];
+    const needExisting = photoFiles.length > 0 || !formData.has("old_price");
+    const existingAcc = needExisting
+      ? (
+          await supabase
+            .from("accessories")
+            .select("photo_urls, old_price")
+            .eq("id", id)
+            .maybeSingle()
+        ).data
+      : null;
+
+    if (photoFiles.length > 0) {
+      const existingUrls = existingAcc?.photo_urls || [];
+      const newUrls = await uploadMediaFiles(photoFiles, "accessories");
+      accessoryFields.photo_urls = [...existingUrls, ...newUrls];
+    }
+
+    if (formData.has("old_price")) {
+      accessoryFields.old_price = normalizeOldPriceForPrice(
+        parsedOldPrice,
+        parsed.price,
+      );
+    } else if (
+      existingAcc?.old_price !== null &&
+      existingAcc?.old_price !== undefined
+    ) {
+      accessoryFields.old_price = normalizeOldPriceForPrice(
+        existingAcc.old_price,
+        parsed.price,
+      );
+    }
+
+    if (formData.has("promo_badge")) {
+      accessoryFields.promo_badge = parsedPromoBadge;
+    }
+
+    const { error } = await supabase.from("accessories").update(accessoryFields).eq("id", id);
     if (error) throw error;
 
     // Отримуємо поточного користувача для транзакцій
@@ -271,7 +348,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
 
         await supabase.from("transactions").insert({
           amount: costDelta,
-          from_type: adjustmentSourceType as any,
+          from_type: adjustmentSourceType,
           from_id: adjustmentSourceId,
           to_type: "external",
           to_id: null,
@@ -303,7 +380,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
           amount: refundAmount,
           from_type: "external",
           from_id: null,
-          to_type: adjustmentSourceType as any,
+          to_type: adjustmentSourceType,
           to_id: adjustmentSourceId,
           reference_type: "accessory",
           reference_id: id,
@@ -323,6 +400,8 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
     revalidatePath("/admin/finance");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -338,6 +417,8 @@ export async function deleteAccessory(id: string): Promise<ActionState> {
 
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -357,7 +438,10 @@ export async function importAccessories(items: unknown[]): Promise<ActionState> 
       min_stock: z.coerce.number().min(0).optional().default(3),
       status: z.string().default("active"),
       description: z.string().nullable().optional(),
-      is_visible: z.coerce.boolean().optional().default(false),
+      is_visible: z.coerce.boolean().optional().default(true),
+      old_price: optionalOldPriceFormSchema,
+      promo_badge: optionalPromoBadgeFormSchema,
+      is_featured: z.coerce.boolean().optional().default(false),
     }));
 
     const parsed = schema.parse(items);
@@ -389,6 +473,7 @@ export async function importAccessories(items: unknown[]): Promise<ActionState> 
       const specs = inferAccessorySpecs(item.type, item.name);
       return {
         ...item,
+        old_price: normalizeOldPriceForPrice(item.old_price, item.price),
         connector_in: specs.connector_in,
         connector_out: specs.connector_out,
         ports_count: specs.ports_count,
@@ -430,6 +515,8 @@ export async function importAccessories(items: unknown[]): Promise<ActionState> 
 
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     
     return { success: true };
   } catch (err) {
@@ -519,6 +606,7 @@ export async function purchaseAccessoryStock(
     revalidatePath("/admin/accessories");
     revalidatePath("/admin/finance");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -562,6 +650,7 @@ export async function writeOffAccessoryStock(
     revalidatePath("/admin/accessories");
     revalidatePath("/admin/finance");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -586,6 +675,8 @@ export async function markAccessoriesOrdered(ids: string[]): Promise<ActionState
 
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -667,6 +758,7 @@ export async function adjustAccessoryStock(
     revalidatePath("/admin/accessories");
     revalidatePath("/admin/finance");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -691,6 +783,8 @@ export async function clearPurchaseOrder(ids: string[]): Promise<ActionState> {
 
     revalidatePath("/admin/accessories");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

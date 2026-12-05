@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ShieldCheck } from "lucide-react";
 import { 
   IconEdit, IconDevice, IconFinance, IconBox, IconRepair
 } from "./icons";
 import Drawer from "@/components/ui/Drawer";
 import { AttachPartModal } from "./forms/device/AttachPartModal";
 import { DeviceDiagnosticsCard } from "./DeviceDiagnosticsCard";
+import { updateDeviceWarranty } from "@/lib/actions/devices";
+import { pluralUk } from "@/lib/utils/plural";
 
 type DeviceDetailViewProps = {
   device: {
@@ -42,6 +45,7 @@ type DeviceDetailViewProps = {
     accessories_included: string | null;
     source: string | null;
     source_reference: string | null;
+    warranty_months?: number | null;
   };
 
   onEdit: () => void;
@@ -88,6 +92,35 @@ export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDeta
   const router = useRouter();
   const [activePhoto, setActivePhoto] = useState<string | null>(null);
   const [isAttachPartOpen, setIsAttachPartOpen] = useState(false);
+  const [warrantyMonths, setWarrantyMonths] = useState<number>(device.warranty_months ?? 3);
+  const [warrantyInput, setWarrantyInput] = useState<string>(String(device.warranty_months ?? 3));
+  const [warrantyFeedback, setWarrantyFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isSavingWarranty, startWarrantyTransition] = useTransition();
+
+  const handleSaveWarranty = (nextMonths: number) => {
+    const safeMonths = Math.max(0, Math.min(60, Math.round(nextMonths)));
+    setWarrantyMonths(safeMonths);
+    setWarrantyInput(String(safeMonths));
+    setWarrantyFeedback(null);
+    startWarrantyTransition(async () => {
+      const res = await updateDeviceWarranty(device.id, safeMonths);
+      if (res.success) {
+        setWarrantyFeedback({
+          ok: true,
+          text:
+            safeMonths === 0
+              ? "Збережено: без гарантії"
+              : `Збережено: ${safeMonths} ${pluralUk(safeMonths, "місяць", "місяці", "місяців")}`,
+        });
+        router.refresh();
+      } else {
+        setWarrantyFeedback({
+          ok: false,
+          text: res.error || "Не вдалося оновити гарантію",
+        });
+      }
+    });
+  };
 
   const totalCost = device.cost_price + (device.repair_cost || 0);
   const margin = device.price - totalCost;
@@ -283,6 +316,86 @@ export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDeta
           </div>
         </div>
 
+        {/* Warranty Quick Control Card */}
+        <div className="card p-5 space-y-3 md:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warm-border pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-violet" />
+              <h3 className="font-semibold text-sm text-text-primary tracking-tight">
+                Гарантія на пристрій (відображається на вітрині та в чеку)
+              </h3>
+            </div>
+            <span className="rounded-lg bg-violet/10 px-2.5 py-1 text-xs font-bold text-violet">
+              {warrantyMonths === 0
+                ? "Без гарантії"
+                : `${warrantyMonths} ${pluralUk(warrantyMonths, "місяць", "місяці", "місяців")}`}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { label: "Без гарантії", value: 0 },
+              { label: "1 міс", value: 1 },
+              { label: "3 міс", value: 3 },
+              { label: "6 міс", value: 6 },
+              { label: "12 міс", value: 12 },
+            ].map((preset) => {
+              const active = warrantyMonths === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  disabled={isSavingWarranty}
+                  onClick={() => handleSaveWarranty(preset.value)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                    active
+                      ? "bg-violet text-white"
+                      : "border border-warm-border bg-surface text-text-primary hover:bg-warm-hover"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+
+            <div className="flex items-center gap-1.5 ml-auto">
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={warrantyInput}
+                onChange={(e) => setWarrantyInput(e.target.value)}
+                aria-label="Термін гарантії у місяцях"
+                className="w-16 rounded-lg border border-warm-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-text-primary outline-none focus:border-violet"
+              />
+              <span className="text-xs text-text-muted">міс.</span>
+              <button
+                type="button"
+                disabled={isSavingWarranty}
+                onClick={() => {
+                  const num = Number(warrantyInput);
+                  if (Number.isFinite(num) && num >= 0) {
+                    handleSaveWarranty(num);
+                  }
+                }}
+                className="rounded-lg bg-violet/10 px-3 py-1.5 text-xs font-semibold text-violet hover:bg-violet hover:text-white transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {isSavingWarranty ? "Збереження..." : "Зберегти"}
+              </button>
+            </div>
+          </div>
+
+          {warrantyFeedback && (
+            <p
+              className={`text-xs font-medium ${
+                warrantyFeedback.ok ? "text-emerald" : "text-rose"
+              }`}
+            >
+              {warrantyFeedback.text}
+            </p>
+          )}
+        </div>
+
         {/* Description & Condition Info */}
         {(device.description || device.condition_description || device.notes) && (
           <div className="card p-5 space-y-3 md:col-span-2">
@@ -389,7 +502,11 @@ export function DeviceDetailView({ device, onEdit, onSell, onClose }: DeviceDeta
           </div>
         )}
 
-        <DeviceDiagnosticsCard deviceId={device.id} imei={device.imei} />
+        <DeviceDiagnosticsCard
+          deviceId={device.id}
+          imei={device.imei}
+          photoUrls={device.photo_urls}
+        />
       </div>
 
       {/* Photo zoom overlay */}

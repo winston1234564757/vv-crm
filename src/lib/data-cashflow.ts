@@ -1,15 +1,12 @@
 import { getSettings } from "./data-settings";
 import {
   summarize,
-  safeHalfDrift,
   type CashFlowSummary,
   type RawMove,
-  type SafeMove,
   type HalfDrift,
 } from "./cashflow";
-import { supabaseCast } from "./utils/supabase";
-import { isCashless } from "@/lib/utils/finance";
-import { getAllTransactions, getAllRegistersRaw, getAllSafesRaw } from "./request-cache";
+import { filterActiveAccounts, splitByKind } from "@/lib/utils/finance";
+import { getAllTransactions, getAllRegistersRaw } from "./request-cache";
 
 /**
  * Рух грошей від фінансової епохи.
@@ -48,10 +45,9 @@ export async function getCashFlow(): Promise<CashFlowReport> {
      спільний результат у межах одного рендера, а помилки ці обгортки кидають
      самі — ковтати їх не можна, бо зламаний запит і порожній період інакше
      виглядали б однаково, і звірка «зійшлась» була б неправдою. */
-  const [all, registersRaw, safesRaw] = await Promise.all([
+  const [all, registersRaw] = await Promise.all([
     getAllTransactions(),
     getAllRegistersRaw(),
-    getAllSafesRaw(),
   ]);
   const epochMs = finance_epoch ? new Date(finance_epoch).getTime() : null;
   const isBefore = (iso: string) => epochMs !== null && new Date(iso).getTime() < epochMs;
@@ -78,35 +74,12 @@ export async function getCashFlow(): Promise<CashFlowReport> {
   /* Загальний залишок — саме СУМА всього, без поділу на готівку й картку:
      тотожність із леджером не знає про способи оплати, і будь-який поділ їй
      лише завадив би. */
-  const registers = registersRaw;
-  const safes = safesRaw;
+  const activeRegisters = filterActiveAccounts(registersRaw);
+  const kinds = splitByKind(activeRegisters);
 
-  const closing =
-    registers.reduce((s, r) => s + r.balance, 0) + safes.reduce((s, r) => s + r.balance, 0);
-
-  /* Купюри окремо — це те єдине число, яке власник може перерахувати руками.
-     Готівкові каси плюс ГОТІВКОВІ половини сейфів; безготівковий рахунок і
-     безготівкові половини сюди не входять, бо в шухляді їх немає.
-
-     Половини `balance_cash` є в базі під CHECK-обмеженням, але у згенерованих
-     типах їх немає (`database.ts` навмисно не перегенеровується), тому каст. */
-  const banknotes =
-    registers.filter((r) => !isCashless(r.type)).reduce((s, r) => s + r.balance, 0) +
-    safes.reduce((s, r) => s + (r.balance_cash ?? r.balance), 0);
-
-  /* Звірка половин іде по ВСІХ рухах, а не лише післяепохних: колонки
-     `balance_cash`/`balance_cashless` накопичувались від першого дня, тож
-     обрізати їх епохою означало б вигадати розбіжність там, де її немає. */
-  const allSafeMoves = supabaseCast<SafeMove[]>(all);
-  const halfDrift = safeHalfDrift(
-    allSafeMoves,
-    safes.map((s) => ({
-      id: s.id,
-      name: s.name,
-      balance_cash: s.balance_cash ?? s.balance,
-      balance_cashless: s.balance_cashless ?? 0,
-    })),
-  );
+  const closing = kinds.total;
+  const banknotes = kinds.cash;
+  const halfDrift: HalfDrift[] = [];
 
   return {
     ...summarize(moves, opening, closing),

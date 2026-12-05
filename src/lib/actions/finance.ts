@@ -5,6 +5,7 @@ import { MONEY_ROLES } from "@/lib/roles";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import type { ActionState } from "./types";
 
@@ -139,7 +140,8 @@ export async function createExpenseAction(prevState: ActionState | null, formDat
     });
 
     // 4. Фіксуємо транзакцію
-    await supabase.from("transactions").insert({
+    const adminSupabase = createAdminClient();
+    const { error: txErr } = await adminSupabase.from("transactions").insert({
       amount: parsed.amount,
       from_type: "cash_register",
       from_id: reg.id,
@@ -152,6 +154,7 @@ export async function createExpenseAction(prevState: ActionState | null, formDat
       from_balance_before: reg.balance,
       from_balance_after: newBal,
     });
+    if (txErr) throw txErr;
 
     revalidatePath("/admin/finance");
     revalidatePath("/admin/analytics");
@@ -217,7 +220,7 @@ export async function distributeFundsAction(prevState: ActionState | null, formD
     if (regUpdErr) throw regUpdErr;
 
     // Оновлюємо віртуальні фонди в settings
-    const adminSupabase = (await import("@/lib/supabase/admin")).createAdminClient();
+    const adminSupabase = createAdminClient();
     const [{ data: sReinvest }, { data: sProfit }] = await Promise.all([
       adminSupabase.from("settings").select("value").eq("key", "finance_reinvest_fund").maybeSingle(),
       adminSupabase.from("settings").select("value").eq("key", "finance_profit_fund").maybeSingle(),
@@ -237,7 +240,7 @@ export async function distributeFundsAction(prevState: ActionState | null, formD
     ]);
 
     // Фіксуємо транзакцію розподілу для аудиту
-    await supabase.from("transactions").insert({
+    const { error: txErr } = await adminSupabase.from("transactions").insert({
       amount: parsed.amount,
       from_type: "cash_register",
       from_id: reg.id,
@@ -249,6 +252,7 @@ export async function distributeFundsAction(prevState: ActionState | null, formD
       from_balance_before: reg.balance,
       from_balance_after: newRegBal,
     });
+    if (txErr) throw txErr;
 
     revalidatePath("/admin/finance");
     revalidatePath("/admin/analytics");
@@ -392,7 +396,7 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
 
     const parsed = withdrawSchema.parse(data);
     const supabase = await createClient();
-    const adminSupabase = (await import("@/lib/supabase/admin")).createAdminClient();
+    const adminSupabase = createAdminClient();
 
     // 1. Перевіряємо ліміт доступного прибутку у settings
     const { data: sProfit } = await adminSupabase
@@ -435,7 +439,14 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
       .upsert({ key: "finance_profit_fund", value: { amount: newProfitFund } }, { onConflict: "key" });
 
     // 5. Фіксуємо транзакцію вилучення
-    await supabase.from("transactions").insert({
+    const trimmedDesc = (parsed.description ?? "").trim();
+    const withdrawDescription = !trimmedDesc
+      ? "Вилучення чистого прибутку власником"
+      : trimmedDesc.includes("Вилучення чистого прибутку")
+        ? trimmedDesc
+        : `Вилучення чистого прибутку: ${trimmedDesc}`;
+
+    const { error: txErr } = await adminSupabase.from("transactions").insert({
       amount: parsed.amount,
       from_type: "cash_register",
       from_id: reg.id,
@@ -443,11 +454,12 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
       to_id: null,
       reference_type: "distribution",
       payment_method: parsed.payment_method,
-      description: parsed.description || "Вилучення чистого прибутку власником",
+      description: withdrawDescription,
       created_by: user.id,
       from_balance_before: reg.balance,
       from_balance_after: newBal,
     });
+    if (txErr) throw txErr;
 
     revalidatePath("/admin/finance");
     revalidatePath("/admin/analytics");

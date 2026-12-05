@@ -25,11 +25,13 @@ export function AddOrderButton({
   className,
   children,
   variant = "secondary",
+  renderTrigger,
 }: {
   customers?: Customer[];
   className?: string;
   children?: React.ReactNode;
   variant?: "primary" | "secondary";
+  renderTrigger?: (open: () => void) => React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [lazyCustomers, setLazyCustomers] = useState<Customer[]>([]);
@@ -52,14 +54,18 @@ export function AddOrderButton({
 
   return (
     <>
-      <Button
-        variant={variant}
-        className={className}
-        leadingIcon={<IconPlus />}
-        onClick={() => setIsOpen(true)}
-      >
-        {children ?? "Замовлення"}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(() => setIsOpen(true))
+      ) : (
+        <Button
+          variant={variant}
+          className={className}
+          leadingIcon={<IconPlus />}
+          onClick={() => setIsOpen(true)}
+        >
+          {children ?? "Замовлення"}
+        </Button>
+      )}
 
       <Drawer isOpen={isOpen} onClose={() => setIsOpen(false)} title="Нове замовлення" size="full">
         <OrderForm customers={customers ?? lazyCustomers} onSuccess={() => setIsOpen(false)} />

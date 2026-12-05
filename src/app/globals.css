@@ -9,62 +9,84 @@
 */
 
 @theme {
-  --font-sans: var(--font-hanken), system-ui, sans-serif;
-  --font-display: var(--font-space), var(--font-hanken), system-ui, sans-serif;
+  --font-sans: var(--font-mm-sans), var(--font-hanken), var(--font-cyrillic), system-ui, sans-serif;
+  --font-display: var(--font-mm-sans), var(--font-space), var(--font-hanken), var(--font-cyrillic), system-ui, sans-serif;
 
-  /* ----- Neutrals (cool-neutral, near chroma 0) ----- */
-  --color-bg: oklch(98.4% 0.002 240);
-  --color-surface: oklch(100% 0 0);
-  --color-elevated: oklch(99.2% 0.002 240);
-  --color-sidebar: oklch(97% 0.003 240);
-  --color-border: oklch(92% 0.004 240);
-  --color-border-strong: oklch(87% 0.006 240);
-  --color-hover: oklch(96% 0.004 240);
+  /* ----- MobiMarket Brand Tokens ----- */
+  --mm-bg: #F6F8FC;
+  --mm-surface: #FFFFFF;
+  --mm-shell: #EDF1FA;
+  --mm-warm-pill: #F4F5EE;
+  --mm-border: #DDE4F0;
+  --mm-ink: #0B1220;
+  --mm-muted: #475569;
+  --mm-blue: #1338BE;
+  --mm-blue-vivid: #0B5FFF;
+  --mm-blue-deep: #0B1D6B;
+  --mm-blue-tint: #EEF3FF;
+  --mm-lime: #93C901;
+  --mm-lime-vivid: #A4DC0B;
+  --mm-lime-tint: #F1F8DC;
+  --mm-success: #16A34A;
+  --mm-warning: #D97706;
+  --mm-danger: #DC2626;
 
-  /* ----- Ink / text ----- */
-  --color-ink: oklch(23% 0.012 250);
-  --color-muted: oklch(45% 0.012 250);
-  --color-faint: oklch(56% 0.012 250);
+  /* ----- Surfaces & Borders (Ice Blue & Pure White) ----- */
+  --color-bg: #F6F8FC;
+  --color-background: #F6F8FC;
+  --color-surface: #FFFFFF;
+  --color-elevated: #EDF1FA;
+  --color-surface-elevated: #EDF1FA;
+  --color-sidebar: #FFFFFF;
+  --color-border: #DDE4F0;
+  --color-border-subtle: #E6ECF5;
+  --color-border-strong: #C5D1E5;
+  --color-hover: #EEF3FF;
 
-  /* ----- Accent (teal) ----- */
-  --color-accent: oklch(51% 0.11 194);
-  --color-accent-hover: oklch(45% 0.11 194);
-  --color-accent-active: oklch(39% 0.10 194);
-  --color-accent-subtle: oklch(51% 0.08 194 / 0.12);
-  --color-accent-ink: oklch(40% 0.09 194);
-  --color-on-accent: oklch(100% 0 0);
+  /* ----- Ink / Text (Deep Midnight Navy) ----- */
+  --color-ink: #0B1220;
+  --color-muted: #475569;
+  --color-faint: #64748B;
+  --color-subtle: #64748B;
 
-  /* ----- Inverse surface (v3) -----
-     Рівно ОДНА інвертована плита на екран — hero дашборду. Це не темна тема:
-     решта сторінки лишається світлою, а плита існує, щоб головна цифра дня
-     тримала око без жодного градієнта чи скла. Своя пара ink/muted потрібна
-     тому, що --color-ink на такому фоні зникає, а --color-accent (L 51%) дає
-     на ньому ~2.5:1 і для тексту непридатний — звідси -accent-on-inverse. */
-  --color-inverse-surface: oklch(23% 0.012 250);
-  --color-inverse-elevated: oklch(28% 0.012 250);
-  --color-inverse-border: oklch(33% 0.012 250);
-  --color-inverse-ink: oklch(97% 0.003 240);
-  --color-inverse-muted: oklch(74% 0.012 250);
-  --color-accent-on-inverse: oklch(76% 0.12 194);
-  --color-success-on-inverse: oklch(74% 0.14 162);
-  --color-danger-on-inverse: oklch(72% 0.15 26);
+  /* ----- Primary Accent (Electric Cobalt) ----- */
+  --color-accent: #1338BE;
+  --color-accent-hover: #0B5FFF;
+  --color-accent-active: #0B1D6B;
+  --color-accent-subtle: rgba(19, 56, 190, 0.09);
+  --color-accent-ink: #1338BE;
+  --color-on-accent: #FFFFFF;
+
+  /* ----- Inverse Surface (Deep Navy Slab + Cyber Lime telemetry) ----- */
+  --color-inverse-surface: #0B1D6B;
+  --color-inverse-elevated: #122B8A;
+  --color-inverse-border: rgba(255, 255, 255, 0.14);
+  --color-inverse-ink: #FFFFFF;
+  --color-inverse-muted: #C7D6FA;
+  --color-accent-on-inverse: #93C901;
+  --color-success-on-inverse: #A4DC0B;
+  --color-danger-on-inverse: #FCA5A5;
 
   /* ----- Semantic ----- */
-  --color-success: oklch(52% 0.13 162);
-  --color-success-subtle: oklch(52% 0.13 162 / 0.12);
-  --color-warning: oklch(62% 0.14 74);
-  --color-warning-subtle: oklch(62% 0.14 74 / 0.14);
-  --color-danger: oklch(53% 0.19 26);
-  --color-danger-subtle: oklch(53% 0.19 26 / 0.12);
-  --color-info: oklch(54% 0.11 236);
-  --color-info-subtle: oklch(54% 0.11 236 / 0.12);
+  --color-success: #16A34A;
+  --color-success-subtle: rgba(22, 163, 74, 0.12);
+  --color-success-bg: rgba(22, 163, 74, 0.12);
+  --color-warning: #D97706;
+  --color-warning-subtle: rgba(217, 119, 6, 0.14);
+  --color-warning-bg: rgba(217, 119, 6, 0.14);
+  --color-danger: #DC2626;
+  --color-danger-subtle: rgba(220, 38, 38, 0.12);
+  --color-danger-bg: rgba(220, 38, 38, 0.12);
+  --color-info: #0B5FFF;
+  --color-info-subtle: rgba(11, 95, 255, 0.12);
+  --color-info-bg: rgba(11, 95, 255, 0.12);
 
-  /* ----- Radius scale ----- */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* ----- Radius scale (MobiMarket Soft Architectural Geometry) ----- */
+  --radius-xs: 0.5rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.5rem;
 
   /* ----- Semantic z-index scale ----- */
   --z-dropdown: 30;
@@ -77,28 +99,34 @@
   --z-tooltip: 100;
 
   /* =========================================================
-     Legacy aliases (identical values) — remove file-by-file
+     Legacy aliases (mapped to MobiMarket tokens)
      ========================================================= */
-  --color-warm-bg: oklch(98.4% 0.002 240);
-  --color-warm-surface: oklch(100% 0 0);
-  --color-warm-sidebar: oklch(97% 0.003 240);
-  --color-warm-border: oklch(92% 0.004 240);
-  --color-warm-hover: oklch(96% 0.004 240);
+  --color-warm-bg: #F6F8FC;
+  --color-warm-surface: #FFFFFF;
+  --color-warm-sidebar: #FFFFFF;
+  --color-warm-border: #DDE4F0;
+  --color-warm-hover: #EEF3FF;
 
-  --color-violet: oklch(51% 0.11 194);
-  --color-violet-hover: oklch(45% 0.11 194);
-  --color-violet-subtle: oklch(51% 0.08 194 / 0.12);
+  --color-violet: #1338BE;
+  --color-violet-hover: #0B5FFF;
+  --color-violet-subtle: rgba(19, 56, 190, 0.09);
 
-  --color-text-primary: oklch(23% 0.012 250);
-  --color-text-secondary: oklch(45% 0.012 250);
-  --color-text-muted: oklch(56% 0.012 250);
+  --color-text-primary: #0B1220;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748B;
 
-  --color-iris: oklch(45% 0.012 250);
+  --color-iris: #475569;
 
-  --color-rose: oklch(53% 0.19 26);
-  --color-amber: oklch(62% 0.14 74);
-  --color-emerald: oklch(52% 0.13 162);
-  --color-cyan: oklch(54% 0.11 236);
+  --color-rose: #DC2626;
+  --color-amber: #D97706;
+  --color-emerald: #16A34A;
+  --color-cyan: #0B5FFF;
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 14px;
+  }
 }
 
 body {
@@ -110,10 +138,15 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+body ::selection {
+  background-color: rgba(147, 201, 1, 0.35);
+  color: #0B1220;
+}
+
 /* Display family for headings / KPI numbers */
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 /* Tabular figures for tables, money, KPI stats */
@@ -122,15 +155,22 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
+table td.tabular,
+table th.tabular,
+table td.text-right,
+table th.text-right {
+  white-space: nowrap;
+}
+
 .card {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 1px 3px oklch(0% 0 0 / 0.05);
+  box-shadow: 0 2px 10px -2px rgba(11, 29, 107, 0.05);
 }
 
 .card-hover:hover {
-  box-shadow: 0 4px 14px oklch(0% 0 0 / 0.08);
+  box-shadow: 0 12px 28px -8px rgba(19, 56, 190, 0.12);
   border-color: var(--color-border-strong);
 }
 
@@ -249,6 +289,211 @@ body {
 @page {
   size: 58mm auto;
   margin: 0;
+}
+
+/* =========================================================================
+   MobiMarket Public Storefront Theme (.mm-storefront)
+   Strictly scoped so /admin/* keeps its own VV CRM design system untouched.
+   ========================================================================= */
+.mm-storefront {
+  --mm-bg: #F6F8FC;
+  --mm-surface: #FFFFFF;
+  --mm-shell: #EDF1FA;
+  --mm-warm-pill: #F4F5EE;
+  --mm-border: #DDE4F0;
+  --mm-ink: #0B1220;
+  --mm-muted: #475569;
+  --mm-blue: #1338BE;
+  --mm-blue-vivid: #0B5FFF;
+  --mm-blue-deep: #0B1D6B;
+  --mm-blue-tint: #EEF3FF;
+  --mm-lime: #93C901;
+  --mm-lime-vivid: #A4DC0B;
+  --mm-lime-tint: #F1F8DC;
+  --mm-success: #16A34A;
+  --mm-warning: #D97706;
+  --mm-danger: #DC2626;
+
+  /* Map shared Tailwind theme tokens inside storefront scope */
+  --font-sans: var(--font-mm-sans), system-ui, sans-serif;
+  --font-display: var(--font-mm-display), var(--font-mm-sans), system-ui, sans-serif;
+  --color-bg: var(--mm-bg);
+  --color-background: var(--mm-bg);
+  --color-surface: var(--mm-surface);
+  --color-elevated: var(--mm-shell);
+  --color-surface-elevated: var(--mm-shell);
+  --color-border: var(--mm-border);
+  --color-border-subtle: #E6ECF5;
+  --color-border-strong: #C5D1E5;
+  --color-hover: #EEF3FF;
+  --color-ink: var(--mm-ink);
+  --color-muted: var(--mm-muted);
+  --color-faint: #64748B;
+  --color-subtle: #64748B;
+  --color-accent: var(--mm-blue);
+  --color-accent-hover: var(--mm-blue-vivid);
+  --color-accent-active: var(--mm-blue-deep);
+  --color-accent-subtle: rgba(19, 56, 190, 0.08);
+  --color-accent-ink: var(--mm-blue);
+  --color-on-accent: #FFFFFF;
+
+  font-family: var(--font-mm-sans), system-ui, sans-serif;
+  background-color: var(--mm-bg);
+  color: var(--mm-ink);
+  --radius-md: 0.875rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.5rem;
+  color-scheme: light;
+  -webkit-tap-highlight-color: rgb(19 56 190 / 0.12);
+  scrollbar-color: #B9C2D0 var(--mm-bg);
+}
+
+.mm-storefront :is(h1, h2, h3) {
+  text-wrap: balance;
+  scroll-margin-top: 6rem;
+}
+
+.mm-storefront :is(button, a) {
+  touch-action: manipulation;
+}
+
+.mm-storefront :is(input, textarea) {
+  caret-color: var(--mm-blue);
+}
+
+.mm-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 1rem;
+  z-index: 1000;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--mm-blue);
+  color: white;
+  transform: translateY(-180%);
+}
+
+.mm-skip-link:focus {
+  transform: translateY(0);
+}
+
+@media (max-width: 639px) {
+  .mm-storefront input,
+  .mm-storefront select,
+  .mm-storefront textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 419px) {
+  .mm-header-logo > span {
+    display: none;
+  }
+}
+
+.mm-storefront ::selection {
+  background-color: rgba(147, 201, 1, 0.35);
+  color: #0B1220;
+}
+
+.mm-storefront :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #1338BE;
+  outline-offset: 2px;
+}
+
+.mm-storefront .font-display {
+  font-family: var(--font-mm-display), var(--font-mm-sans), system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+/* A single quiet edge; hierarchy comes from media, type and spacing. */
+@layer components {
+  .mm-bezel {
+    background-color: var(--mm-surface);
+    border-radius: 1rem;
+    padding: 0;
+  }
+
+  .mm-bezel-core {
+    background-color: var(--mm-surface);
+    border-radius: 1rem;
+  }
+
+}
+
+/* Shared storefront action, with a quiet directional affordance. */
+.mm-btn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: 0.75rem;
+  background-color: var(--mm-blue);
+  color: #FFFFFF;
+  padding: 0.75rem 1.125rem;
+  min-height: 3rem;
+  font-weight: 600;
+  transition: background-color 200ms ease, transform 160ms ease, box-shadow 200ms ease;
+}
+
+.mm-btn-pill:hover {
+  background-color: var(--mm-blue-vivid);
+}
+
+.mm-btn-pill:active {
+  transform: scale(0.98);
+}
+
+.mm-btn-pill-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: currentColor;
+  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1), background-color 200ms ease;
+}
+
+.mm-btn-pill:hover .mm-btn-pill-arrow {
+  transform: translate(2px, -2px);
+}
+
+.mm-product-card {
+  border: 1px solid var(--mm-border);
+  transition: border-color 180ms ease;
+}
+
+.mm-product-card:hover {
+  border-color: #A5B2C9;
+}
+
+.mm-product-card:focus-within {
+  border-color: var(--mm-blue);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-storefront *,
+  .mm-storefront *::before,
+  .mm-storefront *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes mm-hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-mm-hero-progress {
+  animation-name: mm-hero-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
 }
 
 /* The dividers are part of the receipt on screen too, not just on paper —

@@ -16,6 +16,10 @@ type AccessoryDetailViewProps = {
     min_stock: number;
     description: string | null;
     is_visible: boolean;
+    connector_in?: string | null;
+    connector_out?: string | null;
+    ports_count?: number | null;
+    power_watts?: number | null;
   };
   sales?: Array<{
     id: string;
@@ -35,10 +39,11 @@ type AccessoryDetailViewProps = {
      прямо з рядка, не заходячи в деталі. Шухляда лише просить. */
   onPurchase?: () => void;
   onWriteOff?: () => void;
+  onAdjust?: () => void;
 };
 
 
-export function AccessoryDetailView({ accessory, sales = [], onEdit, onClose, onPurchase, onWriteOff }: AccessoryDetailViewProps) {
+export function AccessoryDetailView({ accessory, sales = [], onEdit, onClose, onPurchase, onWriteOff, onAdjust }: AccessoryDetailViewProps) {
   const margin = accessory.price - accessory.cost_price;
   const isLowStock = accessory.stock <= accessory.min_stock;
 
@@ -59,6 +64,25 @@ export function AccessoryDetailView({ accessory, sales = [], onEdit, onClose, on
             </span>
           </div>
           <h2 className="mt-2 text-xl font-bold text-text-primary text-balance tracking-tight">{accessory.name}</h2>
+          {(accessory.connector_in || accessory.connector_out || accessory.ports_count || accessory.power_watts) && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+              {(accessory.connector_in || accessory.connector_out) && (
+                <span className="rounded-md bg-accent-subtle px-2.5 py-0.5 font-semibold text-accent-ink">
+                  {accessory.connector_in ?? "—"} → {accessory.connector_out ?? "—"}
+                </span>
+              )}
+              {accessory.ports_count && (accessory.type === "charger" || accessory.type === "powerbank") && (
+                <span className="rounded-md bg-info-subtle px-2.5 py-0.5 font-semibold tabular text-info">
+                  {accessory.ports_count} {accessory.ports_count === 1 ? "порт" : "порти"}
+                </span>
+              )}
+              {accessory.power_watts && (
+                <span className="rounded-md bg-success-subtle px-2.5 py-0.5 font-semibold tabular text-success">
+                  {accessory.power_watts}W
+                </span>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {onPurchase && (
@@ -77,6 +101,14 @@ export function AccessoryDetailView({ accessory, sales = [], onEdit, onClose, on
               className="btn-press flex items-center gap-1.5 rounded-xl border border-warm-border bg-surface hover:bg-warm-hover px-4 py-2.5 text-xs font-semibold text-text-secondary transition-colors cursor-pointer"
             >
               <IconWarning size={14} /> Списати
+            </button>
+          )}
+          {onAdjust && (
+            <button
+              onClick={onAdjust}
+              className="btn-press flex items-center gap-1.5 rounded-xl border border-warm-border bg-surface hover:bg-warm-hover px-4 py-2.5 text-xs font-semibold text-amber transition-colors cursor-pointer"
+            >
+              <span className="text-sm leading-none">≡</span> Коригувати
             </button>
           )}
           <button

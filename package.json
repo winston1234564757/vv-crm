@@ -21,6 +21,7 @@
     "date-fns": "^4.4.0",
     "framer-motion": "^12.40.0",
     "html-to-image": "^1.11.13",
+    "lucide-react": "^1.74.0",
     "next": "16.2.7",
     "qrcode": "^1.5.4",
     "react": "19.2.4",

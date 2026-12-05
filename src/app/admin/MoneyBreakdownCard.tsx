@@ -126,16 +126,16 @@ export function MoneyBreakdownCard({
 
         {/* Десктопна таблиця (sm+) */}
         <div className="-mx-1 hidden overflow-x-auto sm:block">
-          <table className="w-full min-w-[460px] text-left text-xs text-ink">
+          <table className="w-full text-left text-xs text-ink">
             <thead>
               <tr className="border-b border-border text-[11px] font-medium text-muted">
-                <th className="py-2 font-medium">Напрямок</th>
-                <th className="py-2 text-right font-medium">Од.</th>
-                <th className="py-2 text-right font-medium">Виторг</th>
-                <th className="py-2 text-right font-medium">Собівартість</th>
-                <th className="py-2 text-right font-medium">Валовий прибуток</th>
+                <th className="py-2 pr-2 font-medium whitespace-nowrap">Напрямок</th>
+                <th className="py-2 px-2 text-right font-medium whitespace-nowrap">Од.</th>
+                <th className="py-2 px-2 text-right font-medium whitespace-nowrap">Виторг</th>
+                <th className="py-2 px-2 text-right font-medium whitespace-nowrap">Собівартість</th>
+                <th className="py-2 px-2 text-right font-medium whitespace-nowrap">Валовий прибуток</th>
                 <th
-                  className="py-2 text-right font-medium"
+                  className="py-2 pl-2 text-right font-medium whitespace-nowrap"
                   title="Виторг мінус собівартість, без операційних витрат"
                 >
                   Маржа
@@ -152,11 +152,11 @@ export function MoneyBreakdownCard({
 
                 return (
                   <tr key={cat} className="group">
-                    <td className="py-2.5 pr-3">
+                    <td className="py-2 pr-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-ink">{CATEGORY_LABELS[cat]}</span>
+                        <span className="font-medium text-ink whitespace-nowrap">{CATEGORY_LABELS[cat]}</span>
                       </div>
-                      <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-border-subtle">
+                      <div className="mt-1 h-1 w-20 overflow-hidden rounded-full bg-border-subtle">
                         {shareWidth > 0 && (
                           <div
                             className="h-full rounded-full bg-accent transition-all"
@@ -165,18 +165,18 @@ export function MoneyBreakdownCard({
                         )}
                       </div>
                     </td>
-                    <td className="py-2.5 text-right tabular text-muted">
+                    <td className="py-2 px-2 text-right tabular text-muted whitespace-nowrap">
                       {units > 0 ? units : "—"}
                     </td>
-                    <td className="py-2.5 text-right tabular font-medium text-ink">
+                    <td className="py-2 px-2 text-right tabular font-medium text-ink whitespace-nowrap">
                       {uah(revenue)}
                     </td>
-                    <td className="py-2.5 text-right tabular text-muted">
+                    <td className="py-2 px-2 text-right tabular text-muted whitespace-nowrap">
                       {uah(row?.cost ?? 0)}
                     </td>
                     <td
                       className={cn(
-                        "py-2.5 text-right font-semibold tabular",
+                        "py-2 px-2 text-right font-semibold tabular whitespace-nowrap",
                         profitVal > 0
                           ? "text-success"
                           : profitVal < 0
@@ -186,7 +186,7 @@ export function MoneyBreakdownCard({
                     >
                       {uah(profitVal)}
                     </td>
-                    <td className="py-2.5 text-right tabular text-muted">
+                    <td className="py-2 pl-2 text-right tabular text-muted whitespace-nowrap">
                       {revenue === 0 ? "—" : `${row!.margin}%`}
                     </td>
                   </tr>

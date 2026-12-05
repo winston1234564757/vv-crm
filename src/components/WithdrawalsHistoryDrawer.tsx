@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Badge } from "@/components/ui/Badge";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { uah } from "@/lib/utils/money";
 import { pluralUk } from "@/lib/utils/plural";
 import { SHOP_TIME_ZONE } from "@/lib/utils/day";
@@ -43,8 +44,14 @@ export function WithdrawalsHistoryDrawer({
   const [selectedOwner, setSelectedOwner] = useState<string>("all");
   const [selectedType, setSelectedType] = useState<"all" | "regular" | "advance">("all");
   const [selectedMethod, setSelectedMethod] = useState<"all" | "cash" | "cashless">("all");
+  const periodFilter = usePeriodFilter("month");
 
-  // Статистика за ВСІМА зняттями (загальна картина)
+  const periodWithdrawals = useMemo(
+    () => withdrawals.filter((w) => periodFilter.matchesDate(w.at)),
+    [withdrawals, periodFilter],
+  );
+
+  // Статистика за ОБРАНИЙ ПЕРІОД
   const stats = useMemo(() => {
     let totalWithdrawn = 0;
     let totalAdvances = 0;
@@ -56,7 +63,7 @@ export function WithdrawalsHistoryDrawer({
       perOwner[o.id] = { name: o.name, isMe: o.isMe, amount: 0, count: 0 };
     }
 
-    for (const w of withdrawals) {
+    for (const w of periodWithdrawals) {
       totalWithdrawn += w.amount;
       if (w.isAdvance) {
         totalAdvances += w.amount;
@@ -86,16 +93,16 @@ export function WithdrawalsHistoryDrawer({
       totalRegular: totalWithdrawn - totalAdvances,
       totalCash,
       totalCashless,
-      count: withdrawals.length,
+      count: periodWithdrawals.length,
       ownersBreakdown: Object.values(perOwner),
     };
-  }, [withdrawals, owners]);
+  }, [periodWithdrawals, owners]);
 
   // Фільтрація списку
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
 
-    return withdrawals.filter((w) => {
+    return periodWithdrawals.filter((w) => {
       // Пошук
       if (q) {
         const matchName = w.ownerName.toLowerCase().includes(q);
@@ -124,7 +131,7 @@ export function WithdrawalsHistoryDrawer({
 
       return true;
     });
-  }, [withdrawals, search, selectedOwner, selectedType, selectedMethod]);
+  }, [periodWithdrawals, search, selectedOwner, selectedType, selectedMethod]);
 
   const totalFilteredAmount = useMemo(() => {
     return filtered.reduce((s, w) => s + w.amount, 0);
@@ -138,6 +145,9 @@ export function WithdrawalsHistoryDrawer({
       size="half"
     >
       <div className="space-y-6 p-4 sm:p-6 text-ink">
+        {/* Універсальний перемикач часового проміжку зі степпером */}
+        <PeriodFilterBar filter={periodFilter} compact />
+
         {/* Підсумковий аналітичний блок */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {/* Картка 1: Загальна сума */}

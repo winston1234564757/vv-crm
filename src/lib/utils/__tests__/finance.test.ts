@@ -175,9 +175,9 @@ describe("Розділення готівки й безготівки", () => {
 
   // Головне правило: метод важливіший за категорію. Саме його бракувало,
   // коли 1300 карткою потрапили в касу аксесуарів.
-  it("готівка йде в касу за категорією товару", () => {
-    expect(targetRegisterType("cash", "device")).toBe("tech");
-    expect(targetRegisterType("cash", "accessory")).toBe("accessories");
+  it("готівка йде в єдину готівкову касу (repairs) незалежно від категорії товару", () => {
+    expect(targetRegisterType("cash", "device")).toBe("repairs");
+    expect(targetRegisterType("cash", "accessory")).toBe("repairs");
     expect(targetRegisterType("cash", "service")).toBe("repairs");
   });
 

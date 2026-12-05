@@ -6,6 +6,7 @@ import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { ListPageShell, type Column } from "@/components/list/ListPageShell";
 import { useListQuery } from "@/components/list/useListQuery";
 import { Toolbar, SearchField } from "@/components/ui/Toolbar";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { Select } from "@/components/ui/Select";
 import { SaleDetailView } from "@/components/SaleDetailView";
 import { RepairDetailView } from "@/components/RepairDetailView";
@@ -211,49 +212,23 @@ export function FinanceTransactionsTable({
     !!t.reference_type && ["sale", "repair_payment", "purchase"].includes(t.reference_type);
   const hasRef = (t: TransactionRow) => !!t.reference_type && !!t.reference_id;
 
+  const periodFilter = usePeriodFilter("month");
   const query = useListQuery({
     mode: "client",
-    filters: { type: "all", method: "all", period: "all", from: "", to: "" },
+    filters: { type: "all", method: "all" },
   });
 
   const visible = useMemo(() => {
     const needle = query.search.trim().toLowerCase();
     const type = query.filters.type;
     const method = query.filters.method || "all";
-    const period = query.filters.period || "all";
-    const customFrom = query.filters.from;
-    const customTo = query.filters.to;
-
-    const localToday = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const todayStr = `${localToday.getFullYear()}-${pad(localToday.getMonth() + 1)}-${pad(localToday.getDate())}`;
-    const currentMonth = `${localToday.getFullYear()}-${pad(localToday.getMonth() + 1)}`;
-    const prevMonthDate = new Date(localToday.getFullYear(), localToday.getMonth() - 1, 1);
-    const prevMonth = `${prevMonthDate.getFullYear()}-${pad(prevMonthDate.getMonth() + 1)}`;
-
-    const d7Date = new Date(localToday);
-    d7Date.setDate(d7Date.getDate() - 7);
-    const d7Str = `${d7Date.getFullYear()}-${pad(d7Date.getMonth() + 1)}-${pad(d7Date.getDate())}`;
-
-    const d30Date = new Date(localToday);
-    d30Date.setDate(d30Date.getDate() - 30);
-    const d30Str = `${d30Date.getFullYear()}-${pad(d30Date.getMonth() + 1)}-${pad(d30Date.getDate())}`;
 
     return transactions.filter((t) => {
+      if (!periodFilter.matchesDate(t.created_at)) return false;
       if (type !== "all" && t.type !== type) return false;
       if (method !== "all") {
         const txMethod = t.payment_method === "cashless" ? "cashless" : "cash";
         if (txMethod !== method) return false;
-      }
-
-      if (period === "today" && t.date !== todayStr) return false;
-      if (period === "7d" && t.date < d7Str) return false;
-      if (period === "30d" && t.date < d30Str) return false;
-      if (period === "month" && !t.date.startsWith(currentMonth)) return false;
-      if (period === "prev_month" && !t.date.startsWith(prevMonth)) return false;
-      if (period === "custom") {
-        if (customFrom && t.date < customFrom) return false;
-        if (customTo && t.date > customTo) return false;
       }
 
       if (!needle) return true;
@@ -266,9 +241,7 @@ export function FinanceTransactionsTable({
     query.search,
     query.filters.type,
     query.filters.method,
-    query.filters.period,
-    query.filters.from,
-    query.filters.to,
+    periodFilter,
   ]);
 
   const filterSummary = useMemo(() => {
@@ -437,6 +410,9 @@ export function FinanceTransactionsTable({
             </span>
           </div>
         </div>
+        <div className="mt-3">
+          <PeriodFilterBar filter={periodFilter} />
+        </div>
         <div className="mt-4">
           <ListPageShell
             query={query}
@@ -472,11 +448,10 @@ export function FinanceTransactionsTable({
                     label: "Оплата",
                     value: (
                       <span
-                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
-                          isCard
-                            ? "bg-accent/10 text-accent-ink"
-                            : "bg-hover text-ink"
-                        }`}
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${isCard
+                          ? "bg-accent/10 text-accent-ink"
+                          : "bg-hover text-ink"
+                          }`}
                       >
                         {isCard ? "💳 Картка" : "💵 Готівка"}
                       </span>
@@ -487,9 +462,8 @@ export function FinanceTransactionsTable({
                     value: (
                       <div className="text-right">
                         <span
-                          className={`font-semibold tabular ${
-                            isSale ? "text-success" : isExpense ? "text-danger" : "text-ink"
-                          }`}
+                          className={`font-semibold tabular ${isSale ? "text-success" : isExpense ? "text-danger" : "text-ink"
+                            }`}
                         >
                           {isSale ? "+" : isExpense ? "−" : ""}
                           {t.amount.toLocaleString()} ₴
@@ -518,41 +492,6 @@ export function FinanceTransactionsTable({
                   />
                 }
               >
-                <Select
-                  value={query.filters.period || "all"}
-                  onChange={(e) => query.setFilter("period", e.target.value)}
-                  inline
-                  aria-label="Період дат"
-                >
-                  <option value="all">Вся історія</option>
-                  <option value="month">Цей місяць</option>
-                  <option value="prev_month">Минулий місяць</option>
-                  <option value="30d">Останні 30 днів</option>
-                  <option value="7d">Останні 7 днів</option>
-                  <option value="today">Сьогодні</option>
-                  <option value="custom">Свій період</option>
-                </Select>
-
-                {query.filters.period === "custom" && (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="date"
-                      value={query.filters.from || ""}
-                      onChange={(e) => query.setFilter("from", e.target.value)}
-                      className="h-9 rounded-[var(--radius-md)] border border-border bg-surface px-2 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                      aria-label="Дата з"
-                    />
-                    <span className="text-xs text-muted">—</span>
-                    <input
-                      type="date"
-                      value={query.filters.to || ""}
-                      onChange={(e) => query.setFilter("to", e.target.value)}
-                      className="h-9 rounded-[var(--radius-md)] border border-border bg-surface px-2 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-                      aria-label="Дата по"
-                    />
-                  </div>
-                )}
-
                 <Select
                   value={query.filters.type}
                   onChange={(e) => query.setFilter("type", e.target.value)}

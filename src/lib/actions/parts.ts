@@ -1,9 +1,11 @@
 "use server";
 import { requireRole } from "@/lib/utils/rbac";
+import { MONEY_ROLES } from "@/lib/roles";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import type { ActionState } from "./types";
 import { notifyStaffLowStock } from "@/lib/services/telegram";
@@ -318,9 +320,9 @@ export async function receivePartFromTransit(
   paymentMethod: "cash" | "cashless" = "cash",
 ): Promise<ActionState> {
   try {
+    const { user } = await requireRole(MONEY_ROLES);
     const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
+    const adminSupabase = createAdminClient();
 
     // 1. Get part details
     const { data: part, error: partErr } = await supabase
@@ -390,9 +392,9 @@ export async function payDeferredPartAction(
   paymentMethod: "cash" | "cashless" = "cash",
 ): Promise<ActionState> {
   try {
+    const { user } = await requireRole(MONEY_ROLES);
     const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
+    const adminSupabase = createAdminClient();
 
     // 1. Get part details
     const { data: part, error: partErr } = await supabase
@@ -454,93 +456,52 @@ export async function payDeferredPartAction(
 // ============================================================
 // RETURN PART TO SUPPLIER
 // ============================================================
-export async function returnPartToSupplier(
-  partId: string,
-  quantity: number,
-  returnSafeId: string | null
-): Promise<ActionState> {
+export interface ReturnPartParams {
+  partId: string;
+  quantity: number;
+  source: {
+    type: "safe" | "cash_register";
+    id: string;
+    method: "cash" | "cashless";
+  } | null;
+  refundAmount?: number;
+}
+
+export async function returnPartToSupplier({
+  partId,
+  quantity,
+  source,
+  refundAmount,
+}: ReturnPartParams): Promise<ActionState> {
   try {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new Error("Кількість для повернення має бути не менше 1");
+    }
+
+    const { user } = await requireRole(MONEY_ROLES);
     const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
 
-    // 1. Get part details
-    const { data: part, error: partErr } = await supabase
-      .from("parts")
-      .select("id, name, cost_price, stock, payment_status, debt_amount")
-      .eq("id", partId)
-      .single();
-    if (partErr || !part) throw new Error("Деталь не знайдено");
+    const parsedRefund =
+      refundAmount !== undefined && Number.isFinite(refundAmount)
+        ? Math.max(0, Math.round(refundAmount))
+        : null;
 
-    if (part.stock < quantity) {
-      throw new Error(`На складі лише ${part.stock} шт.`);
-    }
-
-    const refundAmount = part.cost_price * quantity;
-
-    // 2. Handle finance return
-    if (part.payment_status === "paid" && refundAmount > 0 && returnSafeId) {
-      // Повернення коштів на сейф
-      const { data: accData, error: accError } = await supabase.rpc("account_apply", {
-        p_type: "safe",
-        p_id: returnSafeId,
-        p_amount: refundAmount,
-        p_method: "cash",
-      });
-      if (accError) throw accError;
-
-      const resObj = Array.isArray(accData) ? accData[0] : accData;
-      const bb = resObj?.o_balance_before ?? null;
-      const ba = resObj?.o_balance_after ?? null;
-
-      await supabase.from("transactions").insert({
-        amount: refundAmount,
-        from_type: "external",
-        from_id: null,
-        to_type: "safe",
-        to_id: returnSafeId,
-        reference_type: "part" as any,
-        reference_id: partId,
-        description: `Повернення деталі постачальнику (+${refundAmount} грн): ${part.name} (${quantity} шт)`,
-        created_by: user.id,
-        payment_method: "cash",
-        to_balance_before: bb,
-        to_balance_after: ba,
-      });
-    } else if (part.payment_status === "deferred" && refundAmount > 0) {
-      // Зменшити борг (якщо деталь була в борг)
-      const newDebtAmount = Math.max(0, part.debt_amount - refundAmount);
-      const newPaymentStatus = newDebtAmount === 0 ? "paid" : "deferred";
-      
-      const { error: updateDebtErr } = await supabase
-        .from("parts")
-        .update({
-          debt_amount: newDebtAmount,
-          payment_status: newPaymentStatus,
-        })
-        .eq("id", partId);
-      if (updateDebtErr) throw updateDebtErr;
-    }
-
-    // 3. Зменшити stock
-    const newStock = part.stock - quantity;
-    const { error: updateStockErr } = await supabase
-      .from("parts")
-      .update({ stock: newStock })
-      .eq("id", partId);
-    if (updateStockErr) throw updateStockErr;
-
-    // Запис руху
-    await supabase.from("inventory_movements").insert({
-      item_type: "part",
-      item_id: partId,
-      quantity_change: -quantity,
-      reason: "Повернення постачальнику",
+    // @ts-expect-error — return_part_to_supplier RPC is added in migration 20261205100500
+    const { error: rpcErr } = await supabase.rpc("return_part_to_supplier", {
+      p_part_id: partId,
+      p_quantity: quantity,
+      p_source_type: source?.type ?? null,
+      p_source_id: source?.id ?? null,
+      p_method: source?.method ?? null,
+      p_refund_amount: parsedRefund,
+      p_user_id: user.id,
     });
+    if (rpcErr) throw rpcErr;
 
     revalidatePath("/admin/parts");
     revalidatePath("/admin");
     revalidatePath("/admin/finance");
+    revalidatePath("/admin/analytics");
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

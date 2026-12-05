@@ -9,6 +9,11 @@ export interface CheckoutOrder {
   customer_name: string | null;
   /** Аванс, уже внесений клієнтом. Каса його не збирає вдруге. */
   deposit: number;
+  partner_id?: string | null;
+  promo_code?: string | null;
+  bundle_discount_amount?: number;
+  discount_amount?: number;
+  agreed_price?: number;
   items: { item_type: CartItemType; item_name: string; unit_price: number; quantity: number }[];
 }
 

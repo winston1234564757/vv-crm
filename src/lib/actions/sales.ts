@@ -3,9 +3,11 @@ import { requireRole } from "@/lib/utils/rbac";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseError } from "@/lib/utils/errors";
 import { isCashless, targetRegisterType } from "@/lib/utils/finance";
+import { computePosTotals } from "@/lib/pos-pricing";
 import type { ActionState } from "./types";
 
 const saleSchema = z.object({
@@ -21,6 +23,7 @@ const saleSchema = z.object({
   cash_amount: z.coerce.number().min(0).optional().default(0),
   card_amount: z.coerce.number().min(0).optional().default(0),
   method: z.enum(["cash", "card"]).optional().default("cash"),
+  cashless_channel: z.enum(["terminal", "transfer"]).optional().default("terminal"),
   sale_type: z.enum(["online", "retail"]).optional().default("retail"),
   delivery_needed: z.coerce.boolean().optional().default(false),
   delivery_address: z.string().nullable().optional(),
@@ -48,6 +51,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       cash_amount: formData.get("cash_amount") || 0,
       card_amount: formData.get("card_amount") || 0,
       method: formData.get("method") || "cash",
+      cashless_channel: formData.get("cashless_channel") || "terminal",
       sale_type: formData.get("sale_type") || "retail",
       delivery_needed: formData.get("delivery_needed") === "true",
       delivery_address: formData.get("delivery_address") || null,
@@ -109,6 +113,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       amount: number;
       method: "cash" | "card" | "transfer";
       cash_register_id: string;
+      cashless_channel?: "terminal" | "transfer";
     }
 
     function registerFor(method: string): string {
@@ -132,6 +137,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
           amount: parsed.card_amount,
           method: "card",
           cash_register_id: registerFor("card"),
+          cashless_channel: parsed.cashless_channel,
         });
       }
 
@@ -144,6 +150,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
         amount: parsed.amount,
         method: parsed.method,
         cash_register_id: registerFor(parsed.method),
+        ...(parsed.method === "card" ? { cashless_channel: parsed.cashless_channel } : {}),
       });
     }
 
@@ -194,6 +201,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
     revalidatePath("/admin/finance");
     revalidatePath("/admin/analytics");
     revalidatePath("/admin/accessories");
+    invalidateShopCache(["catalog", "promo"]);
 
     return { success: true, data: { saleId: newSaleId as unknown as string } };
   } catch (err) {
@@ -212,6 +220,7 @@ export async function reconcileSaleWithMonobank(saleId: string, monobankPaymentI
 
     revalidatePath("/admin");
     revalidatePath("/admin/finance");
+    invalidateShopCache(["catalog", "promo"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -230,11 +239,13 @@ const multiSaleItemSchema = z.object({
 const multiSaleSchema = z.object({
   customer_id: z.string().uuid().nullable().optional(),
   discount: z.coerce.number().min(0).max(100).optional().default(0),
+  fixed_discount: z.coerce.number().int().min(0).optional().default(0),
   notes: z.string().optional(),
   is_split: z.coerce.boolean().optional().default(false),
   cash_amount: z.coerce.number().min(0).optional().default(0),
   card_amount: z.coerce.number().min(0).optional().default(0),
   method: z.enum(["cash", "card", "transfer"]).optional().default("cash"),
+  cashless_channel: z.enum(["terminal", "transfer"]).optional().default("terminal"),
   sale_type: z.enum(["online", "retail"]).optional().default("retail"),
   delivery_needed: z.coerce.boolean().optional().default(false),
   delivery_address: z.string().nullable().optional(),
@@ -345,8 +356,12 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
 
     // 2. Calculate final amounts
     const subtotal = parsed.items.reduce((sum, item) => sum + (item.unit_price * item.quantity), 0);
-    const discountAmount = Math.round(subtotal * (parsed.discount / 100));
-    const finalTotal = Math.max(0, subtotal - discountAmount);
+    const posTotals = computePosTotals({
+      subtotal,
+      percentDiscount: parsed.discount,
+      fixedDiscount: parsed.fixed_discount,
+    });
+    const finalTotal = posTotals.finalTotal;
     const itemLines = parsed.items.map((item) => {
       const itemName = item.item_name?.trim() || item.item_id;
       const lineTotal = item.unit_price * item.quantity;
@@ -459,6 +474,9 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
           amount: dist.amount,
           method: p.method,
           cash_register_id: targetRegisterId,
+          ...(p.method === "cash"
+            ? {}
+            : { cashless_channel: p.method === "transfer" ? "transfer" : parsed.cashless_channel }),
           description: `${parsed.notes || "POS Продаж"}: ${catText} [Оплата: ${paymentMethodText}]`
         });
       }
@@ -469,7 +487,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     const { data: saleId, error: rpcError } = await supabase.rpc("process_pos_sale", {
       p_customer_id: customerId,
       p_total_amount: finalTotal,
-      p_discount: parsed.discount,
+      p_discount: posTotals.effectiveDiscountPercent,
       p_notes: saleNotes,
       p_sale_type: parsed.sale_type,
       p_delivery_needed: parsed.delivery_needed,
@@ -506,6 +524,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     revalidatePath("/admin/finance");
     revalidatePath("/admin/analytics");
     revalidatePath("/admin/accessories");
+    invalidateShopCache(["catalog", "promo"]);
     revalidatePath("/admin/parts");
     revalidatePath("/admin/devices");
     if (parsed.order_id) revalidatePath("/admin/orders");
@@ -569,6 +588,7 @@ export async function processRefundAction(saleId: string): Promise<ActionState> 
     revalidatePath("/admin");
     revalidatePath("/admin/sales");
     revalidatePath("/admin/finance");
+    invalidateShopCache(["catalog", "promo"]);
 
     return { success: true };
   } catch (err) {
@@ -631,6 +651,7 @@ export async function deleteSaleAction(saleId: string): Promise<ActionState> {
     revalidatePath("/admin/accessories");
     revalidatePath("/admin/parts");
     revalidatePath("/admin/devices");
+    invalidateShopCache(["catalog", "promo"]);
 
     return { success: true };
   } catch (err) {

@@ -8,44 +8,25 @@ import type { SmartInsight } from "@/app/api/ai-insights/route";
 
 type Status = "idle" | "loading" | "ready" | "empty";
 
-const IMPACT_BORDER: Record<SmartInsight["impact"], string> = {
-  high: "border-l-danger",
-  medium: "border-l-warning",
-  low: "border-l-border",
+const IMPACT_DOT: Record<SmartInsight["impact"], string> = {
+  high: "bg-danger",
+  medium: "bg-warning",
+  low: "bg-subtle",
 };
 
-// `impact` is typed as a closed union, but it originates from a model
-// response that can say anything at runtime — the fallback below is load
-// bearing, not defensive dead code.
-function borderClass(impact: SmartInsight["impact"]): string {
-  return IMPACT_BORDER[impact] ?? IMPACT_BORDER.low;
+const IMPACT_LABEL: Record<SmartInsight["impact"], string> = {
+  high: "Високий пріоритет",
+  medium: "Зверни увагу",
+  low: "Спостереження",
+};
+
+function dotClass(impact: SmartInsight["impact"]): string {
+  return IMPACT_DOT[impact] ?? IMPACT_DOT.low;
 }
 
-/**
- * On-demand AI read of the same numbers `MoneySection` renders — a Gemini
- * call costs seconds and money, so the dashboard never fetches this on its
- * own. The button is the fetch trigger, full stop.
- *
- * `{ insights: [] }` is a valid 200 from the endpoint (model/parse failure,
- * rate limit, or the model genuinely finding nothing) and a network
- * rejection both land in the same "empty" state — the visible message
- * doesn't distinguish "AI said nothing" from "AI unreachable", only the
- * retry button matters.
- *
- * Switching `preset` resets straight back to idle rather than refetching or
- * keeping stale cards: the loaded insights describe a period that no longer
- * matches the money block next to them, and an automatic refetch would be
- * exactly the auto-fetch-on-open this component exists to avoid.
- */
 export function InsightsSection({ preset }: { preset: RangePreset }) {
   const [status, setStatus] = useState<Status>("idle");
   const [insights, setInsights] = useState<SmartInsight[]>([]);
-
-  // Single guard for both races (Finding 1: stale response after a preset
-  // switch, Finding 2: response after unmount). Every setState after an
-  // await is gated on this ref still matching the generation captured
-  // before the await — bumped here on every load() call, on every preset
-  // change (even ones with no in-flight load), and on unmount.
   const generationRef = useRef(0);
 
   useEffect(() => {
@@ -84,28 +65,38 @@ export function InsightsSection({ preset }: { preset: RangePreset }) {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold text-muted">AI-аналіз</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          AI-аналіз показників періоду
+        </h2>
+
+        {status === "idle" && (
+          <Button variant="secondary" size="sm" onClick={load}>
+            Згенерувати AI-огляд
+          </Button>
+        )}
+      </div>
 
       {status === "idle" && (
-        <Button variant="secondary" onClick={load}>
-          Показати аналіз
-        </Button>
+        <p className="text-xs text-muted">
+          Натисни кнопку вище, щоб проаналізувати прибутковість, середній чек та вузькі місця за обраний період.
+        </p>
       )}
 
       {status === "loading" && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              className="card h-32 animate-pulse border-l-4 border-l-border p-5"
+              className="h-28 animate-pulse rounded-[var(--radius-md)] border border-border-subtle bg-surface-elevated p-4"
             />
           ))}
         </div>
       )}
 
       {status === "empty" && (
-        <div className="card flex flex-col items-center gap-3 p-8 text-center">
-          <p className="text-sm text-muted">Поки нема що сказати</p>
+        <div className="flex flex-col items-center gap-2.5 rounded-[var(--radius-md)] border border-border-subtle bg-surface-elevated p-6 text-center">
+          <p className="text-xs text-muted">Для цього зрізу немає особливих спостережень</p>
           <Button variant="secondary" size="sm" onClick={load}>
             Спробувати ще
           </Button>
@@ -113,19 +104,26 @@ export function InsightsSection({ preset }: { preset: RangePreset }) {
       )}
 
       {status === "ready" && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {insights.map((insight, i) => (
             <div
               key={i}
-              className={cn(
-                "card space-y-2 border-l-4 p-5",
-                borderClass(insight.impact),
-              )}
+              className="flex flex-col justify-between gap-2 rounded-[var(--radius-md)] border border-border bg-surface-elevated p-4"
             >
-              <h3 className="text-sm font-semibold text-ink">{insight.title}</h3>
-              <p className="text-sm text-muted">{insight.description}</p>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className={cn("size-2 rounded-full shrink-0", dotClass(insight.impact))} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    {IMPACT_LABEL[insight.impact] ?? "Аналітика"}
+                  </span>
+                </div>
+                <h3 className="text-sm font-semibold text-ink">{insight.title}</h3>
+                <p className="text-xs leading-relaxed text-muted">{insight.description}</p>
+              </div>
               {insight.action && (
-                <p className="text-xs text-faint">{insight.action}</p>
+                <p className="border-t border-border-subtle pt-2 text-[11px] font-medium text-ink">
+                  {insight.action}
+                </p>
               )}
             </div>
           ))}

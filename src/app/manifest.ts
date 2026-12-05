@@ -5,10 +5,10 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'VV CRM',
     short_name: 'VV CRM',
     description: 'Premium CRM Mobile App',
-    start_url: '/',
+    start_url: '/admin',
     display: 'standalone',
-    background_color: '#000000',
-    theme_color: '#000000',
+    background_color: '#070B14',
+    theme_color: '#070B14',
     icons: [
       {
         src: '/icon-192x192.png',

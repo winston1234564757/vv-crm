@@ -1,0 +1,22 @@
+# MobiMarket Care — Client Warranty APK
+
+## Goal
+Build a branded client-edition Android app (`com.mobimarket.care`) using Gradle `productFlavors` in `apps/android-diagnostics`, backed by secure token-based warranty passports in VV CRM (Supabase + Next.js) and QR activation on receipts.
+
+## Tasks
+- [ ] **Task 1: Supabase schema & RLS (`device_passports`, `passport_service_requests`, rate limits)** — Create migration adding `device_passports` (`sale_id`, `sale_item_id`, `device_id`, `diagnostic_id`, `warranty_token_hash`, `client_session_hash`, `token_version`, `status`, `warranty_start`, `warranty_end`, `warranty_terms_snapshot`), `passport_service_requests` with `UNIQUE (passport_id) WHERE status IN ('open', 'in_progress')`, auto-revoke trigger on `sales.status` (`returned`/`cancelled`), RLS policies, and update `src/types/database.ts`. → Verify: `npx supabase db push` (or local migration check) + `npm run typecheck` passes with zero errors.
+- [ ] **Task 2: Client Passport & Service APIs** — Implement `POST /api/client/activate` (Postgres rate-limit, `X-App-Version-Code`, SHA-256 token lookup, no `phone_last4`), `GET /api/client/passport` (strict allowlist for diagnostics/repairs `>= warranty_start`), and `POST/PATCH/DELETE /api/client/service-request` (using `createAdminClient()`, `parseError()`, and `escHtml()` for Telegram). → Verify: `curl` tests against local `npm run dev` return 200 for valid token, 401 for revoked/invalid token, and 429 on rate-limit.
+- [ ] **Task 3: Receipt QR integration** — Generate `warranty_token` per device item on sale completion and update both `src/components/pos/ReceiptPrintModal.tsx` and `src/lib/printer/receipt-escpos.ts` to print compact QR (`<= 48` chars) labeled with model/IMEI. → Verify: Open POS receipt modal and print/preview ESC/POS payload; verify QR decodes to `mmcare:<token>` under 48 chars.
+- [ ] **Task 4: Split `apps/android-diagnostics` into `staff` & `client` flavors** — Configure `productFlavors` (`staff` = `com.vvcrm.diagnostics`, `client` = `com.mobimarket.care`), move `DEFAULT_API_KEY` strictly into `staff`, move permission-heavy screens (`MainActivity`, `ReportAndSyncScreen`, `BatteryCalibrationService`, `RECORD_AUDIO`/`LOCATION`/`BLUETOOTH`/`READ_PHONE_STATE`) to `src/staff/`, and set `allowBackup="false"` + `usesCleartextTraffic="false"` in `src/client/AndroidManifest.xml`. → Verify: `./gradlew assembleStaffDebug assembleClientDebug` succeeds and `aapt dump permissions` on client APK shows only `INTERNET` and `CAMERA`.
+- [ ] **Task 5: Client DataStore + Activation Flow** — Implement `DataStore` + Android Keystore (with corruption fallback), QR scanner (runtime `CAMERA` permission requested only on tap, with Settings deep-link if denied), manual code input, and support CTA. → Verify: Install `clientDebug` APK, scan/paste test token, kill & reopen app offline and confirm passport remains loaded.
+- [ ] **Task 6: Client 4-Tab UI (MobiMarket Cobalt + Lime)** — Build `ClientMainActivity` with 4 tabs: **Паспорт & Гарантія** (progress bar, toggleable gift-safe price, offline `cached_at` badge, revoked state, non-blocking update banner), **Сертифікат** (dated pre-sale snapshot), **Самоперевірка** (gesture-safe exit + "Report issue" pre-fill to Tab 4), and **Сервіс** (edit/cancel open request, auto-attached IMEI notice, Telegram/Phone fallback). → Verify: Walk through all 4 tabs on emulator/device, submit & cancel a test service request, and verify it appears/updates in CRM + Telegram.
+
+## Done When
+- [ ] `staff` APK (`com.vvcrm.diagnostics`) and `client` APK (`com.mobimarket.care`) both build cleanly with zero secret/permission leakage into `client`.
+- [ ] A device sold in VV CRM generates a QR on the receipt, activates on the buyer's phone, works offline, and revokes automatically if the sale is returned.
+
+## Decision Log (Multi-Agent Brainstorming Summary)
+- **Flavor isolation over separate repo**: Shared `Theme.kt` & safe UI, strict `staff`/`client` manifest & `BuildConfig` separation.
+- **High-entropy QR token only (no `phone_last4`)**: Prevents 10k-combination brute-force; tokens stored as SHA-256 hashes.
+- **No OS IMEI reading**: Android 10+ blocks `getImei()`; CRM-verified IMEI is displayed from the passport, bound to `installation_id`.
+- **Snapshot & allowlist**: `device_passports` snapshots pre-sale `diagnostic_id` and filters `repairs >= warranty_start` without internal staff notes/passwords.

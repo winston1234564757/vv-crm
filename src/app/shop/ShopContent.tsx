@@ -1,145 +1,586 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  IconChevron,
+  IconClose,
+  IconRepair,
+  IconSearch,
+} from "@/components/icons";
+import { AccessoryCard } from "@/components/shop/AccessoryCard";
+import { DeviceCard } from "@/components/shop/DeviceCard";
+import { ServiceCard } from "@/components/shop/ServiceCard";
+import {
+  ShopFilters,
+  type ShopFilterCounts,
+} from "@/components/shop/ShopFilters";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  accessoryType,
+  deviceType,
+  labelOf,
+  serviceCategory,
+} from "@/lib/domain-labels";
+import {
+  DEFAULT_SHOP_FILTER_STATE,
+  filterShopAccessories,
+  filterShopDevices,
+  filterShopServices,
+  getShopFacets,
+  hasActiveShopFilters,
+  parseShopFilterState,
+  serializeShopFilterState,
+  type ShopFilterState,
+} from "@/lib/shop-filters";
+import { pluralUk } from "@/lib/utils/plural";
+import type {
+  PublicShopAccessory,
+  PublicShopDevice,
+  PublicShopService,
+} from "@/types/shop";
 
-interface DeviceItem { id: string; type: string; brand: string | null; model: string | null; storage: string | null; price: number; description: string | null; photo_urls: string[] | null; status: string; }
-interface AccItem { id: string; type: string; name: string; price: number; description: string | null; photo_urls: string[] | null; status: string; stock: number; }
-interface SvcItem { id: string; name: string; price: number; description: string | null; }
+interface ShopContentProps {
+  devices: PublicShopDevice[];
+  accessories: PublicShopAccessory[];
+  services: PublicShopService[];
+  defaultTab?: ShopFilterState["tab"];
+  headingSlot?: ReactNode;
+  topDiscoverySlot?: ReactNode;
+  bottomConversionSlot?: ReactNode;
+}
 
-export function ShopContent({ devices, accessories, services }: { devices: DeviceItem[]; accessories: AccItem[]; services: SvcItem[] }) {
-  const [search, setSearch] = useState("");
-  const [brandFilter, setBrandFilter] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
+interface FilterDraft {
+  baseQueryString: string;
+  values: Partial<ShopFilterState>;
+}
 
-  const brands = useMemo(() => [...new Set(devices.map(d => d.brand).filter(Boolean) as string[])].sort(), [devices]);
-  const types = useMemo(() => [...new Set(devices.map(d => d.type).filter(Boolean) as string[])].sort(), [devices]);
+const TEXT_INPUT_KEYS: ReadonlySet<keyof ShopFilterState> = new Set([
+  "q",
+  "compat",
+  "minPrice",
+  "maxPrice",
+  "minWatts",
+]);
 
-  const filteredDevices = useMemo(() => devices.filter(d => {
-    if (search) {
-      const q = search.toLowerCase();
-      if (!(d.brand ?? "").toLowerCase().includes(q) && !(d.model ?? "").toLowerCase().includes(q) && !(d.storage ?? "").toLowerCase().includes(q)) return false;
+function isTextPatch(patch: Partial<ShopFilterState>): boolean {
+  const keys = Object.keys(patch) as Array<keyof ShopFilterState>;
+  return keys.length > 0 && keys.every((key) => TEXT_INPUT_KEYS.has(key));
+}
+
+function getActiveBreadcrumbLabel(state: ShopFilterState): string {
+  const query = state.q.trim();
+  if (state.onlyDiscounted) {
+    return query ? `Акції та знижки · «${query}»` : "Акції та знижки";
+  }
+  if (query !== "") {
+    return `Пошук: «${query}»`;
+  }
+  if (state.deviceType !== "") {
+    return state.brand
+      ? `${labelOf(deviceType, state.deviceType).label} · ${state.brand}`
+      : labelOf(deviceType, state.deviceType).label;
+  }
+  if (state.accType !== "") {
+    const base = labelOf(accessoryType, state.accType).label;
+    if (state.chargerKit === "kit") return "Зарядні комплекти (блок + кабель)";
+    if (state.chargerKit === "block") return "Блоки живлення";
+    if (state.accBrand) return `${base} · ${state.accBrand}`;
+    return base;
+  }
+  if (state.chargerKit === "kit") {
+    return "Зарядні комплекти (блок + кабель)";
+  }
+  if (state.chargerKit === "block") {
+    return "Блоки живлення";
+  }
+  if (state.svcCategory !== "") {
+    return labelOf(serviceCategory, state.svcCategory).label;
+  }
+  if (state.brand !== "") {
+    return `Бренд: ${state.brand}`;
+  }
+  if (state.accBrand !== "") {
+    return `Бренд: ${state.accBrand}`;
+  }
+  if (state.compatBrand !== "" || state.compat.trim() !== "") {
+    return `Сумісність: ${state.compat.trim() || state.compatBrand}`;
+  }
+  if (state.connectorOut !== "" || state.connectorIn !== "") {
+    return `Роз'єм: ${[state.connectorIn, state.connectorOut].filter(Boolean).join(" → ")}`;
+  }
+  if (state.powerTier !== "" || state.minWatts.trim() !== "") {
+    return `Потужність: ${state.powerTier ? `${state.powerTier} Вт` : `від ${state.minWatts} Вт`}`;
+  }
+  if (state.capacityMah !== "") {
+    return `Ємність: ${Number(state.capacityMah).toLocaleString("uk-UA")} mAh`;
+  }
+  if (state.portsCount !== "") {
+    return `Порти: ${state.portsCount}`;
+  }
+  if (state.cableLength !== "") {
+    return `Довжина: ${state.cableLength}`;
+  }
+  if (state.storage !== "" || state.ram !== "") {
+    return [state.storage, state.ram].filter(Boolean).join(" / ");
+  }
+  if (hasActiveShopFilters(state)) {
+    return "Підбір за фільтрами";
+  }
+  if (state.tab === "devices") {
+    return "Техніка";
+  }
+  if (state.tab === "accessories") {
+    return "Аксесуари";
+  }
+  if (state.tab === "services") {
+    return "Послуги";
+  }
+  return "Підбір за фільтрами";
+}
+
+export function ShopContent({
+  devices,
+  accessories,
+  services,
+  defaultTab,
+  headingSlot,
+  topDiscoverySlot,
+  bottomConversionSlot,
+}: ShopContentProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchParamsString = searchParams.toString();
+
+  const urlState = useMemo(() => {
+    const parsed = parseShopFilterState(new URLSearchParams(searchParamsString));
+    if (defaultTab && !searchParams.has("tab") && parsed.tab === "all") {
+      return { ...parsed, tab: defaultTab };
     }
-    if (brandFilter && d.brand !== brandFilter) return false;
-    if (typeFilter && d.type !== typeFilter) return false;
-    if (minPrice && d.price < Number(minPrice)) return false;
-    if (maxPrice && d.price > Number(maxPrice)) return false;
-    return true;
-  }), [devices, search, brandFilter, typeFilter, minPrice, maxPrice]);
+    return parsed;
+  }, [searchParamsString, defaultTab, searchParams]);
+
+  const [draft, setDraft] = useState<FilterDraft | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const state = useMemo<ShopFilterState>(() => {
+    if (draft && draft.baseQueryString === searchParamsString) {
+      return { ...urlState, ...draft.values };
+    }
+    return urlState;
+  }, [draft, searchParamsString, urlState]);
+
+  const replaceUrl = useCallback(
+    (nextState: ShopFilterState) => {
+      const nextParams = serializeShopFilterState(nextState);
+      const nextQuery = nextParams.toString();
+      if (nextQuery === searchParamsString) return;
+
+      const target = nextQuery ? `${pathname}?${nextQuery}` : pathname;
+      router.replace(target, { scroll: false });
+    },
+    [pathname, router, searchParamsString],
+  );
+
+  const handleFilterChange = useCallback(
+    (patch: Partial<ShopFilterState>) => {
+      const nextState: ShopFilterState = { ...state, ...patch };
+
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+
+      if (isTextPatch(patch) && patch.q !== "") {
+        setDraft({
+          baseQueryString: searchParamsString,
+          values: {
+            ...(draft && draft.baseQueryString === searchParamsString
+              ? draft.values
+              : {}),
+            ...patch,
+          },
+        });
+        debounceTimerRef.current = setTimeout(() => {
+          replaceUrl(nextState);
+        }, 250);
+        return;
+      }
+
+      setDraft(null);
+      replaceUrl(nextState);
+    },
+    [draft, replaceUrl, searchParamsString, state],
+  );
+
+  const handleReset = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setDraft(null);
+    const baseTab = defaultTab ?? state.tab;
+    if (defaultTab && pathname !== "/shop") {
+      router.replace(pathname, { scroll: false });
+      return;
+    }
+    replaceUrl({ ...DEFAULT_SHOP_FILTER_STATE, tab: baseTab });
+  }, [defaultTab, pathname, replaceUrl, router, state.tab]);
+
+  const handleResetAll = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setDraft(null);
+    if (pathname !== "/shop") {
+      router.push("/shop");
+      return;
+    }
+    if (searchParamsString !== "") {
+      router.replace("/shop", { scroll: false });
+    }
+  }, [pathname, router, searchParamsString]);
+
+  const facets = useMemo(
+    () => getShopFacets({ devices, accessories, services }, state),
+    [accessories, devices, services, state],
+  );
+
+  const counts = useMemo<ShopFilterCounts>(
+    () => ({
+      all: devices.length + accessories.length + services.length,
+      devices: devices.length,
+      accessories: accessories.length,
+      services: services.length,
+    }),
+    [accessories.length, devices.length, services.length],
+  );
+
+  const filteredDevices = useMemo(
+    () => filterShopDevices(devices, state),
+    [devices, state],
+  );
+
+  const filteredAccessories = useMemo(
+    () => filterShopAccessories(accessories, state),
+    [accessories, state],
+  );
+
+  const filteredServices = useMemo(() => {
+    if (state.onlyDiscounted) return [];
+    return filterShopServices(services, state);
+  }, [services, state]);
+
+  const isCatalogEmpty =
+    devices.length === 0 && accessories.length === 0 && services.length === 0;
+
+  if (isCatalogEmpty) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 pb-24 pt-2 sm:px-6 sm:pb-12 sm:pt-4">
+        {topDiscoverySlot ? (
+          <div className="mb-8 space-y-6 sm:mb-10 sm:space-y-8">
+            {topDiscoverySlot}
+          </div>
+        ) : null}
+
+        <div className="mm-bezel">
+          <div className="mm-bezel-core">
+            <EmptyState
+              icon={<IconRepair size={22} />}
+              title="Вітрина порожня"
+              description="Товари та послуги з'являться тут, щойно адміністратор додасть їх у каталог."
+            />
+          </div>
+        </div>
+
+        {bottomConversionSlot ? (
+          <div className="mt-10 space-y-6 sm:mt-14 sm:space-y-8">
+            {bottomConversionSlot}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  const showDevices =
+    (state.tab === "all" || state.tab === "devices") &&
+    filteredDevices.length > 0;
+  const showAccessories =
+    (state.tab === "all" || state.tab === "accessories") &&
+    filteredAccessories.length > 0;
+  const showServices =
+    (state.tab === "all" || state.tab === "services") &&
+    filteredServices.length > 0;
+
+  const hasVisibleResults = showDevices || showAccessories || showServices;
+  const filtersActive = hasActiveShopFilters(state);
+  const isDiscoveryCollapsed = filtersActive || state.tab !== "all";
+  const showInlineFilterStatusBar =
+    filtersActive || (pathname === "/shop" && state.tab !== "all");
+
+  const visibleResultsCount =
+    (state.tab === "all" || state.tab === "devices"
+      ? filteredDevices.length
+      : 0) +
+    (state.tab === "all" || state.tab === "accessories"
+      ? filteredAccessories.length
+      : 0) +
+    (state.tab === "all" || state.tab === "services"
+      ? filteredServices.length
+      : 0);
+
+  const breadcrumbLabel = isDiscoveryCollapsed
+    ? getActiveBreadcrumbLabel(state)
+    : "";
+
+  const sectionTabLabel =
+    state.tab === "devices"
+      ? "Техніка"
+      : state.tab === "accessories"
+        ? "Аксесуари"
+        : state.tab === "services"
+          ? "Послуги"
+          : null;
+
+  const hasSubFilterBreadcrumb =
+    sectionTabLabel !== null &&
+    filtersActive &&
+    breadcrumbLabel !== sectionTabLabel;
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
-      {/* Filters */}
-      {(devices.length > 0 || accessories.length > 0) && (
-        <section className="mb-8 rounded-2xl border border-warm-border/60 bg-white p-5">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Пошук..." className="w-full rounded-xl border border-warm-border/60 bg-warm-bg px-4 py-2.5 text-base md:text-sm outline-none focus:border-violet/40 col-span-2 md:col-span-1" />
-            {brands.length > 0 && (
-              <select value={brandFilter} onChange={e => setBrandFilter(e.target.value)} className="w-full rounded-xl border border-warm-border/60 bg-warm-bg px-4 py-2.5 text-base md:text-sm outline-none focus:border-violet/40">
-                <option value="">Всі бренди</option>
-                {brands.map(b => <option key={b} value={b}>{b}</option>)}
-              </select>
-            )}
-            {types.length > 0 && (
-              <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="w-full rounded-xl border border-warm-border/60 bg-warm-bg px-4 py-2.5 text-base md:text-sm outline-none focus:border-violet/40">
-                <option value="">Всі типи</option>
-                {types.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            )}
-            <input type="number" value={minPrice} onChange={e => setMinPrice(e.target.value)} placeholder="Ціна від" className="w-full rounded-xl border border-warm-border/60 bg-warm-bg px-4 py-2.5 text-base md:text-sm outline-none focus:border-violet/40" />
-            <input type="number" value={maxPrice} onChange={e => setMaxPrice(e.target.value)} placeholder="Ціна до" className="w-full rounded-xl border border-warm-border/60 bg-warm-bg px-4 py-2.5 text-base md:text-sm outline-none focus:border-violet/40" />
-          </div>
-        </section>
-      )}
+    <div className="mx-auto max-w-7xl px-4 pb-24 pt-1 sm:px-6 sm:pb-12 sm:pt-2">
+      {!isDiscoveryCollapsed && topDiscoverySlot ? (
+        <div className="mb-8 space-y-6 sm:mb-10 sm:space-y-8">
+          {topDiscoverySlot}
+        </div>
+      ) : null}
 
-      {/* Devices */}
-      {filteredDevices.length > 0 && (
-        <section className="mb-12">
-          <h2 className="mb-2 text-2xl font-semibold tracking-tight text-text-primary text-balance">Техніка в наявності</h2>
-          <p className="mb-6 text-sm text-text-secondary">Всі пристрої перевірені та мають гарантію</p>
-          <div className="grid grid-cols-1 gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredDevices.map((d) => (
-              <div key={d.id} className="group rounded-2xl border border-warm-border/60 bg-white p-5 transition-all hover:shadow-sm">
-                {d.photo_urls && d.photo_urls.length > 0 ? (
-                  <div className="mb-4 aspect-[4/3] overflow-hidden rounded-xl bg-warm-bg">
-                    <img src={d.photo_urls[0]} alt={`${d.brand} ${d.model}`} className="h-full w-full object-cover" />
-                  </div>
-                ) : (
-                  <div className="mb-4 flex aspect-[4/3] items-center justify-center rounded-xl bg-violet/5 text-4xl text-violet/20">
-                    📱
-                  </div>
-                )}
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">{d.brand} {d.model}</h3>
-                {d.storage && <p className="text-xs text-text-secondary">{d.storage}</p>}
-                {d.description && <p className="mt-1.5 text-xs text-text-secondary line-clamp-2">{d.description}</p>}
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-lg font-bold tracking-tight text-text-primary">{d.price.toLocaleString()} грн</span>
-                  <span className="rounded bg-cyan/10 px-2 py-0.5 text-[10px] font-medium text-cyan">В наявності</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <section
+        id="catalog"
+        aria-label="Каталог товарів та послуг"
+        className="scroll-mt-20"
+      >
+        {showInlineFilterStatusBar ? (
+          <div className="relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DDE4F0] bg-white px-3.5 py-2.5 shadow-2xs sm:px-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs sm:text-sm">
+              {hasSubFilterBreadcrumb && sectionTabLabel ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="inline-flex min-h-[34px] cursor-pointer items-center rounded-lg px-2 py-1 font-medium text-[#1338BE] transition-colors hover:bg-[#EEF3FF] hover:underline"
+                  >
+                    {sectionTabLabel}
+                  </button>
+                  <IconChevron size={13} className="shrink-0 text-[#64748B]" />
+                </>
+              ) : null}
+              <span className="truncate px-1.5 py-1 font-semibold text-[#0B1220]">
+                {breadcrumbLabel}
+              </span>
+            </div>
 
-      {/* Accessories */}
-      {accessories.length > 0 && (
-        <section className="mb-12">
-          <h2 className="mb-2 text-2xl font-semibold tracking-tight text-text-primary text-balance">Аксесуари</h2>
-          <p className="text-text-secondary mt-1">Ми зв&apos;яжемося з вами найближчим часом для підтвердження</p>
-          <div className="grid grid-cols-1 gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {accessories.map((a) => (
-              <div key={a.id} className="group rounded-2xl border border-warm-border/60 bg-white p-5 transition-all hover:shadow-sm">
-                {a.photo_urls && a.photo_urls.length > 0 ? (
-                  <div className="mb-4 aspect-square overflow-hidden rounded-xl bg-warm-bg">
-                    <img src={a.photo_urls[0]} alt={a.name ?? ""} className="h-full w-full object-cover" />
-                  </div>
-                ) : (
-                  <div className="mb-4 flex aspect-square items-center justify-center rounded-xl bg-violet/5 text-4xl text-violet/20">
-                    📦
-                  </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-[#EDF1FA] px-2.5 py-1 text-xs font-semibold text-[#0B1220] tabular-nums">
+                {visibleResultsCount}{" "}
+                {pluralUk(
+                  visibleResultsCount,
+                  "пропозиція",
+                  "пропозиції",
+                  "пропозицій",
                 )}
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">{a.name}</h3>
-                {a.description && <p className="mt-1.5 text-xs text-text-secondary line-clamp-2">{a.description}</p>}
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-lg font-bold tracking-tight text-text-primary">{a.price.toLocaleString()} грн</span>
-                  <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${(a.stock ?? 0) > 0 ? "bg-cyan/10 text-cyan" : "bg-rose/10 text-rose"}`}>
-                    {(a.stock ?? 0) > 0 ? `${a.stock} шт` : "Немає"}
+              </span>
+
+              {filtersActive ? (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="btn-press inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#1338BE]/25 bg-[#EEF3FF] px-3.5 text-xs font-semibold text-[#1338BE] transition-colors hover:bg-[#1338BE] hover:text-white sm:min-h-[34px]"
+                >
+                  <IconClose size={12} />
+                  <span>Скинути фільтри</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <ShopFilters
+          state={state}
+          facets={facets}
+          counts={counts}
+          resultsCount={visibleResultsCount}
+          onChange={handleFilterChange}
+          onReset={handleReset}
+        />
+
+        {!hasVisibleResults ? (
+          <div className="mm-bezel">
+            <div className="mm-bezel-core">
+              {filtersActive ? (
+                <EmptyState
+                  icon={<IconSearch size={20} />}
+                  title="Нічого не знайдено за фільтрами"
+                  description="Спробуйте змінити пошуковий запит, ціновий діапазон або скинути активні фільтри."
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={handleReset}
+                    >
+                      Скинути фільтри
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<IconRepair size={20} />}
+                  title="У цій категорії поки немає пропозицій"
+                  description="Перегляньте весь каталог або зверніться до нашого сервісного центру."
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={handleResetAll}
+                    >
+                      Показати весь каталог
+                    </Button>
+                  }
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-10 sm:space-y-12">
+            {/* Devices */}
+            {showDevices && (
+              <section aria-labelledby="shop-devices-heading">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-6">
+                  <div>
+                    <h2
+                      id="shop-devices-heading"
+                      className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
+                    >
+                      Техніка в наявності
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#475569] sm:text-sm">
+                      Перевірена за 13 пунктами апаратної діагностики з гарантією
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#EDF1FA] px-3 py-1 text-xs font-bold text-[#0B1220] tabular-nums">
+                    {filteredDevices.length}{" "}
+                    {pluralUk(
+                      filteredDevices.length,
+                      "пристрій",
+                      "пристрої",
+                      "пристроїв",
+                    )}
                   </span>
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
-      {/* Services */}
-      {services.length > 0 && (
-        <section className="mb-12">
-          <h2 className="mb-2 text-2xl font-semibold tracking-tight text-text-primary text-balance">Послуги</h2>
-          <p className="mb-6 text-sm text-text-secondary">Ремонт, налаштування, діагностика</p>
-          <div className="grid grid-cols-1 gap-4 md:gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {services.map((s) => (
-              <div key={s.id} className="group rounded-2xl border border-warm-border/60 bg-white p-5 transition-all hover:shadow-sm">
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">{s.name}</h3>
-                {s.description && <p className="mt-1.5 text-xs text-text-secondary">{s.description}</p>}
-                <div className="mt-3">
-                  <span className="text-lg font-bold tracking-tight text-text-primary">{s.price.toLocaleString()} грн</span>
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+                  {filteredDevices.map((device) => (
+                    <DeviceCard key={device.id} device={device} />
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+              </section>
+            )}
 
-      {filteredDevices.length === 0 && accessories.length === 0 && services.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <div className="mb-4 text-6xl">🔧</div>
-          <h2 className="text-xl font-semibold text-text-primary text-balance tracking-tight">Вітрина порожня</h2>
-          <p className="mt-2 text-sm text-text-secondary">Товари з&apos;являться тут, як тільки адміністратор додасть їх на вітрину</p>
+            {/* Accessories */}
+            {showAccessories && (
+              <section aria-labelledby="shop-accessories-heading">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-6">
+                  <div>
+                    <h2
+                      id="shop-accessories-heading"
+                      className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
+                    >
+                      Аксесуари
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#475569] sm:text-sm">
+                      Зарядки GaN, кабелі, захисне скло, чохли та павербанки в наявності
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#EDF1FA] px-3 py-1 text-xs font-bold text-[#0B1220] tabular-nums">
+                    {filteredAccessories.length}{" "}
+                    {pluralUk(
+                      filteredAccessories.length,
+                      "позиція",
+                      "позиції",
+                      "позицій",
+                    )}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+                  {filteredAccessories.map((accessory) => (
+                    <AccessoryCard key={accessory.id} accessory={accessory} />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Services */}
+            {showServices && (
+              <section aria-labelledby="shop-services-heading">
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-6">
+                  <div>
+                    <h2
+                      id="shop-services-heading"
+                      className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
+                    >
+                      Послуги майстерні
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#475569] sm:text-sm">
+                      Ремонт, діагностика, заміна АКБ, дисплеїв та роз&apos;ємів
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-[#EDF1FA] px-3 py-1 text-xs font-bold text-[#0B1220] tabular-nums">
+                    {filteredServices.length}{" "}
+                    {pluralUk(
+                      filteredServices.length,
+                      "послуга",
+                      "послуги",
+                      "послуг",
+                    )}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-3">
+                  {filteredServices.map((service) => (
+                    <ServiceCard key={service.id} service={service} />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </section>
+
+      {bottomConversionSlot ? (
+        <div className="mt-10 space-y-6 sm:mt-14 sm:space-y-8">
+          {bottomConversionSlot}
         </div>
-      )}
-    </main>
+      ) : null}
+    </div>
   );
 }

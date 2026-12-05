@@ -1,11 +1,12 @@
 import { createClient } from "./supabase/server";
-import { isCashless, splitByKind } from "@/lib/utils/finance";
+import { filterActiveAccounts, isCashless, splitByKind } from "@/lib/utils/finance";
 import { dayKey } from "./utils/day";
 import { getSettings } from "./data-settings";
 import { supabaseCast } from "./utils/supabase";
 import { loadDataset, type LoadedDataset } from "./profit-dataset";
 import {
   comparisonFor,
+  computeAverages,
   dailySeries,
   datasetWindowStart,
   floorAtEpoch,
@@ -14,12 +15,15 @@ import {
   sliceProfit,
   chartWindow,
   hourlyProfitSeries,
+  itemCost,
   LEDGER_MAX_DAYS,
+  type AveragesTotals,
   type Comparison,
   type DatedRepair,
   type DatedSale,
   type DayPoint,
   type HourlyPoint,
+  type ProfitDataset,
   type ProfitResult,
   type RangePreset,
   PARTNER_SHARE,
@@ -71,6 +75,60 @@ export interface WithdrawalEntry {
   description: string | null;
 }
 
+export interface DistributionOwnerShare {
+  ownerId: string;
+  ownerName: string;
+  isMe: boolean;
+  shareAmount: number;
+}
+
+export interface DistributionHistoryEntry {
+  id: string;
+  at: string;
+  /** Повна сума, яка пішла на розподіл із загальної каси (або в сейф ЧП). */
+  totalFromRegister: number;
+  /** Баланс каси-джерела ДО розподілу (якщо зафіксовано в транзакції). */
+  registerBalanceBefore: number | null;
+  /** Баланс каси-джерела ПІСЛЯ розподілу (якщо зафіксовано в транзакції). */
+  registerBalanceAfter: number | null;
+  /** Сума, що потрапила безпосередньо в касу/пул чистого прибутку (частки власників). */
+  profitAmount: number | null;
+  /** Сума, спрямована у фонд реінвесту (якщо був спліт-розподіл). */
+  reinvestAmount: number | null;
+  registerName: string;
+  paymentMethod: "cash" | "cashless" | null;
+  createdByName: string;
+  description: string | null;
+  /** Джерело запису: прямий переказ у сейф ЧП чи розподіл із каси. */
+  kind: "safe_inflow" | "register_split";
+  /** Кому яка частка нарахувалась із цього розподілу. */
+  ownerShares: DistributionOwnerShare[];
+}
+
+export interface CheckProfitDistributionEntry {
+  id: string;
+  at: string;
+  kind: "sale" | "repair";
+  href: string;
+  itemsCount: number;
+  /** Повна сума чеку (обсяг грошей від клієнта). */
+  checkAmount: number;
+  /** Собівартість товарів/запчастин. */
+  costAmount: number;
+  /** Маржа (заробіток до поділу на реінвест і прибуток). */
+  marginAmount: number;
+  /** Частина, що пішла в оборот/реінвест (собівартість + % маржі). */
+  reinvestAmount: number;
+  /** Сума, яка пішла безпосередньо в касу прибутку. */
+  profitPoolAmount: number;
+  /** Який % від суми чеку пішов у касу прибутку (напр. 45%). */
+  profitShareOfCheckPct: number;
+  /** Який % від маржі йде в касу прибутку (налаштований). */
+  profitShareOfMarginPct: number;
+  /** Кому яка частка нарахувалась (50/50 від profitPoolAmount). */
+  ownerShares: DistributionOwnerShare[];
+}
+
 export interface PartnerLedger {
   /**
    * База нарахування: усе, що зараз лежить у сейфі ЧП, плюс зняте З НЬОГО.
@@ -85,6 +143,12 @@ export interface PartnerLedger {
   owners: OwnerShare[];
   /** Історія зняттів частки, найновіші першими. */
   withdrawals: WithdrawalEntry[];
+  /** Історія розподілів коштів із загальної каси у пул власників, найновіші першими. */
+  distributions: DistributionHistoryEntry[];
+  /** Детальна історія нарахувань у касу прибутку від кожного чеку (продажі/ремонти). */
+  checkDistributions: CheckProfitDistributionEntry[];
+  /** Поточні налаштовані відсотки розподілу маржі (Реінвест / Прибуток). */
+  distributionRates: { reinvestPercent: number; profitPercent: number };
   /**
    * Історичні зняття частки просто з каси, повз сейф ЧП, разом. Такі гроші
    * ніколи не потрапляли в сейф, тож базу не збільшують, але проти власника
@@ -111,8 +175,21 @@ export interface PartnerLedger {
   approximate: boolean;
 }
 
+export interface TodayReceiptRow {
+  id: string;
+  at: string;
+  amount: number;
+  kind: "sale" | "repair";
+  title: string;
+  subtitle: string | null;
+  paymentMethod: "cash" | "card" | "mixed" | "debt";
+  href: string;
+}
+
 export interface DashboardMoney {
   profit: ProfitResult;
+  /** Середні показники з фінансової епохи — рахуються з того самого датасету без дублювання запитів. */
+  averages: AveragesTotals | null;
   /** Витрати за обраний період (`expenses.created_at`, той самий діапазон, що й profit). */
   expenses: number;
   /** Сума балансів усіх кас і сейфів (готівка + безготівка). */
@@ -198,7 +275,7 @@ export interface DashboardMoney {
      * за «і ще N»; список коротший за день — це не картка дня.
      * `receipts.length === count` завжди.
      */
-    receipts: { id: string; at: string; amount: number; kind: "sale" | "repair" }[];
+    receipts: TodayReceiptRow[];
   };
   /**
    * Частка співвласника — 50% чистого прибутку (маржа − витрати) за
@@ -210,6 +287,8 @@ export interface DashboardMoney {
     month: { net: number; share: number };
   };
   partnerLedger: PartnerLedger;
+  profitFund: number;
+  cashRegisters: { id: string; name: string; type: string; balance: number }[];
   sources: { id: string; name: string; type: "safe" | "cash_register"; balance: number }[];
   /**
    * Сейфи з половинами балансу — для форми вилучення частки. Окремо від
@@ -364,6 +443,7 @@ export async function getDashboardMoney(
   // псуватись і правильною відповіддю стане денна rollup-таблиця, а не ще
   // ширший запит. Коли стеля спрацювала, леджер позначається `approximate`.
   const todayRange = resolveRange("today", now);
+  const anchorNow = targetDate ? targetDayStart : now;
   const capStart = new Date(todayRange.start);
   capStart.setDate(capStart.getDate() - LEDGER_MAX_DAYS);
 
@@ -375,7 +455,7 @@ export async function getDashboardMoney(
     : capStart;
 
   const rawStart = new Date(
-    Math.min(datasetWindowStart(preset, now).getTime(), ledgerStart.getTime()),
+    Math.min(datasetWindowStart(preset, anchorNow).getTime(), ledgerStart.getTime()),
   );
   const window = floorAtEpoch(rawStart, todayRange.end, epoch);
 
@@ -401,24 +481,36 @@ export async function getDashboardMoney(
   // теж виходять «назовні», але це не чиясь частка. На базу нарахування вони
   // все одно впливають — через баланс сейфа, який вони зменшили.
   const withdrawalCols =
-    "id, created_at, amount, from_id, from_type, reference_type, created_by, description, payment_method";
+    "id, created_at, amount, from_id, from_type, reference_type, created_by, description, payment_method, from_balance_before, from_balance_after";
 
-  const [loaded, npInflowsRes, withdrawalsRes, ownersRes] = await Promise.all([
+  const [loaded, npInflowsRes, withdrawalsRes, ownersRes, npBizExpensesRes] = await Promise.all([
     loadDataset(supabase, window.start, window.end),
     netProfitSafeId
       ? supabase
           .from("transactions")
-          .select("amount")
+          .select(withdrawalCols)
           .eq("to_type", "safe")
           .eq("to_id", netProfitSafeId)
           .eq("reference_type", "distribution")
-      : Promise.resolve({ data: [] as { amount: number }[] }),
+      : Promise.resolve({ data: [] as WithdrawalRow[] }),
     supabase
       .from("transactions")
       .select(withdrawalCols)
       .eq("to_type", "external")
       .eq("reference_type", "distribution"),
     supabase.from("profiles").select("id, full_name").eq("role", "owner"),
+    // Бізнес-витрати та закупки, оплачені БЕЗПОСЕРЕДНЬО з сейфу ЧП.
+    // Вони зменшують баланс сейфа, але не є особистими вилученнями власників,
+    // тому повертаємо їх у базу нарахування: «все завезене в ЧП мінус витрачене
+    // на бізнес — ось пул для розподілу».
+    netProfitSafeId
+      ? supabase
+          .from("transactions")
+          .select("amount")
+          .eq("from_type", "safe")
+          .eq("from_id", netProfitSafeId)
+          .in("reference_type", ["expense", "inventory"])
+      : Promise.resolve({ data: [] as { amount: number }[] }),
   ]);
 
   const ds = loaded.dataset;
@@ -431,7 +523,7 @@ export async function getDashboardMoney(
     };
   };
 
-  const mainRange = resolveRange(preset, now);
+  const mainRange = resolveRange(preset, anchorNow);
   const main = sliceMoney(mainRange.start, mainRange.end);
   const today = sliceMoney(targetDayStart, targetDayEnd);
   const week = sliceMoney(resolveRange("7d", now).start, resolveRange("7d", now).end);
@@ -452,34 +544,26 @@ export async function getDashboardMoney(
     netProfitSafeId,
   });
 
+  const averages =
+    epochValid && now.getTime() - epochValid.getTime() >= 24 * 60 * 60 * 1000
+      ? computeAverages(ds, window.start, now, capitalCategoryId, netProfitSafeId)
+      : null;
+
   // Графік показує вікно ОБРАНОГО періоду, а не незмінні останні тридцять днів.
   // Ріжемо вже порахований `daily` за ключами днів: другий прохід по датасету
   // дав би ті самі числа, лише повільніше.
-  const rawChart = chartWindow(preset, now);
+  const rawChart = chartWindow(preset, anchorNow);
   const chartWin = floorAtEpoch(rawChart.start, rawChart.end, epoch);
   const fromKey = dayKey(chartWin.start);
   const toKey = dayKey(new Date(chartWin.end.getTime() - 1));
   const series = chartWin.empty ? [] : daily.filter((p) => p.day >= fromKey && p.day <= toKey);
 
-  const registerKinds = splitByKind(loaded.cashRegisters);
-  const safeRows = safesRes.data ?? [];
-  // `safesTotal` більше не потрібен: готівка й безготівка рахуються половинами.
+  const activeRegisters = filterActiveAccounts(loaded.cashRegisters);
+  const registerKinds = splitByKind(activeRegisters);
 
-  /* Сейф НЕ спільний котел. Тут колись стояв коментар, що після розподілу
-     картка в сейфі вже невідрізнима від готівки, — він застарів, коли сейфи
-     отримали половини `balance_cash` / `balance_cashless`.
-     Поки він жив, безготівка, розподілена в сейф, показувалась як «готівка на
-     руках»: на 31.07 це 2 049 ₴ у Growth, які власник у шухляді не знайшов би.
-
-     Тепер готівка — це готівкові каси плюс ГОТІВКОВІ половини сейфів, а
-     безготівка — рахунок плюс безготівкові половини. Сума не змінилась, змінився
-     поділ. */
-  const safesCash = safeRows.reduce((s, sf) => s + (sf.balance_cash ?? 0), 0);
-  const safesCashless = safeRows.reduce((s, sf) => s + (sf.balance_cashless ?? 0), 0);
-
-  const cashless = registerKinds.cashless + safesCashless;
-  const cashOnHand = registerKinds.cash + safesCash;
-  const cashTotal = cashOnHand + cashless;
+  const cashless = registerKinds.cashless;
+  const cashOnHand = registerKinds.cash;
+  const cashTotal = registerKinds.total;
 
   /* OPEX run-rate: 30 повних календарних днів, без вилучень прибутку і без
      одноразових бурстів (> 50k), які інакше вдавали б щоденні витрати.
@@ -507,8 +591,8 @@ export async function getDashboardMoney(
     .reduce((s, e) => s + e.amount, 0);
   const dailyOpex = Math.round(regularOpexTotal / OPEX_WINDOW_DAYS);
 
-  const opexSafeBalance = (safesRes.data ?? []).find((s) => s.type === "opex")?.balance ?? 0;
-  const runwayDays = dailyOpex > 0 ? Math.round(opexSafeBalance / dailyOpex) : null;
+  const opexSafeBalance = settings.finance_reinvest_fund;
+  const runwayDays = dailyOpex > 0 ? Math.max(0, Math.round(opexSafeBalance / dailyOpex)) : null;
 
   const sources = [
     ...(safesRes.data ?? []).map((s) => ({
@@ -546,31 +630,24 @@ export async function getDashboardMoney(
 
   const todaySaleRows = ds.sales.filter((s) => inToday(s.created_at));
   const todayRepairRows = ds.repairs.filter((r) => inToday(r.settled_at));
+  const paidTodayRepairs = todayRepairRows.filter((r) => r.price > 0);
 
-  // Усі операції дня в одному списку: товарний чек і виданий ремонт для
-  // касира — те саме «пробили», і сторінка Продажів їх уже показує разом,
-  // тепер тим самим днем видачі (`settled_at`, див. `repairSettledAt`).
-  //
-  // Ремонти з ціною 0 у список не йдуть — так само як їх не показує сторінка
-  // Продажів. Гарантійна переробка не чек: у виторг вона додає нуль, а рядок
-  // «0 ₴» і зайва одиниця в лічильнику чеків тільки шумлять. У P&L вона
-  // лишається — там від неї є собівартість.
-  const todayReceipts = [
-    ...todaySaleRows.map((s) => ({
-      id: s.id,
-      at: s.created_at,
-      amount: s.total_amount,
-      kind: "sale" as const,
-    })),
-    ...todayRepairRows
-      .filter((r) => r.price > 0)
-      .map((r) => ({
-        id: r.id,
-        at: r.settled_at,
-        amount: r.price,
-        kind: "repair" as const,
-      })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+  // Збираємо ID позицій тільки для чеків обраного дня (0–30 операцій),
+  // щоб показати в картці дня конкретні назви товарів і моделей ремонтів.
+  const dayDeviceIds = new Set<string>();
+  const dayAccessoryIds = new Set<string>();
+  const dayPartIds = new Set<string>();
+  const dayServiceIds = new Set<string>();
+
+  for (const s of todaySaleRows) {
+    for (const item of s.items) {
+      if (!item.item_id) continue;
+      if (item.item_type === "device") dayDeviceIds.add(item.item_id);
+      else if (item.item_type === "accessory") dayAccessoryIds.add(item.item_id);
+      else if (item.item_type === "part") dayPartIds.add(item.item_id);
+      else if (item.item_type === "service") dayServiceIds.add(item.item_id);
+    }
+  }
 
   // Виторг — усі категорії, як у hero: картка називається «Продажі сьогодні»,
   // але відповідає на «скільки сьогодні заробили», а не «скільки з них не
@@ -578,27 +655,194 @@ export async function getDashboardMoney(
   const todayRevenue = today.profit.revenue;
   const repairRevenue =
     today.profit.byCategory.find((c) => c.category === "repair")?.revenue ?? 0;
-  const split = await revenueSplit(
-    supabase,
-    loaded,
-    todaySaleRows,
-    todayRepairRows,
-    todayRevenue,
-    repairRevenue,
+
+  const [
+    split,
+    dayDevicesRes,
+    dayAccessoriesRes,
+    dayPartsRes,
+    dayServicesRes,
+    dayRepairsMetaRes,
+    dayRepairPaymentsRes,
+  ] = await Promise.all([
+    revenueSplit(
+      supabase,
+      loaded,
+      todaySaleRows,
+      todayRepairRows,
+      todayRevenue,
+      repairRevenue,
+    ),
+    dayDeviceIds.size > 0
+      ? supabase.from("devices").select("id, brand, model").in("id", [...dayDeviceIds])
+      : Promise.resolve({ data: [] as { id: string; brand: string; model: string }[] }),
+    dayAccessoryIds.size > 0
+      ? supabase.from("accessories").select("id, name").in("id", [...dayAccessoryIds])
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    dayPartIds.size > 0
+      ? supabase.from("parts").select("id, name").in("id", [...dayPartIds])
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    dayServiceIds.size > 0
+      ? supabase.from("services").select("id, name").in("id", [...dayServiceIds])
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    paidTodayRepairs.length > 0
+      ? supabase
+          .from("repairs")
+          .select("id, device_name, issue, payment_status, customers(name)")
+          .in(
+            "id",
+            paidTodayRepairs.map((r) => r.id),
+          )
+      : Promise.resolve({
+          data: [] as {
+            id: string;
+            device_name: string;
+            issue: string | null;
+            payment_status: string | null;
+            customers: { name: string } | null;
+          }[],
+        }),
+    paidTodayRepairs.length > 0
+      ? supabase
+          .from("transactions")
+          .select("reference_id, amount, to_id")
+          .eq("reference_type", "repair_payment")
+          .in(
+            "reference_id",
+            paidTodayRepairs.map((r) => r.id),
+          )
+      : Promise.resolve({
+          data: [] as { reference_id: string | null; amount: number; to_id: string | null }[],
+        }),
+  ]);
+
+  const itemNameMap = new Map<string, string>();
+  for (const d of dayDevicesRes.data ?? []) {
+    itemNameMap.set(d.id, `${d.brand} ${d.model}`.trim());
+  }
+  for (const a of dayAccessoriesRes.data ?? []) itemNameMap.set(a.id, a.name);
+  for (const p of dayPartsRes.data ?? []) itemNameMap.set(p.id, p.name);
+  for (const sv of dayServicesRes.data ?? []) itemNameMap.set(sv.id, sv.name);
+
+  const repairMetaMap = new Map<
+    string,
+    { deviceName: string; issue: string | null; customerName: string | null; paymentStatus: string | null }
+  >();
+  for (const r of supabaseCast<
+    {
+      id: string;
+      device_name: string;
+      issue: string | null;
+      payment_status: string | null;
+      customers: { name: string } | null;
+    }[]
+  >(dayRepairsMetaRes.data ?? [])) {
+    repairMetaMap.set(r.id, {
+      deviceName: r.device_name,
+      issue: r.issue,
+      customerName: r.customers?.name ?? null,
+      paymentStatus: r.payment_status,
+    });
+  }
+
+  const cashlessRegIds = new Set(
+    loaded.cashRegisters.filter((c) => isCashless(c.type)).map((c) => c.id),
   );
+  const repairPaidByMethod = new Map<string, { cash: number; card: number }>();
+  for (const p of dayRepairPaymentsRes.data ?? []) {
+    if (!p.reference_id) continue;
+    const prev = repairPaidByMethod.get(p.reference_id) ?? { cash: 0, card: 0 };
+    if (p.to_id && cashlessRegIds.has(p.to_id)) prev.card += p.amount;
+    else prev.cash += p.amount;
+    repairPaidByMethod.set(p.reference_id, prev);
+  }
+
+  // Усі операції дня в одному списку: товарний чек і виданий ремонт для
+  // касира — те саме «пробили», і сторінка Продажів їх уже показує разом,
+  // тепер тим самим днем видачі (`settled_at`, див. `repairSettledAt`).
+  const todayReceipts: TodayReceiptRow[] = [
+    ...todaySaleRows.map((s) => {
+      const names: string[] = [];
+      let totalQty = 0;
+      for (const it of s.items) {
+        const q = it.quantity ?? 1;
+        totalQty += q;
+        const rawName = (it.item_id && itemNameMap.get(it.item_id)) || null;
+        if (rawName) {
+          names.push(q > 1 ? `${rawName} ×${q}` : rawName);
+        }
+      }
+      const title =
+        names.length > 0
+          ? names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "")
+          : "Товарний чек";
+      const subtitle = totalQty > 1 ? `${totalQty} од.` : null;
+
+      const splits = loaded.paymentSplitsBySale.get(s.id) ?? [];
+      const hasCash = splits.some((p) => p.method === "cash" && p.amount > 0);
+      const hasCard = splits.some((p) => p.method !== "cash" && p.amount > 0);
+      const paymentMethod: TodayReceiptRow["paymentMethod"] =
+        hasCash && hasCard ? "mixed" : hasCard ? "card" : "cash";
+
+      return {
+        id: s.id,
+        at: s.created_at,
+        amount: s.total_amount,
+        kind: "sale" as const,
+        title,
+        subtitle,
+        paymentMethod,
+        href: `/admin/sales?q=${encodeURIComponent(s.id.slice(0, 8))}`,
+      };
+    }),
+    ...paidTodayRepairs.map((r) => {
+      const meta = repairMetaMap.get(r.id);
+      const title = meta?.deviceName || "Ремонт пристрою";
+      const subtitle = meta?.issue || meta?.customerName || "Ремонт";
+      const paid = repairPaidByMethod.get(r.id) ?? { cash: 0, card: 0 };
+      const totalPaid = paid.cash + paid.card;
+      let paymentMethod: TodayReceiptRow["paymentMethod"] = "cash";
+      if (totalPaid < r.price && meta?.paymentStatus !== "paid") {
+        paymentMethod = "debt";
+      } else if (paid.cash > 0 && paid.card > 0) {
+        paymentMethod = "mixed";
+      } else if (paid.card > 0) {
+        paymentMethod = "card";
+      }
+
+      return {
+        id: r.id,
+        at: r.settled_at,
+        amount: r.price,
+        kind: "repair" as const,
+        title,
+        subtitle,
+        paymentMethod,
+        href: `/admin/repairs/${r.id}`,
+      };
+    }),
+  ].sort((a, b) => b.at.localeCompare(a.at));
 
   const partnerLedger = buildLedger({
     // Чистими від епохи: денний ряд уже покриває саме це вікно. Довідково —
     // нарахування рахується з сейфа, а не звідси.
     totalNet: daily.reduce((s, d) => s + d.net, 0),
-    npInflows: (npInflowsRes as { data: { amount: number }[] | null }).data ?? [],
+    npInflows: (npInflowsRes as { data: WithdrawalRow[] | null }).data ?? [],
     withdrawals: (withdrawalsRes as { data: WithdrawalRow[] | null }).data ?? [],
     owners: ownersRes.data ?? [],
     safes: safesRes.data ?? [],
+    cashRegisters: loaded.cashRegisters,
+    dataset: ds,
+    distributionShares: settings.finance_distribution_shares,
     userId,
     netProfitSafeId,
     safeBalance: netProfitSafeBalance,
+    profitFund: settings.finance_profit_fund,
     approximate: ledgerApproximate,
+    businessExpensesFromSafe: ((npBizExpensesRes as { data: { amount: number }[] | null }).data ?? []).reduce(
+      (s, t) => s + t.amount,
+      0,
+    ),
   });
 
   const hourlySeries = hourlyProfitSeries(
@@ -610,8 +854,9 @@ export async function getDashboardMoney(
   );
 
   return {
-    profit: preset === "today" && targetDate ? today.profit : main.profit,
-    expenses: preset === "today" && targetDate ? today.expenses : main.expenses,
+    profit: main.profit,
+    averages,
+    expenses: main.expenses,
     cashTotal,
     cashOnHand,
     cashless,
@@ -623,7 +868,7 @@ export async function getDashboardMoney(
     monthProfit: month.profit.profit,
     todayProfit: today.profit.profit,
     monthExpenses: month.expenses,
-    comparison: comparisonFor(ds, preset, now, epoch),
+    comparison: comparisonFor(ds, preset, anchorNow, epoch),
     series,
     hourlySeries,
     daily,
@@ -638,6 +883,13 @@ export async function getDashboardMoney(
     },
     partnerShare,
     partnerLedger,
+    profitFund: settings.finance_profit_fund,
+    cashRegisters: activeRegisters.map((r) => ({
+      id: r.id,
+      name: r.name,
+      type: r.type,
+      balance: r.balance,
+    })),
     sources,
     withdrawSafes,
     netProfitSafeId,
@@ -654,6 +906,8 @@ interface WithdrawalRow {
   created_by: string | null;
   description?: string | null;
   payment_method?: "cash" | "cashless" | null;
+  from_balance_before?: number | null;
+  from_balance_after?: number | null;
 }
 
 /**
@@ -694,23 +948,91 @@ interface WithdrawalRow {
  * = 0.5). Третій співвласник зламає арифметику, і це навмисно: краще явна
  * поломка, ніж тихо занижена частка.
  */
+function parseSplitAmounts(description: string | null | undefined): {
+  reinvest: number | null;
+  profit: number | null;
+} {
+  if (!description) return { reinvest: null, profit: null };
+  const reinvestMatch = description.match(/Реінвест\s*\+?([\d\s]+)\s*₴/i);
+  const profitMatch = description.match(/Прибуток\s*\+?([\d\s]+)\s*₴/i);
+  const reinvest = reinvestMatch ? Number(reinvestMatch[1].replace(/\s+/g, "")) : null;
+  const profit = profitMatch ? Number(profitMatch[1].replace(/\s+/g, "")) : null;
+  return {
+    reinvest: reinvest !== null && Number.isFinite(reinvest) ? reinvest : null,
+    profit: profit !== null && Number.isFinite(profit) ? profit : null,
+  };
+}
+
+function buildOwnerSharesForProfit(
+  profitAmount: number | null,
+  owners: OwnerShare[],
+): DistributionOwnerShare[] {
+  if (profitAmount === null || owners.length === 0) {
+    return owners.map((o) => ({
+      ownerId: o.id,
+      ownerName: o.name,
+      isMe: o.isMe,
+      shareAmount: 0,
+    }));
+  }
+
+  let allocated = 0;
+  return owners.map((o, idx) => {
+    const isLast = idx === owners.length - 1;
+    const shareAmount = isLast
+      ? profitAmount - allocated
+      : Math.round(profitAmount * (1 / owners.length));
+    allocated += shareAmount;
+    return {
+      ownerId: o.id,
+      ownerName: o.name,
+      isMe: o.isMe,
+      shareAmount,
+    };
+  });
+}
+
 function buildLedger(input: {
   totalNet: number;
-  npInflows: { amount: number }[];
+  npInflows: WithdrawalRow[];
   withdrawals: WithdrawalRow[];
   owners: { id: string; full_name: string | null }[];
   safes?: { id: string; name: string; type: string }[];
+  cashRegisters?: { id: string; name: string; type: string }[];
+  dataset?: ProfitDataset;
+  distributionShares?: { reinvest_percent: number; profit_percent: number };
   userId?: string;
   netProfitSafeId: string | null;
   safeBalance: number;
+  profitFund: number;
   approximate: boolean;
+  /**
+   * Витрати та закупки, оплачені прямо з сейфу ЧП.
+   * Вони зменшили баланс сейфа, але не є особистими вилученнями власників.
+   * Повертаємо їх у базу нарахування, щоб бізнес-витрати не "їли" частку.
+   */
+  businessExpensesFromSafe: number;
 }): PartnerLedger {
-  const isAdvance = (t: WithdrawalRow) =>
-    !(t.from_type === "safe" && !!input.netProfitSafeId && t.from_id === input.netProfitSafeId);
+  const isAdvance = (t: WithdrawalRow) => {
+    if (t.from_type === "safe" && !!input.netProfitSafeId && t.from_id === input.netProfitSafeId) {
+      return false;
+    }
+    if (
+      t.from_type === "cash_register" &&
+      (t.description ?? "").includes("Вилучення чистого прибутку")
+    ) {
+      return false;
+    }
+    return true;
+  };
 
   const safeMap = new Map<string, string>();
   for (const s of input.safes ?? []) {
     safeMap.set(s.id, s.name);
+  }
+  const registerMap = new Map<string, string>();
+  for (const r of input.cashRegisters ?? []) {
+    registerMap.set(r.id, r.name);
   }
 
   const withdrawnBy = new Map<string, number>();
@@ -723,10 +1045,12 @@ function buildLedger(input: {
     else fromSafeTotal += t.amount;
   }
 
-  // Баланс сейфа — це те, що ЛИШИЛОСЬ після зняттів із нього. Щоб «нараховано»
-  // не зменшувалось від того, що хтось узяв своє, зняте з сейфа повертаємо в
-  // базу. Аванси не повертаємо: вони зменшили касу, а не сейф.
-  const accrualBase = input.safeBalance + fromSafeTotal;
+  // Зберігаємо історичну базу сейфа ЧП (`safeBalance + fromSafeTotal + businessExpensesFromSafe`)
+  // і додаємо поточний `finance_profit_fund` (авторозподіл із продажів і ремонтів).
+  // При знятті через `withdrawOwnerShareAction` `profitFund` зменшується, а
+  // `fromSafeTotal` зростає на ту саму суму — тож база не стрибає.
+  const accrualBase =
+    input.safeBalance + fromSafeTotal + input.businessExpensesFromSafe + input.profitFund;
   const accruedPerOwner = Math.round(accrualBase * PARTNER_SHARE);
 
   const nameOf = (id: string | null) =>
@@ -764,7 +1088,11 @@ function buildLedger(input: {
         }
       } else if (t.from_type === "cash_register") {
         sourceType = "cash_register";
-        sourceName = "Каса (історичний аванс)";
+        sourceName = advance
+          ? "Каса (історичний аванс)"
+          : t.payment_method === "cashless"
+            ? "Каса «Безготівка»"
+            : "Каса «Готівка»";
       }
 
       return {
@@ -782,11 +1110,143 @@ function buildLedger(input: {
       };
     });
 
+  const registerSplits = input.withdrawals.filter((t) => {
+    if (t.from_type !== "cash_register") return false;
+    const desc = (t.description ?? "").toLowerCase();
+    return !desc.includes("вилучення") && !desc.includes("аванс");
+  });
+
+  const distributions: DistributionHistoryEntry[] = [
+    ...input.npInflows.map((t): DistributionHistoryEntry => {
+      const registerName =
+        t.from_type === "cash_register" && t.from_id && registerMap.has(t.from_id)
+          ? registerMap.get(t.from_id)!
+          : t.from_type === "safe" && t.from_id && safeMap.has(t.from_id)
+            ? `Сейф «${safeMap.get(t.from_id)}»`
+            : "Загальна каса";
+
+      return {
+        id: t.id,
+        at: t.created_at,
+        totalFromRegister: t.amount,
+        registerBalanceBefore: t.from_balance_before ?? null,
+        registerBalanceAfter: t.from_balance_after ?? null,
+        profitAmount: t.amount,
+        reinvestAmount: 0,
+        registerName,
+        paymentMethod: t.payment_method ?? null,
+        createdByName: nameOf(t.created_by),
+        description: t.description ?? null,
+        kind: "safe_inflow",
+        ownerShares: buildOwnerSharesForProfit(t.amount, owners),
+      };
+    }),
+    ...registerSplits.map((t): DistributionHistoryEntry => {
+      const parsed = parseSplitAmounts(t.description);
+      const registerName =
+        t.from_id && registerMap.has(t.from_id)
+          ? registerMap.get(t.from_id)!
+          : t.payment_method === "cashless"
+            ? "Безготівкова каса"
+            : "Готівкова каса";
+
+      return {
+        id: t.id,
+        at: t.created_at,
+        totalFromRegister: t.amount,
+        registerBalanceBefore: t.from_balance_before ?? null,
+        registerBalanceAfter: t.from_balance_after ?? null,
+        profitAmount: parsed.profit,
+        reinvestAmount: parsed.reinvest,
+        registerName,
+        paymentMethod: t.payment_method ?? null,
+        createdByName: nameOf(t.created_by),
+        description: t.description ?? null,
+        kind: "register_split",
+        ownerShares: buildOwnerSharesForProfit(parsed.profit, owners),
+      };
+    }),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+
+  const reinvestPct = input.distributionShares?.reinvest_percent ?? 40;
+  const profitPct = input.distributionShares?.profit_percent ?? 60;
+
+  const checkDistributions: CheckProfitDistributionEntry[] = [];
+  if (input.dataset) {
+    for (const s of input.dataset.sales) {
+      const checkAmount = Math.max(0, Math.round(s.total_amount));
+      if (checkAmount <= 0) continue;
+      let rawCost = 0;
+      let itemsCount = 0;
+      for (const it of s.items) {
+        rawCost += itemCost(it, input.dataset.devices);
+        itemsCount += it.quantity ?? 1;
+      }
+      const costAmount = Math.min(checkAmount, Math.max(0, Math.round(rawCost)));
+      const marginAmount = Math.max(0, checkAmount - costAmount);
+      const marginReinvest = Math.round(marginAmount * (reinvestPct / 100));
+      const profitPoolAmount = marginAmount - marginReinvest;
+      const reinvestAmount = costAmount + marginReinvest;
+      const profitShareOfCheckPct =
+        checkAmount > 0 ? Math.round((profitPoolAmount / checkAmount) * 1000) / 10 : 0;
+
+      checkDistributions.push({
+        id: `sale-${s.id}`,
+        at: s.created_at,
+        kind: "sale",
+        href: `/admin/sales/${s.id}`,
+        itemsCount: Math.max(1, itemsCount),
+        checkAmount,
+        costAmount,
+        marginAmount,
+        reinvestAmount,
+        profitPoolAmount,
+        profitShareOfCheckPct,
+        profitShareOfMarginPct: profitPct,
+        ownerShares: buildOwnerSharesForProfit(profitPoolAmount, owners),
+      });
+    }
+
+    for (const r of input.dataset.repairs) {
+      const checkAmount = Math.max(0, Math.round(r.price));
+      if (checkAmount <= 0) continue;
+      const rawCost = (r.cost ?? 0) + (r.external_sc_cost ?? 0);
+      const costAmount = Math.min(checkAmount, Math.max(0, Math.round(rawCost)));
+      const marginAmount = Math.max(0, checkAmount - costAmount);
+      const marginReinvest = Math.round(marginAmount * (reinvestPct / 100));
+      const profitPoolAmount = marginAmount - marginReinvest;
+      const reinvestAmount = costAmount + marginReinvest;
+      const profitShareOfCheckPct =
+        checkAmount > 0 ? Math.round((profitPoolAmount / checkAmount) * 1000) / 10 : 0;
+
+      checkDistributions.push({
+        id: `repair-${r.id}`,
+        at: r.settled_at,
+        kind: "repair",
+        href: `/admin/repairs/${r.id}`,
+        itemsCount: 1,
+        checkAmount,
+        costAmount,
+        marginAmount,
+        reinvestAmount,
+        profitPoolAmount,
+        profitShareOfCheckPct,
+        profitShareOfMarginPct: profitPct,
+        ownerShares: buildOwnerSharesForProfit(profitPoolAmount, owners),
+      });
+    }
+
+    checkDistributions.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
   return {
     accrualBase,
     accruedPerOwner,
     owners,
     withdrawals,
+    distributions,
+    checkDistributions,
+    distributionRates: { reinvestPercent: reinvestPct, profitPercent: profitPct },
     advances,
     totalDistributed: input.npInflows.reduce((s, t) => s + t.amount, 0),
     safeBalance: input.safeBalance,

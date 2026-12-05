@@ -60,7 +60,7 @@ function TooltipCard({
   }
 
   return (
-    <div className="rounded-[var(--radius-md)] border border-inverse-border bg-inverse-elevated px-3 py-2 text-xs shadow-xl backdrop-blur-md">
+    <div className="rounded-[var(--radius-md)] border border-inverse-border bg-inverse-elevated px-3 py-2 text-xs shadow-xl">
       <p className="font-semibold capitalize text-inverse-ink">{headerLabel}</p>
       <div className="mt-1.5 space-y-1">
         <p className="flex items-center justify-between gap-3 text-inverse-muted">

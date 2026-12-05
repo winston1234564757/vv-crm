@@ -9,6 +9,14 @@ import { uah, signedPct, signedPp } from "@/lib/utils/money";
 import { pluralUk } from "@/lib/utils/plural";
 import { addDays, dayKey, dayLabel as formatDayLabel } from "@/lib/utils/day";
 import {
+  canShiftUniversalForward,
+  formatUniversalPeriodLabel,
+  parseDayParam,
+  shiftUniversalPeriod,
+  toDayParam,
+  type UniversalPeriodState,
+} from "@/lib/utils/period";
+import {
   aggregateSeries,
   deltaPct,
   RANGE_LABELS,
@@ -59,6 +67,14 @@ export function HeroToday({
   const currentDateKey = selectedDate || todayKeyStr;
   const isToday = currentDateKey === todayKeyStr;
 
+  const anchorDate = parseDayParam(selectedDate);
+  const universalState: UniversalPeriodState = {
+    preset,
+    anchor: anchorDate,
+  };
+  const canStepForward = canShiftUniversalForward(universalState);
+  const periodWindowLabel = formatUniversalPeriodLabel(universalState);
+
   const navigateToDay = (dateStr: string) => {
     const params = new URLSearchParams();
     params.set("range", "today");
@@ -70,11 +86,28 @@ export function HeroToday({
     });
   };
 
-  const handlePrevDay = () => navigateToDay(addDays(currentDateKey, -1));
-  const handleNextDay = () => {
-    if (!isToday) navigateToDay(addDays(currentDateKey, 1));
+  const handleShiftPeriod = (delta: -1 | 1) => {
+    const next = shiftUniversalPeriod(universalState, delta);
+    const params = new URLSearchParams();
+    if (next.preset !== "custom") {
+      params.set("range", next.preset);
+    }
+    const nextKey = toDayParam(next.anchor);
+    if (nextKey !== todayKeyStr) {
+      params.set("date", nextKey);
+    }
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`);
+    });
   };
-  const handleToday = () => navigateToDay(todayKeyStr);
+
+  const handleResetPeriod = () => {
+    const params = new URLSearchParams();
+    params.set("range", preset);
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`);
+    });
+  };
 
   let dynamicDayLabel = initialDayLabel;
   if (preset === "today") {
@@ -109,7 +142,7 @@ export function HeroToday({
       }));
       chartHint = `тренд за ${series.length} ${pluralUk(series.length, "день", "дні", "днів")}`;
     }
-  } else if (preset === "all") {
+  } else if (preset === "all" || preset === "year") {
     chartMode = periodGroupBy;
     const aggregated = aggregateSeries(series, periodGroupBy);
     chartData = aggregated.map((a) => ({
@@ -163,12 +196,12 @@ export function HeroToday({
     >
       {/* ── Шапка картки ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-inverse-border pb-2.5">
-        {preset === "today" ? (
+        {preset !== "all" ? (
           <div className="flex items-center gap-1 rounded-[var(--radius-sm)] border border-inverse-border bg-inverse-elevated px-1.5 py-1 text-xs">
             <button
               type="button"
-              onClick={handlePrevDay}
-              aria-label="Попередній день"
+              onClick={() => handleShiftPeriod(-1)}
+              aria-label="Попередній проміжок"
               className="inline-flex size-6 items-center justify-center rounded text-inverse-muted transition-colors hover:bg-inverse-border hover:text-inverse-ink cursor-pointer"
             >
               <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
@@ -176,25 +209,32 @@ export function HeroToday({
               </svg>
             </button>
 
-            <label className="relative inline-flex cursor-pointer items-center gap-1.5 px-1.5 py-0.5">
-              <span className="size-1.5 rounded-full bg-accent-on-inverse shrink-0" />
-              <span className="font-semibold text-inverse-ink text-xs capitalize">
-                {dynamicDayLabel}
+            {preset === "today" ? (
+              <label className="relative inline-flex cursor-pointer items-center gap-1.5 px-1.5 py-0.5">
+                <span className="size-1.5 rounded-full bg-accent-on-inverse shrink-0" />
+                <span className="font-semibold text-inverse-ink text-xs capitalize">
+                  {dynamicDayLabel}
+                </span>
+                <input
+                  type="date"
+                  value={currentDateKey}
+                  max={todayKeyStr}
+                  onChange={(e) => e.target.value && navigateToDay(e.target.value)}
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                />
+              </label>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 font-semibold text-inverse-ink text-xs tabular">
+                <span className="size-1.5 rounded-full bg-accent-on-inverse shrink-0" />
+                {periodWindowLabel}
               </span>
-              <input
-                type="date"
-                value={currentDateKey}
-                max={todayKeyStr}
-                onChange={(e) => e.target.value && navigateToDay(e.target.value)}
-                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-              />
-            </label>
+            )}
 
             <button
               type="button"
-              onClick={handleNextDay}
-              disabled={isToday}
-              aria-label="Наступний день"
+              onClick={() => handleShiftPeriod(1)}
+              disabled={!canStepForward}
+              aria-label="Наступний проміжок"
               className="inline-flex size-6 items-center justify-center rounded text-inverse-muted transition-colors hover:bg-inverse-border hover:text-inverse-ink disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
             >
               <svg viewBox="0 0 16 16" fill="none" className="size-3.5" aria-hidden="true">
@@ -202,13 +242,13 @@ export function HeroToday({
               </svg>
             </button>
 
-            {!isToday && (
+            {canStepForward && preset !== "prev" && (
               <button
                 type="button"
-                onClick={handleToday}
+                onClick={handleResetPeriod}
                 className="ml-1 rounded bg-accent-on-inverse px-2 py-0.5 text-[11px] font-semibold text-inverse-surface hover:opacity-90 transition-opacity cursor-pointer"
               >
-                Сьогодні
+                {preset === "today" ? "Сьогодні" : "Поточний"}
               </button>
             )}
           </div>
@@ -242,7 +282,7 @@ export function HeroToday({
               ))}
             </div>
           ) : null
-        ) : preset === "all" ? (
+        ) : preset === "all" || preset === "year" ? (
           <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-inverse-border bg-inverse-elevated p-0.5 text-[11px]">
             {(["day", "week", "month"] as GroupBy[]).map((v) => (
               <button
@@ -289,7 +329,7 @@ export function HeroToday({
               <p className="text-[11px] font-medium uppercase tracking-wider text-inverse-muted">
                 Виторг за період
               </p>
-              <p className="mt-0.5 font-display text-3xl sm:text-[2.5rem] font-semibold leading-none tabular tracking-tight text-inverse-ink">
+              <p className="mt-0.5 font-display text-2xl sm:text-3xl font-bold leading-none tabular tracking-tight text-inverse-ink whitespace-nowrap">
                 {uah(profit.revenue)}
               </p>
             </div>
@@ -337,23 +377,25 @@ export function HeroToday({
         </div>
 
         {/* 4-колонкова B2B-стрічка ключових метрик */}
-        <dl className="grid grid-cols-2 gap-2 border-y border-inverse-border py-2.5 sm:grid-cols-4">
-          <div>
-            <dt className="text-[11px] text-inverse-muted">Валовий прибуток</dt>
-            <dd className="mt-0.5 flex items-baseline gap-1.5">
+        <dl className="grid grid-cols-2 gap-2.5 border-y border-inverse-border py-2.5 sm:grid-cols-4">
+          <div className="min-w-0">
+            <dt className="text-[11px] text-inverse-muted truncate">Валовий прибуток</dt>
+            <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span
                 className={cn(
-                  "tabular text-sm font-semibold",
+                  "tabular text-sm font-semibold whitespace-nowrap",
                   profit.profit >= 0 ? "text-accent-on-inverse" : "text-danger-on-inverse",
                 )}
               >
                 {uah(profit.profit)}
               </span>
-              <span className="tabular text-xs text-inverse-muted">({profit.margin}%)</span>
+              <span className="tabular text-xs text-inverse-muted whitespace-nowrap">
+                ({profit.margin}%)
+              </span>
               {marginDelta !== null && marginDelta !== 0 && (
                 <span
                   className={cn(
-                    "tabular text-[11px]",
+                    "tabular text-[11px] whitespace-nowrap",
                     marginDelta > 0 ? "text-success-on-inverse" : "text-danger-on-inverse",
                   )}
                 >
@@ -363,11 +405,11 @@ export function HeroToday({
             </dd>
           </div>
 
-          <div>
-            <dt className="text-[11px] text-inverse-muted">Чистими (− витрати)</dt>
+          <div className="min-w-0">
+            <dt className="text-[11px] text-inverse-muted truncate">Чистими (− витрати)</dt>
             <dd
               className={cn(
-                "mt-0.5 tabular text-sm font-semibold",
+                "mt-0.5 tabular text-sm font-semibold whitespace-nowrap",
                 netProfit >= 0 ? "text-inverse-ink" : "text-danger-on-inverse",
               )}
             >
@@ -375,18 +417,18 @@ export function HeroToday({
             </dd>
           </div>
 
-          <div>
-            <dt className="text-[11px] text-inverse-muted">Собівартість</dt>
-            <dd className="mt-0.5 tabular text-sm font-medium text-inverse-ink">
+          <div className="min-w-0">
+            <dt className="text-[11px] text-inverse-muted truncate">Собівартість</dt>
+            <dd className="mt-0.5 tabular text-sm font-medium text-inverse-ink whitespace-nowrap">
               {uah(profit.cost)}
             </dd>
           </div>
 
-          <div>
-            <dt className="text-[11px] text-inverse-muted">Витрати / Одиниць</dt>
-            <dd className="mt-0.5 tabular text-sm font-medium text-inverse-ink">
-              {uah(expenses)} <span className="text-inverse-muted">·</span>{" "}
-              <span className="text-xs text-inverse-muted">{profit.units} од.</span>
+          <div className="min-w-0">
+            <dt className="text-[11px] text-inverse-muted truncate">Витрати / Одиниць</dt>
+            <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular text-sm font-medium text-inverse-ink">
+              <span className="whitespace-nowrap">{uah(expenses)}</span>
+              <span className="text-xs text-inverse-muted whitespace-nowrap">· {profit.units}&nbsp;од.</span>
             </dd>
           </div>
         </dl>

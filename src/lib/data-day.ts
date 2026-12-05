@@ -3,6 +3,7 @@ import { supabaseCast } from "./utils/supabase";
 import { getSettings } from "./data-settings";
 import { loadDataset } from "./profit-dataset";
 import { revenueSplit, type RevenueSplit } from "./data-dashboard";
+import { filterActiveAccounts, splitByKind } from "@/lib/utils/finance";
 import { dayKey } from "./utils/day";
 import {
   allocateSaleRevenue,
@@ -286,7 +287,7 @@ export async function getDayReport(day: string): Promise<DayReport | null> {
   const startStr = target.start.toISOString();
   const endStr = target.end.toISOString();
 
-  const [saleDetailRes, repairDetailRes, expensesRes, catRes, txRes, safesRes, allSafesRes] = await Promise.all([
+  const [saleDetailRes, repairDetailRes, expensesRes, catRes, txRes, safesRes] = await Promise.all([
     daySales.length > 0
       ? supabase
           .from("sales")
@@ -308,13 +309,11 @@ export async function getDayReport(day: string): Promise<DayReport | null> {
     supabase
       .from("transactions")
       .select(
-        "id, amount, from_type, from_id, to_type, to_id, reference_type, reference_id, description, created_at, created_by, from_balance_before, from_balance_after, to_balance_before, to_balance_after",
+        "id, amount, from_type, from_id, to_type, to_id, reference_type, reference_id, description, created_at, created_by, payment_method, from_balance_before, from_balance_after, to_balance_before, to_balance_after",
       )
       .gte("created_at", startStr)
-      .lt("created_at", endStr)
       .order("created_at", { ascending: false }),
     supabase.from("safes").select("id, name"),
-    supabase.from("safes").select("id, name, balance_cash, balance_cashless, balance"),
   ]);
 
   if (saleDetailRes.error) throw saleDetailRes.error;
@@ -404,36 +403,54 @@ export async function getDayReport(day: string): Promise<DayReport | null> {
     return notes?.split("\n")[0] || "Продаж";
   };
 
-  const allMoves = txRes.data ?? [];
+  const allMovesSinceDayStart = txRes.data ?? [];
+  const allMoves = allMovesSinceDayStart.filter((t) => inDay(t.created_at));
 
-  // Model timeline of global cash and cashless balances
-  const allSafes = (allSafesRes.data ?? []) as Array<{ id: string; balance_cash?: number | null; balance_cashless?: number | null; balance?: number | null }>;
-  let currentCash = allSafes.reduce((sum, s) => sum + (s.balance_cash ?? s.balance ?? 0), 0) +
-                    loaded.cashRegisters.filter((r) => r.type !== "cashless").reduce((sum, r) => sum + (r.balance ?? 0), 0);
-  let currentCashless = allSafes.reduce((sum, s) => sum + (s.balance_cashless ?? 0), 0) +
-                        loaded.cashRegisters.filter((r) => r.type === "cashless").reduce((sum, r) => sum + (r.balance ?? 0), 0);
+  // Model timeline of global cash and cashless balances from active registers
+  const activeRegisters = filterActiveAccounts(loaded.cashRegisters);
+  const registerKinds = splitByKind(activeRegisters);
+  let currentCash = registerKinds.cash;
+  let currentCashless = registerKinds.cashless;
 
   const txGlobalSnapshots = new Map<string, { cashBefore: number; cashAfter: number; cashlessBefore: number; cashlessAfter: number }>();
   const refGlobalSnapshots = new Map<string, { cashBefore: number; cashAfter: number; cashlessBefore: number; cashlessAfter: number }>();
 
+  const cashlessRegisterIds = new Set(
+    loaded.cashRegisters.filter((r) => r.type === "cashless").map((r) => r.id)
+  );
+
   // Process transactions in reverse (from newest to oldest) to back-calculate balance evolution
-  for (const t of allMoves) {
+  for (const t of allMovesSinceDayStart) {
+    const isFromCashless = (t.from_type === "cash_register" && cashlessRegisterIds.has(t.from_id ?? "")) ||
+                           (t.from_type === "safe" && t.payment_method === "cashless");
+    const isToCashless = (t.to_type === "cash_register" && cashlessRegisterIds.has(t.to_id ?? "")) ||
+                         (t.to_type === "safe" && t.payment_method === "cashless");
+
+    const isFromCash = (t.from_type === "safe" || t.from_type === "cash_register") && !isFromCashless;
+    const isToCash = (t.to_type === "safe" || t.to_type === "cash_register") && !isToCashless;
+
     const isInternal = (t.from_type === "cash_register" || t.from_type === "safe") && 
                        (t.to_type === "cash_register" || t.to_type === "safe");
-    
-    const isCashSource = t.from_type === "safe" || (t.from_type === "cash_register" && t.from_id !== "2a5e864f-6f91-4475-8025-a83d6cb48866");
-    const isCashDest = t.to_type === "safe" || (t.to_type === "cash_register" && t.to_id !== "2a5e864f-6f91-4475-8025-a83d6cb48866");
 
     let dCash = 0;
     let dCashless = 0;
 
     if (!isInternal) {
-      if (t.from_type === "customer") {
-        if (isCashDest) dCash += t.amount;
-        else dCashless += t.amount;
-      } else if (t.to_type === "external" || t.to_type === "supplier") {
-        if (isCashSource) dCash -= t.amount;
-        else dCashless -= t.amount;
+      if (t.from_type === "customer" || t.from_type === "external") {
+        if (isToCashless) dCashless += t.amount;
+        else if (isToCash) dCash += t.amount;
+      } else if (t.to_type === "external" || t.to_type === "supplier" || t.to_type === "customer") {
+        if (isFromCashless) dCashless -= t.amount;
+        else if (isFromCash) dCash -= t.amount;
+      }
+    } else {
+      // Внутрішні перекази між різними типами коштів (готівка ⟷ безготівка)
+      if (isFromCash && isToCashless) {
+        dCash -= t.amount;
+        dCashless += t.amount;
+      } else if (isFromCashless && isToCash) {
+        dCashless -= t.amount;
+        dCash += t.amount;
       }
     }
 

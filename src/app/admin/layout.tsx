@@ -1,6 +1,8 @@
 import AdminSidebar from "@/components/AdminSidebar";
 import MobileNavigation from "@/components/layout/MobileNavigation";
 import SectionTabs from "@/components/layout/SectionTabs";
+import { SplashScreen } from "@/components/layout/SplashScreen";
+import { DesktopSessionGuard } from "@/components/auth/DesktopSessionGuard";
 import { getCurrentUserRole } from "@/lib/utils/rbac";
 
 /**
@@ -19,8 +21,10 @@ export default async function AdminLayout({
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row pt-14 md:pt-0 pb-20 md:pb-0">
+      <DesktopSessionGuard />
+      <SplashScreen />
       <AdminSidebar role={role} />
-      <main className="flex-1 p-4 md:p-6 w-full max-w-[100vw] overflow-x-hidden">
+      <main className="flex-1 min-w-0 p-3.5 md:px-5 md:py-4 w-full max-w-[100vw] overflow-x-hidden">
         <SectionTabs role={role} />
         {children}
       </main>

@@ -40,7 +40,7 @@ export function GeneralSettingsTab({
       {/* Store settings card */}
       <div className="card p-5 space-y-4 bg-warm-surface border border-iris/10 rounded-2xl shadow-sm">
         <h2 className="text-base font-semibold text-text-primary text-balance tracking-tight">Параметри магазину</h2>
-        
+
         <div className="space-y-4">
           <div>
             <label htmlFor="shop_name" className="mb-1.5 block text-xs font-medium text-text-secondary">
@@ -83,7 +83,7 @@ export function GeneralSettingsTab({
             </div>
           )}
         </div>
-        
+
         <button
           type="submit"
           disabled={isPending || !isValid}

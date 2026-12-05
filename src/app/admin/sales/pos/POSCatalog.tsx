@@ -1,21 +1,113 @@
-import { motion } from "framer-motion";
-import { IconSearch, IconDevice, IconAccessory, IconBox, IconRepair } from "@/components/icons";
-import { Device, Accessory, Part, Service, CatalogItem } from "./pos-types";
+import { IconPlus, IconSearch } from "@/components/icons";
 import { accessoryType, optionsOf } from "@/lib/domain-labels";
+import { cn } from "@/lib/utils/cn";
+import { uah } from "@/lib/utils/money";
+import { pluralUk } from "@/lib/utils/plural";
+import { CatalogItem } from "./pos-types";
+import type { POSCatalogEntry, POSCategoryFilter } from "./usePOSCatalog";
 
 interface POSCatalogProps {
   activeMobileTab: "catalog" | "cart";
-  activeCategory: "device" | "accessory" | "part" | "service" | null;
-  setActiveCategory: (category: "device" | "accessory" | "part" | "service" | null) => void;
+  activeCategory: POSCategoryFilter;
+  setActiveCategory: (category: POSCategoryFilter) => void;
   activeAccessoryCategory: string;
   setActiveAccessoryCategory: (cat: string) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
-  filteredCatalogItems: CatalogItem[];
+  counts: Record<POSCategoryFilter, number>;
+  filteredCatalogEntries: POSCatalogEntry[];
   addToCart: (item: CatalogItem, type: "device" | "accessory" | "part" | "service") => void;
-  inStockDevicesCount: number;
-  activeServicesCount: number;
 }
+
+const CATEGORY_TABS: {
+  id: POSCategoryFilter;
+  label: string;
+  dotClass: string;
+  activeClass: string;
+  countActiveClass: string;
+  countIdleClass: string;
+}[] = [
+  {
+    id: "all",
+    label: "Усі",
+    dotClass: "bg-ink",
+    activeClass: "border-ink bg-ink text-inverse-ink shadow-xs",
+    countActiveClass: "bg-inverse-elevated text-inverse-ink",
+    countIdleClass: "bg-hover text-muted",
+  },
+  {
+    id: "accessory",
+    label: "Аксесуари",
+    dotClass: "bg-accent",
+    activeClass: "border-accent bg-accent text-on-accent shadow-xs",
+    countActiveClass: "bg-on-accent/20 text-on-accent",
+    countIdleClass: "bg-accent-subtle text-accent-ink",
+  },
+  {
+    id: "service",
+    label: "Послуги",
+    dotClass: "bg-success",
+    activeClass: "border-success bg-success text-on-accent shadow-xs",
+    countActiveClass: "bg-on-accent/20 text-on-accent",
+    countIdleClass: "bg-success-subtle text-success",
+  },
+  {
+    id: "device",
+    label: "Техніка",
+    dotClass: "bg-info",
+    activeClass: "border-info bg-info text-on-accent shadow-xs",
+    countActiveClass: "bg-on-accent/20 text-on-accent",
+    countIdleClass: "bg-info-subtle text-info",
+  },
+  {
+    id: "part",
+    label: "Запчастини",
+    dotClass: "bg-warning",
+    activeClass: "border-warning bg-warning text-on-accent shadow-xs",
+    countActiveClass: "bg-on-accent/20 text-on-accent",
+    countIdleClass: "bg-warning-subtle text-warning",
+  },
+];
+
+const TYPE_STYLE: Record<
+  POSCatalogEntry["itemType"],
+  {
+    label: string;
+    badgeClass: string;
+    hoverBorderClass: string;
+    actionIdleClass: string;
+    actionHoverClass: string;
+  }
+> = {
+  accessory: {
+    label: "Аксесуар",
+    badgeClass: "bg-accent-subtle text-accent-ink",
+    hoverBorderClass: "hover:border-accent/60",
+    actionIdleClass: "bg-accent-subtle text-accent-ink",
+    actionHoverClass: "group-hover:bg-accent group-hover:text-on-accent",
+  },
+  service: {
+    label: "Послуга",
+    badgeClass: "bg-success-subtle text-success",
+    hoverBorderClass: "hover:border-success/60",
+    actionIdleClass: "bg-success-subtle text-success",
+    actionHoverClass: "group-hover:bg-success group-hover:text-on-accent",
+  },
+  device: {
+    label: "Техніка",
+    badgeClass: "bg-info-subtle text-info",
+    hoverBorderClass: "hover:border-info/60",
+    actionIdleClass: "bg-info-subtle text-info",
+    actionHoverClass: "group-hover:bg-info group-hover:text-on-accent",
+  },
+  part: {
+    label: "Деталь",
+    badgeClass: "bg-warning-subtle text-warning",
+    hoverBorderClass: "hover:border-warning/60",
+    actionIdleClass: "bg-warning-subtle text-warning",
+    actionHoverClass: "group-hover:bg-warning group-hover:text-on-accent",
+  },
+};
 
 export function POSCatalog({
   activeMobileTab,
@@ -25,292 +117,239 @@ export function POSCatalog({
   setActiveAccessoryCategory,
   searchQuery,
   setSearchQuery,
-  filteredCatalogItems,
+  counts,
+  filteredCatalogEntries,
   addToCart,
-  inStockDevicesCount,
-  activeServicesCount
 }: POSCatalogProps) {
   return (
-    <div className={`${activeMobileTab === "catalog" ? "flex" : "hidden lg:flex"} w-full lg:w-[58%] flex-col gap-4 max-h-[85vh] overflow-y-auto pr-1`}>
-      {/* Bento header and Navigation */}
-      <div className="flex items-center justify-between bg-surface border border-warm-border/50 p-4 rounded-xl">
-        <div>
-          <span className="text-[10px] font-bold text-violet tracking-wider uppercase">Візуальна Вітрина POS</span>
-          <h1 className="text-lg font-bold text-text-primary mt-0.5 text-balance tracking-tight">
-            {activeCategory === null ? "Каталог категорій" : 
-             activeCategory === "device" ? "Смартфони та Девайси" :
-             activeCategory === "accessory" ? "Складські Аксесуари" :
-             activeCategory === "part" ? "Запчастини зі Складу" : "Послуги майстерні"}
-          </h1>
+    <div
+      className={cn(
+        activeMobileTab === "catalog" ? "flex" : "hidden lg:flex",
+        "w-full lg:w-[58%] xl:w-[60%] flex-col gap-3.5",
+      )}
+    >
+      {/* ── Верхня панель керування вітриною: Пошук + Вкладки категорій ── */}
+      <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 space-y-3.5">
+        {/* Наскрізний пошук */}
+        <div className="relative flex items-center">
+          <span className="pointer-events-none absolute left-3.5 text-muted">
+            <IconSearch size={18} />
+          </span>
+          <input
+            type="text"
+            placeholder="Пошук за назвою, моделлю, IMEI або SKU по всіх категоріях..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-11 w-full rounded-[var(--radius-md)] border border-border bg-elevated pl-10.5 pr-28 text-sm font-medium text-ink placeholder:font-normal placeholder:text-muted outline-none transition-colors focus:border-accent focus:bg-surface"
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2.5 rounded-[var(--radius-sm)] bg-hover px-2.5 py-1 text-xs font-semibold text-muted hover:text-ink transition-colors cursor-pointer"
+            >
+              Очистити
+            </button>
+          ) : (
+            <span className="pointer-events-none absolute right-3.5 rounded-[var(--radius-xs)] bg-hover px-2 py-0.5 text-xs font-medium tabular text-muted">
+              {filteredCatalogEntries.length}{" "}
+              {pluralUk(filteredCatalogEntries.length, "позиція", "позиції", "позицій")}
+            </span>
+          )}
         </div>
 
-        {activeCategory !== null && (
-          <button
-            onClick={() => { setActiveCategory(null); setSearchQuery(""); }}
-            className="btn-press flex items-center gap-2 rounded-xl bg-violet/10 hover:bg-violet/20 border border-violet/30 text-violet px-6 py-3 text-sm font-bold shadow-sm active:scale-95 transition-all duration-200"
-          >
-            ← Назад до категорій
-          </button>
-        )}
-      </div>
-
-      {/* Category listing (Bento Grid) */}
-      {activeCategory === null ? (
-        <motion.div
-          initial="hidden"
-          animate="show"
-          variants={{
-            hidden: { opacity: 0 },
-            show: {
-              opacity: 1,
-              transition: { staggerChildren: 0.08 }
-            }
-          }}
-          className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"
+        {/* Сегментовані вкладки категорій з кольоровим кодуванням */}
+        <div
+          role="tablist"
+          aria-label="Категорії вітрини POS"
+          className="flex flex-wrap items-center gap-2"
         >
-          {/* Devices Category Card (Wide) */}
-          <motion.div
-            variants={{
-              hidden: { opacity: 0, y: 15 },
-              show: { opacity: 1, y: 0 }
-            }}
-            whileHover={{ scale: 1.02, y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setActiveCategory("device")}
-            className="md:col-span-2 cursor-pointer relative overflow-hidden rounded-3xl min-h-[160px] bg-cyan text-white p-5 flex flex-col justify-between shadow-sm transition-all duration-300 group"
-          >
-            <div className="absolute right-4 bottom-2 opacity-15 transform translate-y-1 translate-x-1 group-hover:scale-110 transition-transform duration-300">
-              <IconDevice size={130} />
-            </div>
-            <span className="bg-surface/25 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full w-max">
-              {inStockDevicesCount} шт. в наявності
-            </span>
-            <div>
-              <h3 className="text-xl font-bold tracking-tight">Техніка</h3>
-              <p className="text-xs text-white/80 mt-1">Телефони, планшети, унікальні IMEI товари</p>
-            </div>
-          </motion.div>
+          {CATEGORY_TABS.map((tab) => {
+            const isSelected = activeCategory === tab.id;
+            const count = counts[tab.id];
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setActiveCategory(tab.id)}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-sm font-semibold transition-all cursor-pointer",
+                  isSelected
+                    ? tab.activeClass
+                    : "border-border bg-elevated text-ink hover:border-border-strong hover:bg-hover",
+                )}
+              >
+                {!isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className={cn("size-2 rounded-full shrink-0", tab.dotClass)}
+                  />
+                )}
+                <span>{tab.label}</span>
+                <span
+                  className={cn(
+                    "rounded-[var(--radius-xs)] px-1.5 py-0.5 text-xs font-semibold tabular",
+                    isSelected ? tab.countActiveClass : tab.countIdleClass,
+                  )}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-          {/* Accessories Category Card */}
-          <motion.div
-            variants={{
-              hidden: { opacity: 0, y: 15 },
-              show: { opacity: 1, y: 0 }
-            }}
-            whileHover={{ scale: 1.02, y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setActiveCategory("accessory")}
-            className="cursor-pointer relative overflow-hidden rounded-3xl min-h-[160px] bg-violet text-white p-5 flex flex-col justify-between shadow-sm transition-all duration-300 group"
-          >
-            <div className="absolute right-3 bottom-1 opacity-20 group-hover:scale-110 transition-transform duration-300">
-              <IconAccessory size={95} />
-            </div>
-            <span className="bg-surface/25 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full w-max">
-              Активні товари
-            </span>
-            <div>
-              <h3 className="text-lg font-bold tracking-tight">Аксесуари</h3>
-              <p className="text-[11px] text-white/85 mt-1">Скла, кабелі, чохли</p>
-            </div>
-          </motion.div>
-
-          {/* Parts Category Card */}
-          <motion.div
-            variants={{
-              hidden: { opacity: 0, y: 15 },
-              show: { opacity: 1, y: 0 }
-            }}
-            whileHover={{ scale: 1.02, y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setActiveCategory("part")}
-            className="cursor-pointer relative overflow-hidden rounded-3xl min-h-[160px] bg-amber text-white p-5 flex flex-col justify-between shadow-sm transition-all duration-300 group"
-          >
-            <div className="absolute right-3 bottom-1 opacity-20 group-hover:scale-110 transition-transform duration-300">
-              <IconBox size={95} />
-            </div>
-            <span className="bg-surface/25 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full w-max">
-              Склад деталей
-            </span>
-            <div>
-              <h3 className="text-lg font-bold tracking-tight">Запчастини</h3>
-              <p className="text-[11px] text-white/85 mt-1">Окремий продаж деталей клієнту</p>
-            </div>
-          </motion.div>
-
-          {/* Services Category Card (Wide) */}
-          <motion.div
-            variants={{
-              hidden: { opacity: 0, y: 15 },
-              show: { opacity: 1, y: 0 }
-            }}
-            whileHover={{ scale: 1.02, y: -3 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setActiveCategory("service")}
-            className="md:col-span-2 cursor-pointer relative overflow-hidden rounded-3xl min-h-[160px] bg-emerald text-white p-5 flex flex-col justify-between shadow-sm transition-all duration-300 group"
-          >
-            <div className="absolute right-4 bottom-2 opacity-20 group-hover:scale-110 transition-transform duration-300">
-              <IconRepair size={115} />
-            </div>
-            <span className="bg-surface/25 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-full w-max">
-              {activeServicesCount} послуг в каталозі
-            </span>
-            <div>
-              <h3 className="text-xl font-bold tracking-tight">Послуги</h3>
-              <p className="text-xs text-white/85 mt-1">Роботи з наклеювання, чищення та налаштування</p>
-            </div>
-          </motion.div>
-
-        </motion.div>
-      ) : (
-        /* Category's Products view */
-        <div className="space-y-4">
-          
-          {/* Search Input for items */}
-          <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary">
-              <IconSearch size={15} />
-            </span>
-            <input
-              type="text"
-              placeholder="Пошук за назвою, брендом, моделлю чи кодом..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-warm-border bg-surface pl-9 pr-4 py-3 text-sm text-text-primary outline-none focus:border-violet/40"
-            />
-          </div>
-
-          {/* Accessory Subcategories */}
-          {activeCategory === "accessory" && (
-            <div className="flex flex-wrap gap-2 mb-2">
-              {[{ value: "all", label: "Всі" }, ...optionsOf(accessoryType)].map((sub) => (
+        {/* Підкатегорії для вкладки «Аксесуари» */}
+        {activeCategory === "accessory" && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+            {[{ value: "all", label: "Усі типи" }, ...optionsOf(accessoryType)].map((sub) => {
+              const active = activeAccessoryCategory === sub.value;
+              return (
                 <button
                   key={sub.value}
+                  type="button"
                   onClick={() => setActiveAccessoryCategory(sub.value)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
-                    activeAccessoryCategory === sub.value
-                      ? "bg-violet text-white shadow-sm"
-                      : "bg-surface border border-warm-border text-text-secondary hover:text-text-primary hover:border-violet/30"
-                  }`}
+                  className={cn(
+                    "rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                    active
+                      ? "border-accent bg-accent text-on-accent shadow-xs"
+                      : "border-border bg-elevated text-muted hover:border-accent/40 hover:bg-accent-subtle hover:text-accent-ink",
+                  )}
                 >
                   {sub.label}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── Сітка великих читабельних карток (2 колонки) ── */}
+      {filteredCatalogEntries.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-[var(--radius-lg)] border border-dashed border-border bg-surface py-16 px-4 text-center">
+          <p className="text-base font-semibold text-ink">Нічого не знайдено</p>
+          <p className="mt-1 text-sm text-muted">
+            Спробуй інший запит або перемкни вкладку категорії вище
+          </p>
+          {(searchQuery || activeCategory !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setActiveCategory("all");
+                setActiveAccessoryCategory("all");
+              }}
+              className="mt-3.5 rounded-[var(--radius-md)] border border-border bg-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-hover transition-colors cursor-pointer"
+            >
+              Скинути фільтри
+            </button>
           )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 max-h-[calc(100vh-14.5rem)] overflow-y-auto pr-1 pb-3">
+          {filteredCatalogEntries.map((entry) => {
+            const style = TYPE_STYLE[entry.itemType];
+            const lowStock =
+              entry.stock !== null && entry.stock <= 2 && entry.itemType !== "device";
 
-          {/* Grid display of filtered items */}
-          {filteredCatalogItems.length === 0 ? (
-            <div className="card text-center py-16 text-xs text-text-secondary/50 italic bg-surface border-warm-border/50">
-              Товарів у цій категорії не знайдено.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-              {filteredCatalogItems.map((item) => {
-                const hasPhoto = !!(item.photo_urls && item.photo_urls.length > 0);
-                const photoUrl = hasPhoto && item.photo_urls ? item.photo_urls[0] : "";
-                
-                // Safe fields casting
-                let displayName = "";
-                let displayImei = "";
-                let displaySku = "";
-                let displayStock: number | null = null;
-                let displayPrice = 0;
-
-                if (activeCategory === "device") {
-                  const dev = item as Device;
-                  displayName = `${dev.brand || ""} ${dev.model || ""}`.trim() || "Пристрій";
-                  displayImei = dev.imei || "";
-                  displayPrice = dev.price;
-                } else if (activeCategory === "accessory") {
-                  const acc = item as Accessory;
-                  displayName = acc.name;
-                  displaySku = acc.sku || "";
-                  displayStock = acc.stock;
-                  displayPrice = acc.price;
-                } else if (activeCategory === "part") {
-                  const prt = item as Part;
-                  displayName = prt.name;
-                  displaySku = prt.sku || "";
-                  displayStock = prt.stock;
-                  displayPrice = prt.price || 0;
-                } else if (activeCategory === "service") {
-                  const srv = item as Service;
-                  displayName = srv.name;
-                  displayPrice = srv.price;
-                }
-
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => addToCart(item, activeCategory)}
-                    className="cursor-pointer border border-warm-border/50 bg-surface hover:border-violet/30 hover:shadow-md rounded-xl p-3 flex flex-col justify-between gap-3 transition-all duration-200 group relative overflow-hidden active:scale-[0.97]"
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                onClick={() => addToCart(entry.item, entry.itemType)}
+                className={cn(
+                  "btn-press group flex flex-col justify-between gap-3.5 rounded-[var(--radius-lg)] border p-4 text-left transition-all duration-150 cursor-pointer",
+                  entry.inCartQty > 0
+                    ? "border-accent bg-accent-subtle/40 shadow-xs"
+                    : cn(
+                        "border-border bg-surface hover:bg-elevated hover:shadow-xs",
+                        style.hoverBorderClass,
+                      ),
+                )}
+              >
+                {/* Верхній рядок: Семантичний бейдж категорії + Залишок / У кошику */}
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span
+                    className={cn(
+                      "rounded-[var(--radius-xs)] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider",
+                      style.badgeClass,
+                    )}
                   >
-                    {/* Product Visual element */}
-                    <div className={`w-full h-32 rounded-xl flex items-center justify-center overflow-hidden border border-warm-border/20 relative ${
-                      hasPhoto ? "bg-warm-surface" : 
-                      activeCategory === "device" ? "bg-cyan/10 text-cyan" :
-                      activeCategory === "accessory" ? "bg-gradient-to-br from-violet/10 to-iris/5 text-violet" :
-                      activeCategory === "part" ? "bg-amber/10 text-amber" : 
-                      "bg-emerald/10 text-emerald"
-                    }`}>
-                      {hasPhoto ? (
-                        <img
-                          src={photoUrl}
-                          alt={displayName}
-                          className="w-full h-full object-cover group-hover:scale-[1.01] transition-transform duration-300 ease-out"
-                        />
-                      ) : (
-                        <div className="group-hover:scale-110 transition-transform duration-300">
-                          {activeCategory === "device" ? <IconDevice size={45} /> :
-                           activeCategory === "accessory" ? <IconAccessory size={45} /> :
-                           activeCategory === "part" ? <IconBox size={45} /> : <IconRepair size={45} />}
-                        </div>
-                      )}
+                    {style.label}
+                  </span>
 
-                      {/* Quantity / stock indicators */}
-                      {displayStock !== null && (
-                        <span className={`absolute right-2 bottom-2 text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                          displayStock <= 2 ? "bg-rose/10 text-rose" : "bg-emerald/10 text-emerald"
-                        }`}>
-                          Стік: {displayStock} шт
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Info details */}
-                    <div className="flex-1 flex flex-col justify-between">
-                      <div>
-                        <h4
-                          title={displayName}
-                          className="text-xs font-bold text-text-primary leading-snug break-words"
-                        >
-                          {displayName}
-                        </h4>
-                        {displayImei && (
-                          <p className="text-[9px] text-text-secondary font-mono mt-1 truncate">
-                            IMEI: {displayImei}
-                          </p>
+                  <div className="flex items-center gap-1.5">
+                    {entry.inCartQty > 0 && (
+                      <span className="rounded-[var(--radius-xs)] bg-accent px-2 py-0.5 text-xs font-semibold tabular text-on-accent">
+                        У кошику ×{entry.inCartQty}
+                      </span>
+                    )}
+                    {entry.stock !== null && entry.itemType !== "device" && (
+                      <span
+                        className={cn(
+                          "rounded-[var(--radius-xs)] px-2 py-0.5 text-xs font-semibold tabular",
+                          lowStock
+                            ? "bg-warning-subtle text-warning"
+                            : "bg-success-subtle text-success",
                         )}
-                        {displaySku && (
-                          <p className="text-[9px] text-text-secondary mt-1 truncate">
-                            SKU: {displaySku}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-iris/5">
-                        <span className="text-xs font-extrabold text-violet">
-                          {displayPrice} ₴
-                        </span>
-                        <span className="text-[10px] text-violet font-semibold bg-violet/5 rounded-lg px-2.5 py-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity duration-200">
-                          + Додати
-                        </span>
-                      </div>
-                    </div>
+                      >
+                        {entry.stock} шт
+                      </span>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+
+                {/* Середній рядок: Фото (56×56, якщо є) + Велика назва + IMEI/SKU */}
+                <div className="flex items-start gap-3.5 w-full min-w-0">
+                  {entry.photoUrl && (
+                    <img
+                      src={entry.photoUrl}
+                      alt={entry.displayName}
+                      className="size-14 shrink-0 rounded-[var(--radius-md)] border border-border object-cover bg-elevated"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p
+                      title={entry.displayName}
+                      className="line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-accent-ink transition-colors"
+                    >
+                      {entry.displayName}
+                    </p>
+                    {entry.imei && (
+                      <p className="mt-1 truncate font-mono text-xs text-muted">
+                        IMEI: {entry.imei}
+                      </p>
+                    )}
+                    {entry.sku && (
+                      <p className="mt-1 truncate font-mono text-xs text-muted">
+                        SKU: {entry.sku}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Нижній рядок: Велика ціна + Кольорова кнопка додавання */}
+                <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-3 w-full">
+                  <span className="font-display text-lg font-bold tabular text-ink">
+                    {uah(entry.price)}
+                  </span>
+
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-[var(--radius-md)] px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                      style.actionIdleClass,
+                      style.actionHoverClass,
+                    )}
+                  >
+                    <IconPlus size={14} />
+                    Додати
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

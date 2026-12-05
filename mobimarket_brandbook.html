@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>МобіМаркет — Брендбук та візуальний гайд</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --mm-bg: #F6F8FC;
+      --mm-surface: #FFFFFF;
+      --mm-shell: #EDF1FA;
+      --mm-border: #DDE4F0;
+      --mm-ink: #0B1220;
+      --mm-muted: #475569;
+      --mm-blue: #1338BE;
+      --mm-blue-vivid: #0B5FFF;
+      --mm-blue-deep: #0B1D6B;
+      --mm-blue-tint: #EEF3FF;
+      --mm-lime: #93C901;
+      --mm-lime-vivid: #A4DC0B;
+      --mm-lime-tint: #F1F8DC;
+      --mm-success: #16A34A;
+      --mm-danger: #DC2626;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--mm-bg);
+      color: var(--mm-ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-display {
+      font-family: 'Unbounded', sans-serif;
+      letter-spacing: -0.02em;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--mm-border);
+      margin-bottom: 36px;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-family: 'Unbounded', sans-serif;
+      font-weight: 700;
+      font-size: 20px;
+      color: var(--mm-ink);
+    }
+
+    .brand-desc {
+      font-size: 12px;
+      color: var(--mm-muted);
+      font-weight: 500;
+    }
+
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-family: 'Onest', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.18s ease;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      background: var(--mm-blue);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--mm-blue-vivid); }
+
+    .btn-secondary {
+      background: var(--mm-surface);
+      color: var(--mm-ink);
+      border-color: var(--mm-border);
+    }
+    .btn-secondary:hover { border-color: var(--mm-blue); color: var(--mm-blue); }
+
+    /* Hero Cover */
+    .hero {
+      background: var(--mm-blue-deep);
+      color: #FFFFFF;
+      border-radius: 28px;
+      padding: 44px;
+      margin-bottom: 40px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--mm-lime);
+      color: var(--mm-ink);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .hero h1 {
+      font-family: 'Unbounded', sans-serif;
+      font-size: clamp(28px, 4vw, 42px);
+      font-weight: 800;
+      line-height: 1.15;
+      margin-bottom: 14px;
+      max-width: 780px;
+    }
+
+    .hero p {
+      color: rgba(255, 255, 255, 0.8);
+      font-size: 16px;
+      max-width: 680px;
+      margin-bottom: 28px;
+    }
+
+    .hero-meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      padding-top: 22px;
+    }
+
+    .hero-meta-item span {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.6);
+      margin-bottom: 4px;
+    }
+
+    .hero-meta-item strong {
+      font-size: 14px;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    /* Section Headings */
+    .section {
+      margin-bottom: 48px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .section-num {
+      font-family: 'Unbounded', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--mm-blue);
+      background: var(--mm-blue-tint);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .section-title {
+      font-family: 'Unbounded', sans-serif;
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--mm-ink);
+    }
+
+    /* Cards & Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--mm-surface);
+      border: 1px solid var(--mm-border);
+      border-radius: 22px;
+      padding: 26px;
+    }
+
+    .card-soft {
+      background: var(--mm-shell);
+      border-radius: 22px;
+      padding: 10px;
+    }
+
+    .card-soft-inner {
+      background: var(--mm-surface);
+      border-radius: 16px;
+      padding: 22px;
+      border: 1px solid var(--mm-border);
+    }
+
+    /* Logo Showcase */
+    .logo-stage {
+      border-radius: 16px;
+      padding: 36px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      border: 1px solid var(--mm-border);
+    }
+
+    .logo-stage.light { background: var(--mm-bg); }
+    .logo-stage.dark { background: var(--mm-blue-deep); border-color: transparent; }
+
+    .rules-list {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+      font-size: 13.5px;
+      color: var(--mm-muted);
+    }
+
+    .rules-list li strong { color: var(--mm-ink); }
+
+    /* Color Swatches */
+    .ratio-bar {
+      display: flex;
+      height: 16px;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      border: 1px solid var(--mm-border);
+    }
+    .ratio-70 { width: 70%; background: #F6F8FC; }
+    .ratio-22 { width: 22%; background: #1338BE; }
+    .ratio-8  { width: 8%;  background: #93C901; }
+
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 14px;
+    }
+
+    .swatch {
+      background: var(--mm-surface);
+      border: 1px solid var(--mm-border);
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .swatch:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 18px rgba(11, 18, 32, 0.06);
+    }
+
+    .swatch-color {
+      height: 82px;
+      border-bottom: 1px solid var(--mm-border);
+      position: relative;
+    }
+
+    .swatch-copy-hint {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.9);
+      color: var(--mm-ink);
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .swatch:hover .swatch-copy-hint { opacity: 1; }
+
+    .swatch-info {
+      padding: 12px 14px;
+    }
+
+    .swatch-name {
+      font-weight: 700;
+      font-size: 13px;
+      margin-bottom: 2px;
+    }
+
+    .swatch-hex {
+      font-family: 'Unbounded', sans-serif;
+      font-size: 12px;
+      color: var(--mm-blue);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .swatch-role {
+      font-size: 11.5px;
+      color: var(--mm-muted);
+    }
+
+    /* Contrast Box */
+    .contrast-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+
+    .contrast-box {
+      border-radius: 14px;
+      padding: 16px;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Typography */
+    .type-sample {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--mm-border);
+    }
+    .type-sample:last-child { border-bottom: none; padding-bottom: 0; }
+    .type-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--mm-muted);
+      margin-bottom: 6px;
+    }
+
+    /* Static Creative Wireframes */
+    .creative-frame {
+      background: var(--mm-bg);
+      border: 1px solid var(--mm-border);
+      border-radius: 20px;
+      aspect-ratio: 4 / 5;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .creative-tag {
+      display: inline-block;
+      background: var(--mm-lime);
+      color: var(--mm-ink);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .creative-h {
+      font-family: 'Unbounded', sans-serif;
+      font-size: 17px;
+      font-weight: 800;
+      line-height: 1.2;
+      margin: 10px 0 6px;
+      color: var(--mm-ink);
+    }
+
+    .creative-sub {
+      font-size: 11.5px;
+      color: var(--mm-muted);
+      line-height: 1.4;
+    }
+
+    .creative-mid {
+      background: #FFFFFF;
+      border: 1px solid var(--mm-border);
+      border-radius: 14px;
+      padding: 12px;
+      margin: 10px 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .mini-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      padding: 6px 8px;
+      background: var(--mm-bg);
+      border-radius: 8px;
+    }
+
+    .price-pill {
+      background: var(--mm-blue);
+      color: #FFFFFF;
+      font-family: 'Unbounded', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .creative-cta {
+      background: var(--mm-blue);
+      color: #FFFFFF;
+      text-align: center;
+      padding: 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--mm-ink);
+      color: #FFFFFF;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; }
+
+    @media print {
+      .topbar-actions, .toast { display: none !important; }
+      body { background: #FFFFFF; }
+      .section { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="brand-lockup">
+        <svg width="52" height="36" viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="mm-top" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#93C901" />
+              <stop offset="100%" stop-color="#1338BE" />
+            </linearGradient>
+          </defs>
+          <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-top)" stroke-width="2.5" />
+          <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901" />
+          <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE" />
+        </svg>
+        <div>
+          <div class="brand-title">МобіМаркет</div>
+          <div class="brand-desc">техніка <span style="color:#93C901">•</span> аксесуари <span style="color:#93C901">•</span> ремонт</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary" onclick="downloadLogoSVG()">⬇ Знак MM (SVG)</button>
+        <button class="btn btn-secondary" onclick="downloadFullLogoSVG()">⬇ Повне лого з текстом (SVG)</button>
+        <button class="btn btn-primary" onclick="window.print()">🖨 Зберегти як PDF</button>
+      </div>
+    </header>
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-badge">Brandbook &amp; Visual Guide · v1.0</div>
+      <h1>Техніка, яка працює на вас</h1>
+      <p>
+        Візуальний стандарт бренду «МобіМаркет» для створення статичних рекламних креативів, оформлення соцмереж та цифрової вітрини.
+        Баланс технологічної чистоти, довіри живого сервісу та енергійного фокусу на вигоді.
+      </p>
+      <div class="hero-meta">
+        <div class="hero-meta-item">
+          <span>Архетип бренду</span>
+          <strong>Розумний техно-партнер + Чесний майстер</strong>
+        </div>
+        <div class="hero-meta-item">
+          <span>Ключові гарантії</span>
+          <strong>3 міс. на техніку · 6 міс. на аксесуари</strong>
+        </div>
+        <div class="hero-meta-item">
+          <span>Адреса та графік</span>
+          <strong>м. Березівка, пров. Шевченка 4 · Пн–Сб 9:00–18:00</strong>
+        </div>
+        <div class="hero-meta-item">
+          <span>Телефон</span>
+          <strong class="tabular">+380 96 795 34 88</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01. Logo -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-num">01</span>
+        <h2 class="section-title">Логотип і правила використання</h2>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="logo-stage light">
+            <div class="brand-lockup">
+              <svg width="64" height="44" viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="mm-l1" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#93C901" />
+                    <stop offset="100%" stop-color="#1338BE" />
+                  </linearGradient>
+                </defs>
+                <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-l1)" stroke-width="2.5" />
+                <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901" />
+                <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE" />
+              </svg>
+              <div>
+                <div class="brand-title" style="font-size:22px;">МобіМаркет</div>
+                <div class="brand-desc">техніка <span style="color:#93C901">•</span> аксесуари <span style="color:#93C901">•</span> ремонт</div>
+              </div>
+            </div>
+          </div>
+          <ul class="rules-list">
+            <li><strong>Світлий фон:</strong> слово «МобіМаркет» у кольорі <code>#0B1220</code>, дескриптор — <code>#475569</code>.</li>
+            <li><strong>Охоронне поле:</strong> мінімум 0.5 висоти емблеми <code>MM</code> з кожного боку.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="logo-stage dark">
+            <div class="brand-lockup">
+              <svg width="64" height="44" viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="mm-l2" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#93C901" />
+                    <stop offset="100%" stop-color="#1338BE" />
+                  </linearGradient>
+                </defs>
+                <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-l2)" stroke-width="2.5" />
+                <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901" />
+                <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE" />
+              </svg>
+              <div>
+                <div class="brand-title" style="font-size:22px; color:#FFFFFF;">МобіМаркет</div>
+                <div class="brand-desc" style="color:rgba(255,255,255,0.75);">техніка <span style="color:#93C901">•</span> аксесуари <span style="color:#93C901">•</span> ремонт</div>
+              </div>
+            </div>
+          </div>
+          <ul class="rules-list">
+            <li><strong>Темний фон (#0B1D6B):</strong> біла капсула всередині рамки <code>MM</code> <strong>завжди зберігається</strong>.</li>
+            <li><strong>Заборонено:</strong> змінювати пропорції, перефарбовувати літери <code>M</code>, додавати тіні до знака.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02. Colors -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-num">02</span>
+        <h2 class="section-title">Кольорова система (70 / 22 / 8)</h2>
+      </div>
+
+      <div class="card" style="margin-bottom: 20px;">
+        <p style="font-size:13.5px; color:var(--mm-muted); margin-bottom:12px;">
+          Натисніть на будь-який колір, щоб скопіювати HEX-код. Дотримуйтеся пропорції: <strong>70% повітря (світлий фон)</strong> · <strong>22% кобальт (дія, ціна, довіра)</strong> · <strong>8% лайм (вигода, фокус)</strong>.
+        </p>
+        <div class="ratio-bar" title="70% Світлий фон / 22% Кобальт / 8% Лайм">
+          <div class="ratio-70"></div>
+          <div class="ratio-22"></div>
+          <div class="ratio-8"></div>
+        </div>
+
+        <div class="swatches">
+          <div class="swatch" onclick="copyHex('#F6F8FC')">
+            <div class="swatch-color" style="background:#F6F8FC;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Ice Off-White</div>
+              <div class="swatch-hex">#F6F8FC</div>
+              <div class="swatch-role">Основний фон креативів</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#FFFFFF')">
+            <div class="swatch-color" style="background:#FFFFFF;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Pure Surface</div>
+              <div class="swatch-hex">#FFFFFF</div>
+              <div class="swatch-role">Картки товарів, чисті блоки</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#EDF1FA')">
+            <div class="swatch-color" style="background:#EDF1FA;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Soft Shell</div>
+              <div class="swatch-hex">#EDF1FA</div>
+              <div class="swatch-role">Рамки (bezel), чіпи характеристик</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#1338BE')">
+            <div class="swatch-color" style="background:#1338BE;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Cobalt Blue</div>
+              <div class="swatch-hex">#1338BE</div>
+              <div class="swatch-role">Кнопки CTA, цінники, акценти</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#0B1D6B')">
+            <div class="swatch-color" style="background:#0B1D6B;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Deep Cobalt</div>
+              <div class="swatch-hex">#0B1D6B</div>
+              <div class="swatch-role">Темні якірні плашки, футер</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#93C901')">
+            <div class="swatch-color" style="background:#93C901;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Electric Lime</div>
+              <div class="swatch-hex">#93C901</div>
+              <div class="swatch-role">Стікери вигоди, галочки, бейджі</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#F1F8DC')">
+            <div class="swatch-color" style="background:#F1F8DC;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Lime Soft</div>
+              <div class="swatch-hex">#F1F8DC</div>
+              <div class="swatch-role">Підкладка під Trade-In / акції</div>
+            </div>
+          </div>
+
+          <div class="swatch" onclick="copyHex('#0B1220')">
+            <div class="swatch-color" style="background:#0B1220;"><span class="swatch-copy-hint">Копіювати</span></div>
+            <div class="swatch-info">
+              <div class="swatch-name">Ink Primary</div>
+              <div class="swatch-hex">#0B1220</div>
+              <div class="swatch-role">Заголовки та текст на лаймі</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Contrast Rules -->
+        <div class="contrast-grid">
+          <div class="contrast-box" style="background:#93C901; color:#0B1220;">
+            <span>✓ Темний текст #0B1220 на лаймі</span>
+            <span>ПРАВИЛЬНО</span>
+          </div>
+          <div class="contrast-box" style="background:#93C901; color:#FFFFFF;">
+            <span>✕ Білий текст на лаймі</span>
+            <span>ЗАБОРОНЕНО</span>
+          </div>
+          <div class="contrast-box" style="background:#1338BE; color:#FFFFFF;">
+            <span>✓ Білий текст #FFFFFF на кобальті</span>
+            <span>ПРАВИЛЬНО</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03. Typography -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-num">03</span>
+        <h2 class="section-title">Типографіка</h2>
+      </div>
+      <div class="card">
+        <div class="type-sample">
+          <div class="type-label">Display / Заголовки та ціни — Unbounded (Bold 700 / ExtraBold 800)</div>
+          <div class="font-display" style="font-size:30px; font-weight:800; line-height:1.15;">
+            Енергія, яка завжди з тобою · 4 700 ₴
+          </div>
+        </div>
+        <div class="type-sample">
+          <div class="type-label">Body / Підзаголовки та характеристики — Onest (Regular 400 / SemiBold 600 / Bold 700)</div>
+          <div style="font-size:16px; color:var(--mm-muted);">
+            Перевірені смартфони, ноутбуки й аксесуари з гарантією 3 місяці, оплатою частинами monobank на 6 платежів та чесним Trade-In.
+          </div>
+        </div>
+        <div class="type-sample">
+          <div class="type-label">Заборонені шрифти</div>
+          <div style="font-size:14px; color:var(--mm-danger); font-weight:600;">
+            Не використовувати: Inter, Roboto, Arial, Helvetica, Times New Roman.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04. Static Creatives Blueprint -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-num">04</span>
+        <h2 class="section-title">Композиційні схеми 3 статичних креативів (4:5)</h2>
+      </div>
+      <div class="grid-3">
+        <!-- Creative 1 -->
+        <div class="card-soft">
+          <div class="creative-frame">
+            <div>
+              <span class="creative-tag">В наявності · Гарантія 6 міс.</span>
+              <div class="creative-h">Енергія, яка завжди з тобою</div>
+              <div class="creative-sub">Proove та HOCO: від MagSafe 5 000 mAh до 100W для ноутбука</div>
+            </div>
+            <div class="creative-mid">
+              <div class="mini-row"><span><strong>Proove Giant 100W</strong> 40 000 mAh</span><span class="price-pill tabular">4 700 ₴</span></div>
+              <div class="mini-row"><span><strong>Proove Illuminator 2</strong> 30 000 mAh</span><span class="price-pill tabular">2 800 ₴</span></div>
+              <div class="mini-row"><span><strong>Hoco J156B</strong> 30 000 mAh + 4 кабелі</span><span class="price-pill tabular">2 300 ₴</span></div>
+              <div class="mini-row"><span><strong>Hoco Q44 / Q32</strong> MagSafe</span><span class="price-pill tabular">від 1 400 ₴</span></div>
+            </div>
+            <div class="creative-cta">Замовити павербанк ↗</div>
+          </div>
+        </div>
+
+        <!-- Creative 2 -->
+        <div class="card-soft">
+          <div class="creative-frame" style="background: linear-gradient(160deg, #F1F8DC 0%, #FFFFFF 48%, #EEF3FF 100%);">
+            <div>
+              <span class="creative-tag">Швидкий викуп та Trade-In</span>
+              <div class="creative-h">Онови смартфон без ризиків барахолок</div>
+              <div class="creative-sub">Оцінка за 15 хв · Миттєвий викуп або обмін на перевірені моделі</div>
+            </div>
+            <div class="creative-mid">
+              <div class="mini-row"><span>1. Ваш старий смартфон</span><span style="font-weight:700; color:#1338BE;">Оцінка 15 хв</span></div>
+              <div class="mini-row"><span>2. Діагностика + гарантія</span><span style="font-weight:700; color:#16A34A;">✓ Перевірено</span></div>
+              <div class="mini-row"><span>3. Оплата частинами</span><span style="font-weight:700; color:#0B1220;">monobank 6 міс.</span></div>
+            </div>
+            <div class="creative-cta">Оцінити мій пристрій ↗</div>
+          </div>
+        </div>
+
+        <!-- Creative 3 -->
+        <div class="card-soft">
+          <div class="creative-frame" style="background:#0B1D6B; color:#FFFFFF; border-color:transparent;">
+            <div>
+              <span class="creative-tag">Онлайн-вітрина та соцмережі</span>
+              <div class="creative-h" style="color:#FFFFFF;">Весь МобіМаркет — у твоєму смартфоні</div>
+              <div class="creative-sub" style="color:rgba(255,255,255,0.75);">Каталог 24/7, свіжі надходження, Trade-In і live-трекінг ремонту</div>
+            </div>
+            <div class="creative-mid" style="background:rgba(255,255,255,0.08); border-color:rgba(255,255,255,0.16); color:#FFFFFF;">
+              <div class="mini-row" style="background:rgba(255,255,255,0.1); color:#FFFFFF;"><span>🌐 Сайт / Каталог</span><span>[домен]</span></div>
+              <div class="mini-row" style="background:rgba(255,255,255,0.1); color:#FFFFFF;"><span>📸 Instagram</span><span>[@нік]</span></div>
+              <div class="mini-row" style="background:rgba(255,255,255,0.1); color:#FFFFFF;"><span>✈️ Telegram</span><span>[@канал]</span></div>
+            </div>
+            <div class="creative-cta" style="background:#93C901; color:#0B1220;">Підписатися та перейти ↗</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast">Скопійовано!</div>
+
+  <script>
+    function copyHex(hex) {
+      navigator.clipboard.writeText(hex);
+      const t = document.getElementById('toast');
+      t.textContent = 'Скопійовано: ' + hex;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 1600);
+    }
+
+    function downloadLogoSVG() {
+      const svg = `<svg width="256" height="176" viewBox="0 0 64 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="mm-grad" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C901"/>
+      <stop offset="100%" stop-color="#1338BE"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-grad)" stroke-width="2.5"/>
+  <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901"/>
+  <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE"/>
+</svg>`;
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mobimarket-logo-mm.svg';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadFullLogoSVG() {
+      const svg = `<svg width="380" height="64" viewBox="0 0 380 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Onest:wght@500;700&amp;family=Unbounded:wght@700;800&amp;display=swap');
+    </style>
+    <linearGradient id="mm-grad-full" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C901"/>
+      <stop offset="100%" stop-color="#1338BE"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2, 10)">
+    <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-grad-full)" stroke-width="2.5"/>
+    <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901"/>
+    <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE"/>
+  </g>
+  <text x="80" y="34" font-family="'Unbounded', 'Onest', 'Segoe UI', sans-serif" font-size="25" font-weight="800" letter-spacing="-0.5" fill="#0B1220">МобіМаркет</text>
+  <text x="81" y="52" font-family="'Onest', 'Segoe UI', sans-serif" font-size="13.5" font-weight="500" letter-spacing="0.3" fill="#475569">техніка <tspan fill="#93C901" font-weight="700">•</tspan> аксесуари <tspan fill="#93C901" font-weight="700">•</tspan> ремонт</text>
+</svg>`;
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mobimarket-logo-full-light.svg';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>

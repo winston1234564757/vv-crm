@@ -13,10 +13,10 @@ interface CashRegister {
 
 const initialState = { success: false, error: "" };
 
-export function TransferForm({ 
-  cashRegisters, 
-  onSuccess 
-}: { 
+export function TransferForm({
+  cashRegisters,
+  onSuccess
+}: {
   cashRegisters: CashRegister[];
   safes?: unknown[];
   onSuccess: () => void;

@@ -1,20 +1,20 @@
 "use server";
 import { requireRole } from "@/lib/utils/rbac";
-import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseError } from "@/lib/utils/errors";
+import {
+  normalizeOldPriceForPrice,
+  optionalOldPriceFormSchema,
+  optionalPromoBadgeFormSchema,
+} from "@/lib/validation/storefront-promo";
 import type { ActionState } from "./types";
 import type { Database } from "@/types/database";
-import { SupabaseClient } from "@supabase/supabase-js";
 import { uploadMediaFiles } from "@/lib/supabase/storage";
 
 type DeviceUpdate = Database["public"]["Tables"]["devices"]["Update"];
-type AccessoryInsert = Database["public"]["Tables"]["accessories"]["Insert"];
-type AccessoryUpdate = Database["public"]["Tables"]["accessories"]["Update"];
-type ServiceInsert = Database["public"]["Tables"]["services"]["Insert"];
-type ServiceUpdate = Database["public"]["Tables"]["services"]["Update"];
 
 
 const deviceSchema = z.object({
@@ -47,7 +47,10 @@ const deviceSchema = z.object({
     })
   ).optional().default([]),
   description: z.string().nullable().optional(),
-  is_visible: z.coerce.boolean().optional().default(false),
+  is_visible: z.coerce.boolean().optional().default(true),
+  old_price: optionalOldPriceFormSchema,
+  promo_badge: optionalPromoBadgeFormSchema,
+  is_featured: z.coerce.boolean().optional().default(false),
   source: z.enum(["supplier", "trade_in", "buyout", "olx", "customer_return"]).optional().default("supplier"),
   source_reference: z.string().nullable().optional(),
   purchased_from: z.string().nullable().optional(),
@@ -57,6 +60,7 @@ const deviceSchema = z.object({
   accessories_included: z.string().nullable().optional(),
   serial_number: z.string().nullable().optional(),
   warehouse_location: z.string().nullable().optional(),
+  warranty_months: z.coerce.number().int().min(0, "Гарантія не може бути від'ємною").max(60).optional().default(3),
   photo_urls: z.array(z.string()).optional().default([]),
 });
 
@@ -92,6 +96,9 @@ export async function createDevice(prevState: ActionState | null, formData: Form
       repair_parts_replaced: parsedParts,
       description: formData.get("description") || null,
       is_visible: formData.get("is_visible") === "true",
+      old_price: formData.get("old_price") ?? null,
+      promo_badge: formData.get("promo_badge") ?? null,
+      is_featured: formData.get("is_featured") === "true",
       source: formData.get("source") || "supplier",
       source_reference: formData.get("source_reference") || null,
       purchased_from: formData.get("purchased_from") || null,
@@ -101,15 +108,32 @@ export async function createDevice(prevState: ActionState | null, formData: Form
       accessories_included: formData.get("accessories_included") || null,
       serial_number: formData.get("serial_number") || null,
       warehouse_location: formData.get("warehouse_location") || null,
+      warranty_months: formData.has("warranty_months") ? formData.get("warranty_months") : 3,
       photo_urls: [], // will be handled after parsing
     };
 
     const parsed = deviceSchema.parse(data);
 
-    // Upload photos if any
+    // Read directly-uploaded photo URLs (high-res, bypassing 4MB Server Action body limit)
+    const rawPhotoUrlsJson = formData.get("photo_urls_json");
+    if (typeof rawPhotoUrlsJson === "string" && rawPhotoUrlsJson.trim() !== "") {
+      try {
+        const list = JSON.parse(rawPhotoUrlsJson) as unknown;
+        if (Array.isArray(list)) {
+          parsed.photo_urls = list.filter(
+            (u): u is string => typeof u === "string" && u.trim().length > 0,
+          );
+        }
+      } catch {
+        // Ignore malformed JSON and fallback to file upload
+      }
+    }
+
+    // Upload photos if any were attached directly to FormData
     const photoFiles = formData.getAll("photos").filter(f => f instanceof File && f.size > 0) as File[];
     if (photoFiles.length > 0) {
-      parsed.photo_urls = await uploadMediaFiles(photoFiles, "devices");
+      const uploaded = await uploadMediaFiles(photoFiles, "devices");
+      parsed.photo_urls = [...parsed.photo_urls, ...uploaded];
     }
 
     const supabase = await createClient();
@@ -181,7 +205,25 @@ export async function createDevice(prevState: ActionState | null, formData: Form
     });
 
     if (rpcError) throw rpcError;
-    const inserted = { id: insertedId };
+
+    const newDeviceId = typeof insertedId === "string" ? insertedId : null;
+    const safeOldPrice = normalizeOldPriceForPrice(parsed.old_price, parsed.price);
+    if (
+      newDeviceId &&
+      (safeOldPrice !== null || parsed.promo_badge !== null || parsed.is_featured || formData.has("warranty_months"))
+    ) {
+      const { error: promoUpdateErr } = await supabase
+        .from("devices")
+        .update({
+          old_price: safeOldPrice,
+          promo_badge: parsed.promo_badge,
+          is_featured: parsed.is_featured,
+          warranty_months: parsed.warranty_months,
+        })
+        .eq("id", newDeviceId);
+
+      if (promoUpdateErr) throw promoUpdateErr;
+    }
 
     if (parsed.cost_price > 0 && chosenType === "cash_register" && chosenSafeId) {
       const { deductReinvestFund } = await import("./finance");
@@ -192,6 +234,8 @@ export async function createDevice(prevState: ActionState | null, formData: Form
     revalidatePath("/admin/finance");
     revalidatePath("/admin");
     revalidatePath("/admin/repairs");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     
     return { success: true };
   } catch (err) {
@@ -210,10 +254,31 @@ export async function updateDevicePrice(
     if (!Number.isFinite(price) || price < 0) {
       throw new Error("Ціна має бути невід'ємним числом");
     }
+    const nextPrice = Math.round(price);
     const supabase = await createClient();
+
+    const { data: existingDevice, error: fetchError } = await supabase
+      .from("devices")
+      .select("old_price")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchError) throw fetchError;
+    if (!existingDevice) {
+      throw new Error("Пристрій не знайдено");
+    }
+
+    const updatePayload: DeviceUpdate = { price: nextPrice };
+    if (
+      existingDevice.old_price !== null &&
+      (nextPrice <= 0 || nextPrice >= existingDevice.old_price)
+    ) {
+      updatePayload.old_price = null;
+    }
+
     const { error } = await supabase
       .from("devices")
-      .update({ price: Math.round(price) })
+      .update(updatePayload)
       .eq("id", id);
 
     if (error) throw error;
@@ -221,6 +286,37 @@ export async function updateDevicePrice(
     revalidatePath("/admin/devices");
     revalidatePath("/admin/sales/pos");
     revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: parseError(err) };
+  }
+}
+
+export async function updateDeviceWarranty(
+  id: string,
+  warrantyMonths: number,
+): Promise<ActionState> {
+  try {
+    if (!Number.isFinite(warrantyMonths) || warrantyMonths < 0 || warrantyMonths > 60) {
+      throw new Error("Гарантія має бути від 0 до 60 місяців");
+    }
+    const nextWarranty = Math.round(warrantyMonths);
+    const supabase = await createClient();
+
+    const { error } = await supabase
+      .from("devices")
+      .update({ warranty_months: nextWarranty })
+      .eq("id", id);
+
+    if (error) throw error;
+
+    revalidatePath("/admin/devices");
+    revalidatePath("/admin/sales/pos");
+    revalidatePath("/admin");
+    revalidatePath("/shop");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -259,6 +355,7 @@ export async function updateDeviceStatus(
     revalidatePath("/admin/devices");
     revalidatePath("/admin");
     revalidatePath("/admin/repairs");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -289,6 +386,7 @@ export async function bulkUpdateDevicesStatus(
     revalidatePath("/admin/devices");
     revalidatePath("/admin");
     revalidatePath("/admin/repairs");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -361,6 +459,7 @@ export async function bulkUpdateDevicesTtn(ids: string[], ttn: string): Promise<
     }
     
     revalidatePath("/admin/devices");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -421,6 +520,7 @@ export async function receiveDeviceFromTransit(
     revalidatePath("/admin/devices");
     revalidatePath("/admin");
     revalidatePath("/admin/repairs");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -464,6 +564,9 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
       repair_parts_replaced: parsedParts,
       description: formData.get("description") || null,
       is_visible: formData.get("is_visible") === "true",
+      old_price: formData.get("old_price") ?? null,
+      promo_badge: formData.get("promo_badge") ?? null,
+      is_featured: formData.get("is_featured") === "true",
       source: formData.get("source") || "supplier",
       source_reference: formData.get("source_reference") || null,
       purchased_from: formData.get("purchased_from") || null,
@@ -473,6 +576,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
       accessories_included: formData.get("accessories_included") || null,
       serial_number: formData.get("serial_number") || null,
       warehouse_location: formData.get("warehouse_location") || null,
+      warranty_months: formData.has("warranty_months") ? formData.get("warranty_months") : 3,
       photo_urls: [], // will be handled after parsing
     };
 
@@ -486,17 +590,35 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
       throw new Error("Неавторизовано: " + (authError?.message || "Користувач не знайдений"));
     }
 
-    // Upload new photos if any
+    // Check if client sent direct-uploaded photo URLs list (original quality, supports add/remove)
+    const rawPhotoUrlsJson = formData.get("photo_urls_json");
+    let hasExplicitPhotoList = false;
+    if (typeof rawPhotoUrlsJson === "string" && rawPhotoUrlsJson.trim() !== "") {
+      try {
+        const list = JSON.parse(rawPhotoUrlsJson) as unknown;
+        if (Array.isArray(list)) {
+          parsed.photo_urls = list.filter(
+            (u): u is string => typeof u === "string" && u.trim().length > 0,
+          );
+          hasExplicitPhotoList = true;
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
+    // Fallback/addition: upload new photos if attached directly to FormData
     const photoFiles = formData.getAll("photos").filter(f => f instanceof File && f.size > 0) as File[];
     if (photoFiles.length > 0) {
       const newPhotoUrls = await uploadMediaFiles(photoFiles, "devices");
-      
-      // Get existing photos
-      const { data: existingDevice } = await supabase.from("devices").select("photo_urls").eq("id", id).single();
-      const existingPhotos = existingDevice?.photo_urls || [];
-      
-      parsed.photo_urls = [...existingPhotos, ...newPhotoUrls];
-    } else {
+      if (hasExplicitPhotoList) {
+        parsed.photo_urls = [...parsed.photo_urls, ...newPhotoUrls];
+      } else {
+        const { data: existingDevice } = await supabase.from("devices").select("photo_urls").eq("id", id).single();
+        const existingPhotos = existingDevice?.photo_urls || [];
+        parsed.photo_urls = [...existingPhotos, ...newPhotoUrls];
+      }
+    } else if (!hasExplicitPhotoList) {
       // Keep existing
       const { data: existingDevice } = await supabase.from("devices").select("photo_urls").eq("id", id).single();
       parsed.photo_urls = existingDevice?.photo_urls || [];
@@ -504,15 +626,40 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
 
     // `payment_method` описує платіж, а не пристрій — колонки під нього в
     // `devices` немає, тож у запис він не їде.
-    const { payment_method: _method, ...deviceFields } = parsed;
+    const {
+      payment_method: _method,
+      old_price: parsedOldPrice,
+      promo_badge: parsedPromoBadge,
+      ...deviceFields
+    } = parsed;
+    void _method;
     const updatePayload: DeviceUpdate = { ...deviceFields };
 
-    // Отримуємо поточний стан пристрою для обробки списання деталей
+    // Отримуємо поточний стан пристрою для обробки списання деталей і промо-ціни
     const { data: existingDeviceData } = await supabase
       .from("devices")
-      .select("repair_parts_replaced, status")
+      .select("repair_parts_replaced, status, old_price")
       .eq("id", id)
       .single();
+
+    if (formData.has("old_price")) {
+      updatePayload.old_price = normalizeOldPriceForPrice(
+        parsedOldPrice,
+        parsed.price,
+      );
+    } else if (
+      existingDeviceData?.old_price !== null &&
+      existingDeviceData?.old_price !== undefined
+    ) {
+      updatePayload.old_price = normalizeOldPriceForPrice(
+        existingDeviceData.old_price,
+        parsed.price,
+      );
+    }
+
+    if (formData.has("promo_badge")) {
+      updatePayload.promo_badge = parsedPromoBadge;
+    }
 
     if (existingDeviceData) {
       const wantToComplete = !parsed.needs_repair || parsed.repair_status === "completed";
@@ -520,8 +667,12 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
         updatePayload.status = "in_stock";
       }
 
-      const oldParts = (existingDeviceData.repair_parts_replaced || []) as Array<any>;
-      const newParts = (parsed.repair_parts_replaced || []) as Array<any>;
+      const oldParts = (existingDeviceData.repair_parts_replaced || []) as Array<{
+        part_id?: string | null;
+      }>;
+      const newParts = (parsed.repair_parts_replaced || []) as Array<{
+        part_id?: string | null;
+      }>;
 
       // Count occurrences of each part_id in old state
       const oldCounts: Record<string, number> = {};
@@ -588,7 +739,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
 
         await supabase.from("transactions").insert({
           amount: costDelta,
-          from_type: adjustmentSourceType as any,
+          from_type: adjustmentSourceType,
           from_id: adjustmentSourceId,
           to_type: "external",
           to_id: null,
@@ -620,7 +771,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
           amount: refundAmount,
           from_type: "external",
           from_id: null,
-          to_type: adjustmentSourceType as any,
+          to_type: adjustmentSourceType,
           to_id: adjustmentSourceId,
           reference_type: "device",
           reference_id: id,
@@ -641,6 +792,10 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
     revalidatePath("/admin");
     revalidatePath("/admin/repairs");
     revalidatePath("/admin/finance");
+    revalidatePath("/shop");
+    revalidatePath("/shop/catalog");
+    revalidatePath(`/shop/device/${id}`);
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -656,6 +811,7 @@ export async function deleteDevice(id: string): Promise<ActionState> {
 
     revalidatePath("/admin/devices");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -669,7 +825,19 @@ export async function attachPartToDevice(deviceId: string, partId: string, quant
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
 
-    const { error: rpcError } = await (supabase.rpc as any)("attach_part_to_device", {
+    const rpcClient = supabase as unknown as {
+      rpc: (
+        fn: "attach_part_to_device",
+        args: {
+          p_device_id: string;
+          p_part_id: string;
+          p_quantity: number;
+          p_user_id: string;
+        },
+      ) => Promise<{ error: { message: string } | null }>;
+    };
+
+    const { error: rpcError } = await rpcClient.rpc("attach_part_to_device", {
       p_device_id: deviceId,
       p_part_id: partId,
       p_quantity: quantity,
@@ -681,6 +849,7 @@ export async function attachPartToDevice(deviceId: string, partId: string, quant
     revalidatePath("/admin/devices");
     revalidatePath("/admin/inventory");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

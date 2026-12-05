@@ -11,6 +11,7 @@ interface Customer {
   id: string;
   name: string;
   phone: string;
+  notes?: string | null;
 }
 
 /**
@@ -35,11 +36,13 @@ export function AddRepairButton({
   className,
   children,
   variant = "primary",
+  renderTrigger,
 }: {
   customers?: Customer[];
   className?: string;
   children?: React.ReactNode;
   variant?: "primary" | "secondary";
+  renderTrigger?: (open: () => void) => React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [lazyCustomers, setLazyCustomers] = useState<Customer[]>([]);
@@ -50,7 +53,7 @@ export function AddRepairButton({
     let cancelled = false;
     createClient()
       .from("customers")
-      .select("id, name, phone")
+      .select("id, name, phone, notes")
       .order("name")
       .then(({ data }) => {
         if (!cancelled) setLazyCustomers(data ?? []);
@@ -62,17 +65,20 @@ export function AddRepairButton({
 
   return (
     <>
-      <Button
-        variant={variant}
-        className={className}
-        leadingIcon={<IconPlus />}
-        onClick={() => setIsOpen(true)}
-      >
-        {children ?? "Новий ремонт"}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(() => setIsOpen(true))
+      ) : (
+        <Button
+          variant={variant}
+          className={className}
+          leadingIcon={<IconPlus />}
+          onClick={() => setIsOpen(true)}
+        >
+          {children ?? "Новий ремонт"}
+        </Button>
+      )}
 
-      {/* Full width: fourteen fields do not fit comfortably in half a screen. */}
-      <Drawer isOpen={isOpen} onClose={() => setIsOpen(false)} title="Прийом у ремонт" size="full">
+      <Drawer isOpen={isOpen} onClose={() => setIsOpen(false)} title="Прийом у ремонт" size="default">
         <RepairForm customers={customers ?? lazyCustomers} onSuccess={() => setIsOpen(false)} />
       </Drawer>
     </>

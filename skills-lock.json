@@ -1,107 +1,229 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "architecture": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/architecture/SKILL.md",
-      "computedHash": "a7a6d85d018ee5f1447ecedcb8c153a9dbcac00cf2529aee40db8a86637b9ee9"
+      "computedHash": "1d97749b529559f93a4fd848280449fbd9c80f85637852b3b772c7683b6db2db"
     },
     "brainstorming": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/brainstorming/SKILL.md",
-      "computedHash": "45a7e91ad905b9375efebfdf506bd4968c1cc6f43509115f0e1f43f425591e9f"
+      "computedHash": "4b66cab33c83b06751485bde59dc039705b84caba7d07dbf1e1ceed826711f31"
     },
     "business-analyst": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/business-analyst/SKILL.md",
-      "computedHash": "0b973834355fd5d0c387f977f9d5c9745b4e70c235716c154ffcecad58cdbd9a"
+      "computedHash": "6ae50270521dedb1f4751ec2521ed516353f81219ffc3e3b5ff81f8cb5ae3ae5"
     },
     "competitive-landscape": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/competitive-landscape/SKILL.md",
-      "computedHash": "5abb98e8bd576a389e4c88efb1f80f513bff9d5579f612f73c609f0b1b1de46d"
+      "computedHash": "4757fcbdd533003401b4a28dedf76f48622c0b56d867571ca5f65742290e9f71"
+    },
+    "copywriting": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/copywriting/SKILL.md",
+      "computedHash": "b948ac03ec661626b8fc198786ecf761a97e0dacf626cb90d3b5016e9e3baf2f",
+      "installMode": "copy"
+    },
+    "cro": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/cro/SKILL.md",
+      "computedHash": "cc8040529654755144b4dedce5f075ead4667969978257596a05fa4282a5b42f",
+      "installMode": "copy"
     },
     "customer-psychographic-profiler": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/customer-psychographic-profiler/SKILL.md",
-      "computedHash": "9874752664d6e76d4d26e7f932c98734858b71d8c92dabef1bc540f0d318f5a5"
+      "computedHash": "661ea2aa557f9cfc40991359ee029dd1bcb6f80a15967556308e761637702bd1"
     },
     "database-design": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/database-design/SKILL.md",
-      "computedHash": "412e8f6c0160ce140c5fe3c6489eb0b7c6fa265807e03c6b0d56a9f3ef69a925"
+      "computedHash": "64eea991350854df89a6603be128bb429aed7f87f066e964ac9e1956c263bda5"
+    },
+    "design-mobile-apps": {
+      "source": "designed-by-ai/skills",
+      "commit": "03c20aec6dcedb5fabfb03dc37982eb52ef19ed6",
+      "sourceType": "github",
+      "skillPath": "skills/design-mobile-apps/SKILL.md",
+      "computedHash": "eec6dae3f26f8f154fe190a53387f0b2eab39aa120932d5c33af7f3284f04b10"
     },
     "domain-driven-design": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/domain-driven-design/SKILL.md",
-      "computedHash": "f0981d0ee22c14bc543a9d8d595b729ac977355868e582df3c6c46d8f0cbc91f"
+      "computedHash": "82fd683c19217bf2812525de3e576a2e6adbd13a6dd05ccf61038072a2846702"
     },
     "emotional-arc-designer": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/emotional-arc-designer/SKILL.md",
-      "computedHash": "8f0f8b0d8c7d8fbdd1bb9dadeaf015b164a30bcaa778b98545f7949661c9d9fb"
+      "computedHash": "b4e714794b936e8fb4fbfe7d34d05fe24653663024ba8ab6ad0ddc957d9a528b"
+    },
+    "find-skills": {
+      "source": "vercel-labs/skills",
+      "sourceType": "github",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f"
     },
     "high-end-visual-design": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/high-end-visual-design/SKILL.md",
-      "computedHash": "b8575d1cb3881872348aea70d8348acc2ab34d8413a89002966d83e259e9617c"
+      "computedHash": "c10f5828f2532a099470c10581526cc2ea98453319b0d1a0e6a7bf50cbf0c20e"
     },
     "idea-darwin": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/idea-darwin/SKILL.md",
-      "computedHash": "41e1e5e88f57a7aa16f1d6c5787826287177d697483ffbc6b4a0e4f7804010f1"
+      "computedHash": "e29a3bc1445170b9fcbf3fa4f0ca4398efdfde102249955a36b73d59012172c1"
     },
     "jobs-to-be-done-analyst": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/jobs-to-be-done-analyst/SKILL.md",
-      "computedHash": "48184f6291319f9f6694381335201a3317f8fded1be08a78f5baa9ed29cffa67"
+      "computedHash": "b083905df4cbb0451b425e54704ec13c01b4035db71990b74c340cb2a062c145"
+    },
+    "lean-analytics": {
+      "source": "wondelai/skills",
+      "sourceType": "github",
+      "skillPath": "lean-analytics/SKILL.md",
+      "computedHash": "8711419143856a53280af497a99489c3df1ce2d18ce0706786885868175ab538"
+    },
+    "marketing-psychology": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/marketing-psychology/SKILL.md",
+      "computedHash": "9542dca644cf683b8d171b962054679a51b2e740bfad0692c2edcfd85d129c9c",
+      "installMode": "copy"
+    },
+    "metrics-dashboard": {
+      "source": "phuryn/pm-skills",
+      "sourceType": "github",
+      "skillPath": "pm-product-discovery/skills/metrics-dashboard/SKILL.md",
+      "computedHash": "08c8fd53634944377a76509fe92423248b0a9f78eef90a82c1c283539e2722ae"
     },
     "minimalist-ui": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/minimalist-ui/SKILL.md",
-      "computedHash": "3675949693119d7389d3627ff28ee5dac4fb83e8ef9c406975b8ea7f687bcf0b"
+      "computedHash": "6ce7d104bd95ce0f1a226b81c8891d3a147e62f7771aa5fe9b07ff302a4460b4"
     },
     "multi-agent-brainstorming": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/multi-agent-brainstorming/SKILL.md",
-      "computedHash": "22675ff160ca8f48e2b09fa780ccc8761ed21ad8e91dda96f61e16904fc2cb79"
+      "computedHash": "6d7718cb6f45c9483f19f04fadaf4d53aad78d4cd0b416b92c707362e7410037"
+    },
+    "navigation-patterns": {
+      "source": "Owl-Listener/designer-skills",
+      "sourceType": "github",
+      "skillPath": "interaction-design/skills/navigation-patterns/SKILL.md",
+      "computedHash": "8c3621a27652067dc10159e7013ce436f01db7e3b6b873491fdd950c353a6ba2",
+      "installMode": "copy"
+    },
+    "offers": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/offers/SKILL.md",
+      "computedHash": "3641ad9980f4cfb0e5b8810b0cfecd7f724b9e0076152930c06de8884d1ad791",
+      "installMode": "copy"
+    },
+    "popups": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/popups/SKILL.md",
+      "computedHash": "c279f5d46798ad27c5a9ae04925bc22e346b04f372ced1d80b2bc5eee4459b16",
+      "installMode": "copy"
+    },
+    "pricing": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/pricing/SKILL.md",
+      "computedHash": "9bea1819645df0b2d95429ecb64745ef5d2940b0bb161a40131eae3db8222813",
+      "installMode": "copy"
     },
     "product-manager": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/product-manager/SKILL.md",
-      "computedHash": "52dc45745cccb27b928f940099d50c15b0870fd8ff8f66469e3e121301870169"
+      "computedHash": "c7026ac721de19758924a75dbb05668a4a640fe7425ebab30e7467873e6c5008"
     },
     "radix-ui-design-system": {
       "source": "sickn33/antigravity-awesome-skills",
       "sourceType": "github",
       "skillPath": "skills/radix-ui-design-system/SKILL.md",
-      "computedHash": "745c3a97b8096b7903bc2bdb7579dd3125db135829d66058cf67c585f31d450a"
+      "computedHash": "63f8ec35a706ef0824d8691d58e8e9a4ab3f06687a7abeac6f4eeabc2f040176"
+    },
+    "responsive-design": {
+      "source": "wshobson/agents",
+      "commit": "9c61ab243def98f72da12abd41cfcf5bcd91af9d",
+      "sourceType": "github",
+      "skillPath": "plugins/ui-design/skills/responsive-design/SKILL.md",
+      "computedHash": "3ff2c1acd7067b5fbd30dc370364054f7d470d26e288cf3d454fed457478cdc0"
+    },
+    "seo-ecommerce": {
+      "source": "AgriciDaniel/claude-seo",
+      "sourceType": "github",
+      "skillPath": "skills/seo-ecommerce/SKILL.md",
+      "computedHash": "ee167a00601780d8b351b944af993fda8a2e5201987ba908b99b807c80f39497",
+      "installMode": "copy"
+    },
+    "site-architecture": {
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github",
+      "skillPath": "skills/site-architecture/SKILL.md",
+      "computedHash": "b705d5e242192822cdb1aa2efb48f3efc1fe10cdb97f444066c37a5fd629db88",
+      "installMode": "copy"
+    },
+    "storefront-best-practices": {
+      "source": "medusajs/medusa-agent-skills",
+      "sourceType": "github",
+      "skillPath": "plugins/ecommerce-storefront/skills/storefront-best-practices/SKILL.md",
+      "computedHash": "13b1696bf28003f63d27374cd12796d3207b92141098b6945ddaffeac422e407",
+      "installMode": "copy"
     },
     "supabase": {
       "source": "supabase/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/supabase/SKILL.md",
-      "computedHash": "61638e85394d2e39d1109cbf607593afb9733e0de19cdf0b52ec9bc32d95ea74"
+      "computedHash": "dbafa5295b215b51f9f84853fc4c3f8ced9b12b25348c1ae8c2817f895dec578"
     },
     "supabase-postgres-best-practices": {
       "source": "supabase/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
-      "computedHash": "3639bed1f40b3fbadae79fee631c42c89b2d1f5c30b05d5aa3cca06422a6bbbc"
+      "computedHash": "96c838e76a0b174dd3acce84804d0bbe85832b0dc2ad1d6da6c292e8385f8bbd"
+    },
+    "ui-craft-dense-dashboard": {
+      "source": "educlopez/ui-craft",
+      "sourceType": "github",
+      "skillPath": "skills/ui-craft-dense-dashboard/SKILL.md",
+      "computedHash": "966301437243347e91c0e74dc9d70638542b304e4c5184883d0a2b1b69b23ad3"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "e59ff376a41f7ca47b7541ad5c116495cbade3ee",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "computedHash": "9700c4f6c9460810a4158f3a6d3238d8ee58bc682e0aa7190c2c333cf6c666b1"
+    },
+    "ux-heuristics": {
+      "source": "wondelai/skills",
+      "sourceType": "github",
+      "skillPath": "ux-heuristics/SKILL.md",
+      "computedHash": "42bf5673212445b63ec0db611cfef58429946b9038b8ba9a6d4397d6161ff93c",
+      "installMode": "copy"
     }
   }
 }

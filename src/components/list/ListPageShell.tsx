@@ -259,11 +259,11 @@ export function ListPageShell<T>({
 
             {/* Desktop — table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full text-sm">
+              <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-border text-left text-xs font-medium text-muted">
+                  <tr className="border-b border-border text-left text-[11px] font-medium text-muted">
                     {selection && (
-                      <th className="w-10 pb-2 pr-4">
+                      <th className="w-9 pb-2 pr-3">
                         <Checkbox
                           checked={allOnPageSelected}
                           indeterminate={someOnPageSelected}
@@ -277,7 +277,7 @@ export function ListPageShell<T>({
                         key={c.key}
                         scope="col"
                         className={cn(
-                          "pb-2 pr-4 font-medium",
+                          "pb-2 pr-3 font-medium whitespace-nowrap",
                           c.align === "right" && "text-right",
                           c.hideBelow && hideClass[c.hideBelow],
                         )}
@@ -303,7 +303,7 @@ export function ListPageShell<T>({
                         )}
                       >
                         {selection && (
-                          <td className="py-3 pr-4" onClick={(e) => e.stopPropagation()}>
+                          <td className="py-2 pr-3" onClick={(e) => e.stopPropagation()}>
                             <Checkbox
                               checked={isSelected}
                               onChange={(e) => toggleRow(id, e.target.checked)}
@@ -316,8 +316,8 @@ export function ListPageShell<T>({
                             key={c.key}
                             onClick={c.interactive ? (e) => e.stopPropagation() : undefined}
                             className={cn(
-                              "py-3 pr-4",
-                              c.align === "right" && "text-right",
+                              "py-2 pr-3",
+                              c.align === "right" && "text-right whitespace-nowrap tabular",
                               c.hideBelow && hideClass[c.hideBelow],
                             )}
                           >

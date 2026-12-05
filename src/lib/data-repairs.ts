@@ -89,6 +89,8 @@ export interface RepairPayment {
   created_at: string;
   description: string | null;
   to_id: string | null;
+  from_type?: string;
+  to_type?: string;
 }
 
 /**
@@ -99,7 +101,7 @@ export async function getRepairPayments(repairId: string): Promise<RepairPayment
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("transactions")
-    .select("id, amount, created_at, description, to_id")
+    .select("id, amount, created_at, description, to_id, from_type, to_type")
     .eq("reference_type", "repair_payment")
     .eq("reference_id", repairId)
     .order("created_at", { ascending: false });
@@ -108,7 +110,7 @@ export async function getRepairPayments(repairId: string): Promise<RepairPayment
     console.error("Error in getRepairPayments:", error);
     return [];
   }
-  return data ?? [];
+  return (data as RepairPayment[]) ?? [];
 }
 
 /** Paid totals for many repairs at once, so the list can show real balances. */
@@ -116,7 +118,7 @@ export async function getRepairPaidTotals(): Promise<Record<string, number>> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("transactions")
-    .select("reference_id, amount")
+    .select("reference_id, amount, from_type, to_type")
     .eq("reference_type", "repair_payment");
 
   if (error) {
@@ -127,7 +129,8 @@ export async function getRepairPaidTotals(): Promise<Record<string, number>> {
   const totals: Record<string, number> = {};
   for (const row of data ?? []) {
     if (!row.reference_id) continue;
-    totals[row.reference_id] = (totals[row.reference_id] ?? 0) + row.amount;
+    const delta = row.from_type === "cash_register" ? -row.amount : row.amount;
+    totals[row.reference_id] = (totals[row.reference_id] ?? 0) + delta;
   }
   return totals;
 }

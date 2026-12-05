@@ -41,6 +41,7 @@ data class DiagnosticTestItem(
 data class SystemInfoSnapshot(
     val brand: String,
     val model: String,
+    val rawModelCode: String = "",
     val manufacturer: String,
     val device: String,
     val hardware: String,
@@ -70,6 +71,8 @@ data class SystemInfoSnapshot(
     val batteryPlugged: String = "Battery",
     val batteryNegotiatedWatts: Double? = null,
     val batteryEstimateSource: String = "",
+    val batteryInternalResistanceMohm: Int? = null,
+    val batteryIsSyntheticCounter: Boolean = false,
     val isRooted: Boolean,
     val rootIndicators: List<String>,
     val bootloaderStatus: String,
@@ -100,6 +103,7 @@ data class DiagnosticTestResultDto(
 @Serializable
 data class DeviceIntakeDto(
     @SerialName("create_device") val createDevice: Boolean = true,
+    @SerialName("update_existing") val updateExisting: Boolean = true,
     @SerialName("cost_price") val costPrice: Double? = null,
     val price: Double? = null,
     @SerialName("condition_grade") val conditionGrade: String? = null,
@@ -110,6 +114,28 @@ data class DeviceIntakeDto(
     @SerialName("battery_health_pct") val batteryHealthPct: Int? = null,
     @SerialName("needs_repair") val needsRepair: Boolean? = null,
     @SerialName("condition_description") val conditionDescription: String? = null
+)
+
+@Serializable
+data class CrmInventoryDeviceDto(
+    val id: String,
+    val brand: String? = null,
+    val model: String? = null,
+    val storage: String? = null,
+    val ram: String? = null,
+    val color: String? = null,
+    val imei: String? = null,
+    @SerialName("serial_number") val serialNumber: String? = null,
+    val price: Double = 0.0,
+    @SerialName("cost_price") val costPrice: Double = 0.0,
+    @SerialName("condition_grade") val conditionGrade: String? = null,
+    @SerialName("battery_health") val batteryHealth: Int? = null,
+    val status: String = "in_stock"
+)
+
+@Serializable
+data class CrmInventoryResponseDto(
+    val devices: List<CrmInventoryDeviceDto> = emptyList()
 )
 
 @Serializable
@@ -135,6 +161,7 @@ data class DiagnosticReportPayload(
     @SerialName("system_info") val systemInfo: SystemInfoSnapshot,
     @SerialName("tester_name") val testerName: String? = null,
     val notes: String? = null,
-    @SerialName("app_version") val appVersion: String = "1.0.0",
+    @SerialName("app_version") val appVersion: String = "1.1.0",
+    @SerialName("certificate_image_base64") val certificateImageBase64: String? = null,
     val intake: DeviceIntakeDto? = null
 )

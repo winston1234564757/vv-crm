@@ -153,12 +153,12 @@ export async function getFinanceData() {
   return { cashRegisters, safes, transactions: resolved, expenseCategories };
 }
 
-export async function getFinanceReport(preset: RangePreset = "30d") {
+export async function getFinanceReport(preset: RangePreset = "month", anchorDate?: Date) {
   const supabase = await createClient();
   const settings = await getSettings();
   const capitalCategoryId = settings.capital_category_id;
 
-  const now = new Date();
+  const now = anchorDate ?? new Date();
   const range = resolveRange(preset, now);
 
   // Нижня межа вікна опускається до фінансової епохи — тестові продажі

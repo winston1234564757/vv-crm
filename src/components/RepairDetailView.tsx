@@ -1,17 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { uk } from "date-fns/locale";
-import { 
-  IconClose, IconEdit, IconCheck, IconEye, IconEyeOff, 
+import {
+  IconClose, IconEdit, IconCheck, IconEye, IconEyeOff,
   IconCustomer, IconDevice, IconFinance, IconBox, IconSpinner,
   IconDelete
 } from "./icons";
 import { createClient } from "@/lib/supabase/client";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 import { composeRepairBreakdown, type RepairServiceLine } from "@/lib/printer/receipt-content";
-import { addPartToRepairAction, removePartFromRepairAction, addServiceToRepairAction, removeServiceFromRepairAction, deleteRepair, payRepair, refundRepairExcess } from "@/lib/actions/repairs";
+import { MessageSquarePlus } from "lucide-react";
+import { addPartToRepairAction, removePartFromRepairAction, addServiceToRepairAction, removeServiceFromRepairAction, deleteRepair, payRepair, refundRepairExcess, addRepairCustomerNote } from "@/lib/actions/repairs";
 import { InlineError } from "@/components/ui/InlineError";
 import { parseError } from "@/lib/utils/errors";
 import AICopilotDrawer from "@/components/ai/AICopilotDrawer";
@@ -20,6 +22,8 @@ import { Button } from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Input";
 import { CASHLESS_REGISTER_TYPE } from "@/lib/utils/finance";
+import { CashlessChannelPicker } from "@/components/finance/CashlessChannelPicker";
+import type { CashlessChannel } from "@/lib/utils/cashless-fee";
 import {
   labelOf,
   repairStatus as domainRepairStatus,
@@ -128,6 +132,7 @@ interface RepairStatusLog {
 }
 
 export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetailViewProps) {
+  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [logs, setLogs] = useState<RepairStatusLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -139,6 +144,11 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
   const [aiDiagnostic, setAiDiagnostic] = useState<AIDiagnosticData | null>((repair.ai_diagnostic as AIDiagnosticData | null) || null);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
+
+  const [customerNote, setCustomerNote] = useState("");
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  const [noteSuccess, setNoteSuccess] = useState(false);
 
   useEffect(() => {
     setAiDiagnostic(repair.ai_diagnostic || null);
@@ -222,13 +232,17 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     amount: number;
     created_at: string;
     description: string | null;
+    from_type?: string;
+    to_type?: string;
   }
   const [payments, setPayments] = useState<RepairPaymentRow[]>([]);
-  const [loadingPayments, setLoadingPayments] = useState(false);
+  const [loadingPayments, setLoadingPayments] = useState(!repair.is_warranty);
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
   const [cashRegisters, setCashRegisters] = useState<{ id: string; name: string; type: string; balance: number }[]>([]);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
   const [payAmountInput, setPayAmountInput] = useState("");
   const [payRegisterId, setPayRegisterId] = useState("");
+  const [payCashlessChannel, setPayCashlessChannel] = useState<CashlessChannel>("terminal");
   const [isPayPending, setIsPayPending] = useState(false);
 
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
@@ -238,19 +252,24 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
 
   async function loadPayments() {
     setLoadingPayments(true);
+    setPaymentsError(null);
     try {
       const supabase = createClient();
-      const [{ data: pData }, { data: rData }] = await Promise.all([
+      const [{ data: pData, error: pError }, { data: rData, error: rError }] = await Promise.all([
         supabase
           .from("transactions")
-          .select("id, amount, created_at, description")
+          .select("id, amount, created_at, description, from_type, to_type")
           .eq("reference_type", "repair_payment")
           .eq("reference_id", repair.id)
           .order("created_at", { ascending: false }),
         supabase.from("cash_registers").select("id, name, type, balance"),
       ]);
-      setPayments(pData || []);
-      if (rData) {
+      if (pError) {
+        setPaymentsError(parseError(pError));
+      } else {
+        setPayments(pData || []);
+      }
+      if (!rError && rData) {
         setCashRegisters(rData);
         const repairsReg = rData.find((r) => r.type === "repairs");
         if (repairsReg) {
@@ -260,6 +279,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
       }
     } catch (err) {
       console.error("Error loading payments:", err);
+      setPaymentsError(parseError(err));
     } finally {
       setLoadingPayments(false);
     }
@@ -291,7 +311,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     setPartsError("");
     try {
       const supabase = createClient();
-      
+
       // 1. Load allocated parts
       const { data: allocData, error: allocErr } = await supabase
         .from("repair_parts")
@@ -333,7 +353,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     setServicesError("");
     try {
       const supabase = createClient();
-      
+
       // 1. Load allocated services for this repair
       const { data: allocData, error: allocErr } = await supabase
         .from("repair_services")
@@ -521,13 +541,16 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
 
   const createdDate = new Date(repair.created_at);
   const formattedCreated = format(createdDate, "dd MMMM yyyy 'о' HH:mm", { locale: uk });
-  const formattedEstimated = repair.estimated_completion 
+  const formattedEstimated = repair.estimated_completion
     ? format(new Date(repair.estimated_completion), "dd MMMM yyyy", { locale: uk })
     : null;
 
   const profit = repair.price - currentCost;
 
-  const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+  const totalPaid = payments.reduce((sum, p) => {
+    const delta = p.from_type === "cash_register" ? -p.amount : p.amount;
+    return sum + delta;
+  }, 0);
   const isOwed = !repair.is_warranty && totalPaid < repair.price;
   const owedAmount = Math.max(0, repair.price - totalPaid);
   const isOverpaid = !repair.is_warranty && totalPaid > repair.price;
@@ -592,7 +615,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
 
       {/* Bento Grid Content */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-        
+
         {/* AI Diagnostics Card */}
         <div className="card p-5 space-y-4 md:col-span-2">
           <div className="flex items-center justify-between border-b border-warm-border pb-3">
@@ -624,7 +647,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                   <span className="text-[10px] text-text-muted font-medium">Рівень складності</span>
                   <p className="text-xs font-bold text-text-primary capitalize">
                     {aiDiagnostic.estimated_difficulty === "easy" ? "🟢 Легкий" :
-                     aiDiagnostic.estimated_difficulty === "medium" ? "🟡 Середній" : "🔴 Складний"}
+                      aiDiagnostic.estimated_difficulty === "medium" ? "🟡 Середній" : "🔴 Складний"}
                   </p>
                 </div>
                 <div className="bg-warm-bg rounded-xl p-3 space-y-1">
@@ -708,18 +731,19 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
             </div>
             <div>
               <p className="text-text-muted">Стан</p>
-              <p className="mt-1 font-medium text-text-primary capitalize">
+              <p className="mt-1 font-medium text-text-primary">
                 {repair.device_condition === "perfect" ? "Ідеальний" :
-                 repair.device_condition === "good" ? "Добрий" :
-                 repair.device_condition === "fair" ? "Задовільний" :
-                 repair.device_condition === "poor" ? "Поганий" :
-                 repair.device_condition === "damaged" ? "Пошкоджений" : "Не вказано"}
+                  repair.device_condition === "good" ? "Добрий" :
+                    repair.device_condition === "fair" ? "Задовільний" :
+                      repair.device_condition === "poor" ? "Поганий" :
+                        repair.device_condition === "damaged" ? "Пошкоджений" :
+                          (repair.device_condition_description || "Не вказано")}
               </p>
             </div>
             <div>
               <div className="flex items-center gap-1.5 text-text-muted">
                 <span>Пароль</span>
-                <button 
+                <button
                   onClick={() => setShowPassword(!showPassword)}
                   className="text-violet hover:text-violet-hover p-0.5 rounded cursor-pointer"
                 >
@@ -731,13 +755,13 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
               </p>
             </div>
           </div>
-          {repair.device_condition_description && (
+          {repair.device_condition && repair.device_condition_description && (
             <div className="border-t border-warm-border pt-3 text-xs">
               <p className="text-text-muted">Опис стану пристрою</p>
               <p className="mt-1 font-medium text-text-primary">{repair.device_condition_description}</p>
             </div>
           )}
-          
+
           {/* Photos of device condition */}
           {repair.device_condition_photos && repair.device_condition_photos.length > 0 && (
             <div className="border-t border-warm-border pt-3">
@@ -768,7 +792,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
               <span className="text-text-muted">Клієнт</span>
               <div className="text-right">
                 <p className="font-semibold text-text-primary">{repair.customer_name}</p>
-                <a 
+                <a
                   href={`tel:${repair.customer_phone}`}
                   className="font-mono text-violet hover:underline"
                 >
@@ -782,7 +806,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                 <span className="text-text-primary font-mono">{repair.customer_telegram}</span>
               </div>
             )}
-            
+
             <div className="border-t border-warm-border pt-3">
               <h4 className="text-xs font-semibold text-text-secondary mb-2">Фінансовий звіт</h4>
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -804,53 +828,89 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
             {/* Блок стану оплати, залишку та повернення переплати */}
             {!repair.is_warranty && (
               <div className="border-t border-warm-border pt-3 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-text-muted font-medium">Сплачено клієнтом:</span>
-                  <span className="font-bold tabular text-text-primary">
-                    {totalPaid.toLocaleString()} ₴
-                  </span>
-                </div>
-
-                {isOwed && (
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-danger-subtle/10 border border-danger/20 text-xs">
-                    <span className="text-danger font-semibold">
-                      Залишок до сплати: {owedAmount.toLocaleString()} ₴
+                {loadingPayments ? (
+                  <div className="flex items-center gap-2 text-xs text-text-muted py-1">
+                    <IconSpinner className="w-3.5 h-3.5 animate-spin" />
+                    <span>Перевірка оплат за ремонтом...</span>
+                  </div>
+                ) : paymentsError ? (
+                  <div className="space-y-2">
+                    <InlineError
+                      message={`Не вдалося завантажити оплати: ${paymentsError}`}
+                      onClose={() => setPaymentsError(null)}
+                    />
+                    <button
+                      type="button"
+                      onClick={loadPayments}
+                      className="text-xs font-semibold text-iris hover:underline cursor-pointer"
+                    >
+                      Спробувати ще раз
+                    </button>
+                  </div>
+                ) : payments.length === 0 && repair.payment_status === "paid" && repair.price > 0 ? (
+                  <div className="p-2.5 rounded-xl bg-success-subtle/15 text-success border border-success/20 text-xs font-medium flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <span>✓</span> Оплачено ({repair.price.toLocaleString()} ₴)
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setPayAmountInput(String(owedAmount));
-                        setIsPayModalOpen(true);
-                      }}
-                      className="btn-press bg-iris text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-iris/90 cursor-pointer"
+                      onClick={loadPayments}
+                      className="text-[11px] font-semibold underline opacity-80 hover:opacity-100 cursor-pointer"
                     >
-                      Прийняти доплату
+                      Оновити
                     </button>
                   </div>
-                )}
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-text-muted font-medium">Сплачено клієнтом:</span>
+                      <span className="font-bold tabular text-text-primary">
+                        {totalPaid.toLocaleString()} ₴
+                      </span>
+                    </div>
 
-                {isOverpaid && (
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-warning-subtle/15 border border-warning/30 text-xs">
-                    <span className="text-warning font-semibold">
-                      Переплата: {overpaidAmount.toLocaleString()} ₴
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRefundAmountInput(String(overpaidAmount));
-                        setIsRefundModalOpen(true);
-                      }}
-                      className="btn-press bg-warning text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-warning/90 cursor-pointer"
-                    >
-                      Повернути з каси
-                    </button>
-                  </div>
-                )}
+                    {isOwed && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-danger-subtle/10 border border-danger/20 text-xs">
+                        <span className="text-danger font-semibold">
+                          Залишок до сплати: {owedAmount.toLocaleString()} ₴
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPayAmountInput(String(owedAmount));
+                            setIsPayModalOpen(true);
+                          }}
+                          className="btn-press bg-iris text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-iris/90 cursor-pointer"
+                        >
+                          Прийняти доплату
+                        </button>
+                      </div>
+                    )}
 
-                {!isOwed && !isOverpaid && totalPaid > 0 && (
-                  <div className="p-2 rounded-xl bg-success-subtle/15 text-success border border-success/20 text-xs font-medium flex items-center gap-1.5">
-                    <span>✓</span> Повністю розраховано ({totalPaid.toLocaleString()} ₴)
-                  </div>
+                    {isOverpaid && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-warning-subtle/15 border border-warning/30 text-xs">
+                        <span className="text-warning font-semibold">
+                          Переплата: {overpaidAmount.toLocaleString()} ₴
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRefundAmountInput(String(overpaidAmount));
+                            setIsRefundModalOpen(true);
+                          }}
+                          className="btn-press bg-warning text-white px-3 py-1 rounded-lg text-xs font-semibold hover:bg-warning/90 cursor-pointer"
+                        >
+                          Повернути з каси
+                        </button>
+                      </div>
+                    )}
+
+                    {!isOwed && !isOverpaid && totalPaid > 0 && (
+                      <div className="p-2 rounded-xl bg-success-subtle/15 text-success border border-success/20 text-xs font-medium flex items-center gap-1.5">
+                        <span>✓</span> Повністю розраховано ({totalPaid.toLocaleString()} ₴)
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -881,7 +941,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
               <p className="text-text-muted font-medium">Заявлена несправність</p>
               <p className="mt-1.5 text-text-primary bg-warm-bg rounded-xl p-3 leading-relaxed">{repair.issue}</p>
             </div>
-            
+
             {(repair.issue_nodes && repair.issue_nodes.length > 0) && (
               <div>
                 <p className="text-text-muted font-medium mb-1.5">Вузли ремонту</p>
@@ -1172,6 +1232,86 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
           </div>
         </div>
 
+        {/* Customer Comment for Public Tracking */}
+        <div className="card p-5 space-y-3 md:col-span-2">
+          <div className="flex items-center justify-between gap-2 border-b border-warm-border pb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-violet"><MessageSquarePlus className="h-4 w-4" /></span>
+              <h3 className="font-semibold text-sm text-text-primary tracking-tight">
+                Коментар для клієнта (видно в трекінгу)
+              </h3>
+            </div>
+            {noteSuccess && (
+              <span className="text-[11px] font-medium text-emerald">Додано в трекінг</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              "Очікуємо доставку деталі",
+              "Затримка постачання запчастини",
+              "Потрібне узгодження по ремонту",
+              "Пристрій на фінальному тестуванні",
+            ].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setCustomerNote(preset);
+                  setNoteError("");
+                  setNoteSuccess(false);
+                }}
+                className="rounded-full border border-warm-border bg-warm-bg px-2.5 py-1 text-[11px] text-text-secondary transition-colors hover:border-violet/40 hover:text-text-primary"
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setNoteError("");
+              setNoteSuccess(false);
+              setIsSavingNote(true);
+              const res = await addRepairCustomerNote(repair.id, customerNote);
+              setIsSavingNote(false);
+              if (!res.success) {
+                setNoteError(res.error || "Не вдалося додати коментар");
+                return;
+              }
+              setCustomerNote("");
+              setNoteSuccess(true);
+              await loadLogs();
+            }}
+            className="flex flex-col gap-2 sm:flex-row"
+          >
+            <Input
+              label="Коментар для клієнта"
+              value={customerNote}
+              onChange={(e) => {
+                setCustomerNote(e.target.value);
+                if (noteError) setNoteError("");
+                if (noteSuccess) setNoteSuccess(false);
+              }}
+              placeholder="Наприклад: Деталь затримується на 1 день, орієнтовно будемо готові завтра"
+              disabled={isSavingNote}
+              className="flex-1"
+            />
+            <Button
+              type="submit"
+              isLoading={isSavingNote}
+              disabled={!customerNote.trim()}
+              className="sm:self-end"
+            >
+              Додати в трекінг
+            </Button>
+          </form>
+          {noteError && (
+            <InlineError message={noteError} onClose={() => setNoteError("")} />
+          )}
+        </div>
+
         {/* Timeline Logs Card */}
         <div className="card p-5 space-y-4 md:col-span-2">
           <div className="flex items-center gap-2 border-b border-warm-border pb-3">
@@ -1285,7 +1425,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
           device_name: repair.device_name,
           device_imei: repair.device_imei,
           device_accessories_included: repair.device_accessories_included,
-          device_condition: repair.device_condition,
+          device_condition: repair.device_condition_description || repair.device_condition,
           issue: repair.issue,
           warranty_months: repair.warranty_months,
           tracking_token: repair.tracking_token,
@@ -1328,10 +1468,16 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                 if (!payRegisterId || !Number(payAmountInput)) return;
                 setIsPayPending(true);
                 try {
-                  const res = await payRepair(repair.id, payRegisterId, Number(payAmountInput));
+                  const res = await payRepair(
+                    repair.id,
+                    payRegisterId,
+                    Number(payAmountInput),
+                    payCashlessChannel,
+                  );
                   if (res.success) {
                     setIsPayModalOpen(false);
                     await loadPayments();
+                    router.refresh();
                   } else {
                     alert(res.error || "Не вдалося прийняти оплату");
                   }
@@ -1381,6 +1527,16 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                 );
               })}
             </div>
+            {cashRegisters.find((c) => c.id === payRegisterId)?.type === CASHLESS_REGISTER_TYPE && (
+              <div className="mt-2.5">
+                <CashlessChannelPicker
+                  value={payCashlessChannel}
+                  onChange={setPayCashlessChannel}
+                  amount={Number(payAmountInput) || 0}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
       </Modal>
@@ -1414,6 +1570,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                   if (res.success) {
                     setIsRefundModalOpen(false);
                     await loadPayments();
+                    router.refresh();
                   } else {
                     alert(res.error || "Не вдалося повернути кошти з каси");
                   }
@@ -1463,6 +1620,16 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
                 );
               })}
             </div>
+            {cashRegisters.find((c) => c.id === payRegisterId)?.type === CASHLESS_REGISTER_TYPE && (
+              <div className="mt-2.5">
+                <CashlessChannelPicker
+                  value={payCashlessChannel}
+                  onChange={setPayCashlessChannel}
+                  amount={Number(payAmountInput) || 0}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
       </Modal>

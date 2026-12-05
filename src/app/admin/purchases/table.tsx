@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { IconSearch, IconDelete } from "@/components/icons";
 import { deletePurchase, updatePurchaseStatus } from "@/lib/actions/purchases";
 import Drawer from "@/components/ui/Drawer";
@@ -40,6 +41,7 @@ export function PurchasesTable({
   safes?: Safe[];
   registers?: Safe[];
 }) {
+  const periodFilter = usePeriodFilter("month");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseRow | null>(null);
@@ -79,17 +81,23 @@ export function PurchasesTable({
     }
   }
 
-  const filtered = purchases.filter(p => {
+  const filtered = purchases.filter((p) => {
+    if (!periodFilter.matchesDate(p.created_at)) return false;
     if (!query) return true;
     const q = query.toLowerCase();
-    return (p.suppliers?.name ?? "").toLowerCase().includes(q) || (p.notes ?? "").toLowerCase().includes(q) || p.status.toLowerCase().includes(q);
+    return (
+      (p.suppliers?.name ?? "").toLowerCase().includes(q) ||
+      (p.notes ?? "").toLowerCase().includes(q) ||
+      p.status.toLowerCase().includes(q)
+    );
   });
 
-  const pager = usePagination(filtered, { resetKey: `${query}` });
+  const pager = usePagination(filtered, { resetKey: `${query}:${periodFilter.label}` });
 
   return (
     <>
       <InlineError message={error} onClose={() => setError("")} />
+      <PeriodFilterBar filter={periodFilter} className="mb-3" />
       <div className="flex items-center max-w-xs relative mb-4">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"><IconSearch /></span>
         <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Пошук закупівлі..." className="w-full rounded-xl border border-warm-border bg-warm-surface pl-9 pr-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-violet/40" />

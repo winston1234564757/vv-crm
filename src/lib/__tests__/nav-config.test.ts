@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { visibleGroups, visibleItems, NAV_GROUPS } from "@/lib/nav-config";
+import {
+  getActiveGroup,
+  isItemActive,
+  NAV_GROUPS,
+  visibleGroups,
+  visibleItems,
+} from "@/lib/nav-config";
 
 const ids = (role: string | null) => visibleGroups(role).map((g) => g.id);
 
@@ -74,5 +80,26 @@ describe("visibleItems", () => {
     expect(visibleItems(inventory, "owner").map((i) => i.href)).toContain(
       "/admin/purchases",
     );
+  });
+
+  it("вітрину і промо бачать лише owner та manager", () => {
+    const sales = NAV_GROUPS.find((g) => g.id === "sales")!;
+    expect(visibleItems(sales, "owner").map((i) => i.href)).toContain(
+      "/admin/storefront",
+    );
+    expect(visibleItems(sales, "manager").map((i) => i.href)).toContain(
+      "/admin/storefront",
+    );
+    expect(visibleItems(sales, "sales").map((i) => i.href)).not.toContain(
+      "/admin/storefront",
+    );
+    expect(visibleItems(sales, "technician").map((i) => i.href)).not.toContain(
+      "/admin/storefront",
+    );
+    expect(visibleItems(sales, null).map((i) => i.href)).not.toContain(
+      "/admin/storefront",
+    );
+    expect(isItemActive("/admin/storefront", "/admin/storefront")).toBe(true);
+    expect(getActiveGroup("/admin/storefront")?.id).toBe("sales");
   });
 });

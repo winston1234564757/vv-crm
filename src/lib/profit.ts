@@ -372,9 +372,9 @@ export function topSellers(
 
 // ─── Діапазони ──────────────────────────────────────────────────────────────
 
-export type RangePreset = "today" | "7d" | "30d" | "month" | "prev" | "all";
+export type RangePreset = "today" | "7d" | "30d" | "month" | "prev" | "year" | "all";
 
-export const RANGE_PRESETS: RangePreset[] = ["today", "7d", "30d", "month", "prev", "all"];
+export const RANGE_PRESETS: RangePreset[] = ["today", "7d", "30d", "month", "prev", "year", "all"];
 
 export const RANGE_LABELS: Record<RangePreset, string> = {
   today: "Сьогодні",
@@ -382,6 +382,7 @@ export const RANGE_LABELS: Record<RangePreset, string> = {
   "30d": "30 днів",
   month: "Цей місяць",
   prev: "Минулий місяць",
+  year: "Рік",
   all: "За весь час",
 };
 
@@ -466,6 +467,11 @@ export function resolveRange(
         start: new Date(now.getFullYear(), now.getMonth() - 1, 1),
         end: new Date(now.getFullYear(), now.getMonth(), 1),
       };
+    case "year":
+      return {
+        start: new Date(now.getFullYear(), 0, 1),
+        end: new Date(now.getFullYear() + 1, 0, 1),
+      };
     case "all":
       return {
         start: new Date(2020, 0, 1),
@@ -536,6 +542,11 @@ export function previousRange(
       return {
         start: new Date(now.getFullYear(), now.getMonth() - 2, 1),
         end: new Date(now.getFullYear(), now.getMonth() - 1, 1),
+      };
+    case "year":
+      return {
+        start: new Date(now.getFullYear() - 1, 0, 1),
+        end: new Date(now.getFullYear(), 0, 1),
       };
     case "all":
       return { start: cur.start, end: cur.start };
@@ -872,6 +883,7 @@ const COMPARISON_LABELS: Record<Exclude<RangePreset, "today" | "all">, string> =
   "30d": "до минулих 30 днів",
   month: "до того ж періоду минулого місяця",
   prev: "до позаминулого місяця",
+  year: "до минулого року",
 };
 
 /** Кількість календарних днів у `[start, end)`. */

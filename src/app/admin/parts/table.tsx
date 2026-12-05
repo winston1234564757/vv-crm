@@ -3,13 +3,19 @@
 import { useState, useTransition } from "react";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { IconSearch, IconEdit, IconDelete, IconWarning } from "@/components/icons";
-import { deletePart, bulkUpdatePartsTtn, receivePartFromTransit, payDeferredPartAction } from "@/lib/actions/parts";
+import { deletePart, bulkUpdatePartsTtn, receivePartFromTransit, payDeferredPartAction, returnPartToSupplier } from "@/lib/actions/parts";
 import Drawer from "@/components/ui/Drawer";
 import { PartForm } from "@/components/forms/PartForm";
 import { PartDetailView } from "@/components/PartDetailView";
 import { InlineError } from "@/components/ui/InlineError";
 
 import type { Database } from "@/types/database";
+import {
+  PaymentSourcePicker,
+  spendableRegisters,
+  type SourceAccount,
+  type ChosenSource,
+} from "@/components/ui/PaymentSourcePicker";
 
 type PartRow = Database["public"]["Tables"]["parts"]["Row"] & { supplier_name: string };
 type SafeRow = Database["public"]["Tables"]["safes"]["Row"];
@@ -20,17 +26,19 @@ export function PartsTable({
   parts, 
   suppliers,
   usage = [],
-  safes = []
+  safes = [],
+  registers = []
 }: { 
   parts: PartRow[]; 
   suppliers: { id: string; name: string }[];
   usage?: Parameters<typeof PartDetailView>[0]["usage"];
   safes?: SafeRow[];
+  registers?: SourceAccount[];
 }) {
   const [query, setQuery] = useState("");
   const [selectedPart, setSelectedPart] = useState<PartRow | null>(null);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("in_stock");
   const [error, setError] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkTtn, setBulkTtn] = useState("");
@@ -49,6 +57,32 @@ export function PartsTable({
   const [isPayingDebt, setIsPayingDebt] = useState(false);
   const [paySafeId, setPaySafeId] = useState<string>("");
 
+  // Return to supplier state
+  const [returnPart, setReturnPart] = useState<PartRow | null>(null);
+  const [returnQty, setReturnQty] = useState(1);
+  const [returnFunds, setReturnFunds] = useState(true);
+  const [returnSource, setReturnSource] = useState<ChosenSource | null>(null);
+  const [returnAmount, setReturnAmount] = useState<string>("0");
+  const [isReturningPart, setIsReturningPart] = useState(false);
+
+  function openReturnModal(p: PartRow) {
+    const spendable = spendableRegisters(registers);
+    const firstReg = spendable[0];
+    setReturnPart(p);
+    setReturnQty(1);
+    setReturnAmount(String(p.cost_price));
+    setReturnFunds(p.payment_status === "paid" && p.cost_price > 0 && spendable.length > 0);
+    setReturnSource(
+      firstReg
+        ? {
+            type: "cash_register",
+            id: firstReg.id,
+            method: firstReg.type === "cashless" ? "cashless" : "cash",
+            name: firstReg.name,
+          }
+        : null
+    );
+  }
   async function handleReceive() {
     if (!receivePart) return;
     setIsReceiving(true);
@@ -77,6 +111,8 @@ export function PartsTable({
   const filtered = parts.filter(p => {
     if (filter === "low" && p.stock > p.min_stock) return false;
     if (filter === "transit" && p.status !== "transit") return false;
+    if (filter === "in_stock" && (p.stock <= 0 || p.status === "transit")) return false;
+    if (filter === "out_of_stock" && (p.stock > 0 || p.status === "transit")) return false;
     if (!query) return true;
     const q = query.toLowerCase();
     return p.name.toLowerCase().includes(q) || (p.part_number ?? "").toLowerCase().includes(q) || (p.compatible_with ?? "").toLowerCase().includes(q);
@@ -144,6 +180,8 @@ export function PartsTable({
           <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Пошук деталі..." className="w-full rounded-xl border border-warm-border bg-warm-surface pl-9 pr-4 py-2.5 text-sm text-text-primary outline-none transition-colors focus:border-violet/40" />
         </div>
         <div className="flex gap-1.5 flex-wrap">
+          <button onClick={() => setFilter("in_stock")} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${filter === "in_stock" ? "bg-violet text-white" : "bg-violet/5 text-text-secondary hover:bg-violet/10"}`}>В наявності</button>
+          <button onClick={() => setFilter("out_of_stock")} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${filter === "out_of_stock" ? "bg-violet text-white" : "bg-violet/5 text-text-secondary hover:bg-violet/10"}`}>Відсутні</button>
           <button onClick={() => setFilter("all")} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${filter === "all" ? "bg-violet text-white" : "bg-violet/5 text-text-secondary hover:bg-violet/10"}`}>Усі</button>
           {transitCount > 0 && (
             <button onClick={() => setFilter("transit")} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${filter === "transit" ? "bg-amber text-white" : "bg-amber/10 text-amber hover:bg-amber/20"}`}>
@@ -268,6 +306,18 @@ export function PartsTable({
                         <span>💸 Сплатити борг</span>
                       </button>
                     )}
+                    {p.stock > 0 && p.status !== "transit" && (
+                      <button
+                        onClick={(e) => { 
+                          e.stopPropagation();
+                          openReturnModal(p);
+                        }}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-500 transition-colors cursor-pointer"
+                        title="Повернути постачальнику"
+                      >
+                        🔙
+                      </button>
+                    )}
                     <button
                       onClick={() => { setSelectedPart(p); setIsEditingProfile(true); }}
                       className="flex h-8 px-2.5 items-center justify-center rounded-xl bg-violet/5 hover:bg-violet/10 text-violet text-xs font-semibold gap-1 transition-colors cursor-pointer"
@@ -278,6 +328,7 @@ export function PartsTable({
                     <button
                       onClick={() => handleDelete(p.id)}
                       className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose/5 hover:bg-rose/10 text-rose transition-colors cursor-pointer"
+                      title="Видалити (без повернення)"
                     >
                       <IconDelete size={14} />
                     </button>
@@ -409,8 +460,20 @@ export function PartsTable({
                               💸 Сплатити борг
                             </button>
                           )}
+                          {p.stock > 0 && p.status !== "transit" && (
+                            <button 
+                              onClick={(e) => { 
+                                e.stopPropagation();
+                                openReturnModal(p);
+                              }} 
+                              className="btn-press flex h-8 w-8 items-center justify-center rounded-lg text-orange-500 transition-colors hover:bg-orange-500/10 cursor-pointer"
+                              title="Повернути постачальнику"
+                            >
+                              🔙
+                            </button>
+                          )}
                           <button onClick={() => { setSelectedPart(p); setIsEditingProfile(true); }} className="btn-press flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-violet/5 hover:text-violet cursor-pointer"><IconEdit /></button>
-                          <button onClick={() => handleDelete(p.id)} className="btn-press flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-rose/5 hover:text-rose cursor-pointer"><IconDelete /></button>
+                          <button onClick={() => handleDelete(p.id)} title="Видалити без повернення" className="btn-press flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-rose/5 hover:text-rose cursor-pointer"><IconDelete /></button>
                         </div>
                       </td>
                     </tr>
@@ -446,6 +509,8 @@ export function PartsTable({
               onSuccess={() => { setSelectedPart(null); setIsEditingProfile(false); }} 
               part={selectedPart} 
               suppliers={suppliers} 
+              safes={safes}
+              registers={registers}
             />
           ) : (
             <PartDetailView 
@@ -636,6 +701,180 @@ export function PartsTable({
           </div>
         </div>
       )}
+      {/* Return to supplier modal */}
+      {returnPart && (() => {
+        const purchaseAmount = returnPart.cost_price * returnQty;
+        const parsedReturnAmount = Math.max(0, Math.round(Number(returnAmount) || 0));
+        const deliveryDiff = parsedReturnAmount < purchaseAmount ? purchaseAmount - parsedReturnAmount : 0;
+        const spendable = spendableRegisters(registers);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 animate-entry">
+            <div className="mx-4 w-full max-w-md rounded-2xl bg-surface p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+              <h3 className="text-base font-bold text-text-primary mb-1 tracking-tight">🔙 Повернути постачальнику</h3>
+              <p className="text-sm text-text-secondary mb-4 leading-snug">{returnPart.name}</p>
+
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+                      Кількість (доступно: {returnPart.stock})
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={returnPart.stock}
+                      value={returnQty}
+                      onChange={(e) => {
+                        const nextQty = Math.min(returnPart.stock, Math.max(1, parseInt(e.target.value) || 1));
+                        setReturnQty(nextQty);
+                        setReturnAmount(String(returnPart.cost_price * nextQty));
+                      }}
+                      className="w-full rounded-xl border border-warm-border px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+                      Сума закупки
+                    </label>
+                    <div className="flex h-[42px] items-center rounded-xl border border-warm-border/60 bg-warm-surface px-4 text-sm font-semibold text-text-primary tabular">
+                      {purchaseAmount.toLocaleString("uk-UA")} ₴
+                    </div>
+                  </div>
+                </div>
+
+                {returnPart.payment_status === "paid" && purchaseAmount > 0 && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setReturnFunds(true)}
+                        disabled={spendable.length === 0}
+                        className={`rounded-xl border p-2.5 text-left text-xs transition-all cursor-pointer disabled:opacity-50 ${
+                          returnFunds
+                            ? "border-violet bg-violet/5 text-violet font-semibold ring-1 ring-violet/20"
+                            : "border-warm-border bg-warm-surface text-text-secondary hover:bg-warm-hover/50"
+                        }`}
+                      >
+                        Повернути кошти
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReturnFunds(false)}
+                        className={`rounded-xl border p-2.5 text-left text-xs transition-all cursor-pointer ${
+                          !returnFunds
+                            ? "border-violet bg-violet/5 text-violet font-semibold ring-1 ring-violet/20"
+                            : "border-warm-border bg-warm-surface text-text-secondary hover:bg-warm-hover/50"
+                        }`}
+                      >
+                        Без повернення коштів
+                      </button>
+                    </div>
+
+                    {returnFunds && (
+                      <div className="space-y-3 pt-1">
+                        <PaymentSourcePicker
+                          label="Куди повернути кошти (Готівка / Безготівка)"
+                          safes={safes}
+                          registers={spendable}
+                          value={returnSource}
+                          onChange={setReturnSource}
+                        />
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+                            Сума повернення (грн)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={returnAmount}
+                            onChange={(e) => setReturnAmount(e.target.value)}
+                            className="w-full rounded-xl border border-warm-border px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40"
+                          />
+                        </div>
+
+                        {deliveryDiff > 0 && (
+                          <div className="rounded-xl bg-amber/10 border border-amber/20 p-3 text-xs text-amber-700">
+                            <p className="font-semibold mb-0.5">Витрата на доставку: {deliveryDiff.toLocaleString("uk-UA")} ₴</p>
+                            <p>Сума повернення менша за суму закупки — різниця буде автоматично проведена як витрата на доставку.</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {returnPart.payment_status === "deferred" && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-text-secondary">
+                        Сума зменшення боргу (грн)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={returnAmount}
+                        onChange={(e) => setReturnAmount(e.target.value)}
+                        className="w-full rounded-xl border border-warm-border px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40"
+                      />
+                    </div>
+                    <div className="rounded-xl bg-amber/10 border border-amber/20 p-3 text-xs text-amber-700">
+                      <p className="font-semibold mb-1">Деталь куплена в борг!</p>
+                      <p>
+                        Сума боргу до сплати буде зменшена на {parsedReturnAmount.toLocaleString("uk-UA")} грн. Кошти на рахунки не надходять.
+                        {deliveryDiff > 0 && ` Різниця ${deliveryDiff.toLocaleString("uk-UA")} грн буде проведена як витрата на доставку.`}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    onClick={() => setReturnPart(null)}
+                    className="flex-1 rounded-xl border border-warm-border py-2.5 text-sm text-text-secondary hover:bg-warm-surface transition-colors cursor-pointer"
+                  >
+                    Скасувати
+                  </button>
+                  <button
+                    onClick={async () => {
+                      setIsReturningPart(true);
+                      const res = await returnPartToSupplier({
+                        partId: returnPart.id,
+                        quantity: returnQty,
+                        source:
+                          returnPart.payment_status === "paid" && returnFunds && returnSource
+                            ? {
+                                type: returnSource.type,
+                                id: returnSource.id,
+                                method: returnSource.method ?? "cash",
+                              }
+                            : null,
+                        refundAmount: parsedReturnAmount,
+                      });
+                      setIsReturningPart(false);
+                      if (res.success) {
+                        setReturnPart(null);
+                      } else {
+                        setError(res.error ?? "Помилка повернення");
+                      }
+                    }}
+                    disabled={
+                      isReturningPart ||
+                      returnQty < 1 ||
+                      returnQty > returnPart.stock ||
+                      (returnPart.payment_status === "paid" && returnFunds && !returnSource)
+                    }
+                    className="flex-1 rounded-xl bg-orange-500 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {isReturningPart ? "Опрацювання..." : "Повернути"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }

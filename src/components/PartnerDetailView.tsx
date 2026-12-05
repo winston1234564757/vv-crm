@@ -6,6 +6,7 @@ import {
 } from "./icons";
 import { deletePartner } from "@/lib/actions/partners";
 import { InlineError } from "@/components/ui/InlineError";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 
 interface Sale {
   id: string;
@@ -36,6 +37,7 @@ type PartnerDetailViewProps = {
 export function PartnerDetailView({ partner, sales, onEdit, onClose }: PartnerDetailViewProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const periodFilter = usePeriodFilter("month");
 
   async function handleDeletePartner() {
     const confirmed = window.confirm(
@@ -61,7 +63,8 @@ export function PartnerDetailView({ partner, sales, onEdit, onClose }: PartnerDe
     }
   }
 
-  const partnerSales = sales.filter(s => s.promo_code_used === partner.promo_code);
+  const allPartnerSales = sales.filter((s) => s.promo_code_used === partner.promo_code);
+  const partnerSales = allPartnerSales.filter((s) => periodFilter.matchesDate(s.created_at));
   const totalSalesCount = partnerSales.length;
   const totalSalesVolume = partnerSales.reduce((sum, s) => sum + s.total_amount, 0);
   const totalRewardsEarned = partnerSales.reduce(
@@ -162,8 +165,9 @@ export function PartnerDetailView({ partner, sales, onEdit, onClose }: PartnerDe
             <span className="text-violet"><IconBox size={18} /></span>
             <h3 className="font-semibold text-sm text-text-primary tracking-tight">Історія використання промокоду</h3>
           </div>
+          <PeriodFilterBar filter={periodFilter} compact />
           {partnerSales.length === 0 ? (
-            <p className="text-text-muted italic py-4">Цей промокод ще не застосовувався</p>
+            <p className="text-text-muted italic py-4">За обраний період ({periodFilter.label}) використань промокоду немає</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left">

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { IconWarning, IconLogo } from "@/components/icons";
+import { AlertTriangle } from "lucide-react";
 
 export default function TrackError({
   error,
@@ -12,52 +12,44 @@ export default function TrackError({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Log the error to an error reporting service
     console.error("Public tracking error:", error);
   }, [error]);
 
   return (
-    <div className="min-h-screen bg-warm-bg flex flex-col justify-between">
-      <header className="border-b border-warm-border/50 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <Link href="/shop" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-text-primary">
-            <span className="text-violet"><IconLogo /></span> VV CRM
+    <main className="mx-auto flex w-full max-w-lg flex-col items-center justify-center px-4 py-12 sm:py-16">
+      <div className="w-full space-y-6 rounded-[2rem] border border-[#DDE4F0] bg-white p-7 text-center sm:p-8">
+        <div className="flex justify-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FEF2F2] text-[#DC2626]">
+            <AlertTriangle className="h-7 w-7" />
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <h1 className="font-display text-xl font-bold tracking-tight text-[#0B1220] text-balance sm:text-2xl">
+            Щось пішло не так
+          </h1>
+          <p className="text-sm leading-relaxed text-[#475569]">
+            Сталася помилка під час завантаження інформації про заявку.
+            Спробуйте оновити сторінку або поверніться до пошуку.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={() => reset()}
+            className="btn-press flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-[#1338BE] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0B5FFF]"
+          >
+            Спробувати знову
+          </button>
+          <Link
+            href="/track"
+            className="flex h-11 w-full items-center justify-center rounded-full border border-[#DDE4F0] bg-[#F6F8FC] px-5 text-sm font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+          >
+            Повернутися до пошуку
           </Link>
-          <Link href="/track" className="text-sm text-violet hover:underline">Перевірити статус</Link>
         </div>
-      </header>
-
-      <main className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center p-6 w-full">
-        <div className="card w-full rounded-xl p-8 text-center space-y-6">
-          <div className="flex justify-center text-rose">
-            <IconWarning size={48} />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-xl font-semibold tracking-tight text-text-primary text-balance">Щось пішло не так</h1>
-            <p className="text-sm text-text-secondary">
-              Сталася помилка при завантаженні інформації про ремонт. Будь ласка, спробуйте ще раз або зверніться до підтримки.
-            </p>
-          </div>
-          <div className="flex flex-col gap-3">
-            <button
-              onClick={() => reset()}
-              className="btn-press flex w-full items-center justify-center rounded-xl bg-violet px-5 py-3.5 text-sm font-medium text-white transition-colors hover:bg-violet-hover"
-            >
-              Спробувати знову
-            </button>
-            <Link
-              href="/track"
-              className="flex w-full items-center justify-center rounded-xl border border-warm-border px-5 py-3.5 text-sm font-medium text-text-secondary transition-colors hover:bg-warm-hover hover:text-text-primary"
-            >
-              Повернутися до пошуку
-            </Link>
-          </div>
-        </div>
-      </main>
-
-      <footer className="py-4 text-center text-[10px] text-text-secondary/50">
-        © {new Date().getFullYear()} VV CRM. Всі права захищені.
-      </footer>
-    </div>
+      </div>
+    </main>
   );
 }

@@ -9,3 +9,5 @@
 }
 -keep,includedescriptorclasses class com.vvcrm.diagnostics.model.**$$serializer { *; }
 -keep class com.vvcrm.diagnostics.model.** { *; }
+-keep,includedescriptorclasses class com.vvcrm.diagnostics.client.**$$serializer { *; }
+-keep class com.vvcrm.diagnostics.client.** { *; }

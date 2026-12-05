@@ -148,6 +148,8 @@ export interface DebtInput {
   price: number;
   payment_status?: string | null;
   is_warranty?: boolean | null;
+  /** Якщо передано — скасований ремонт ніколи не рахується боргом. */
+  status?: string | null;
 }
 
 /**
@@ -167,6 +169,8 @@ export interface DebtInput {
 export function isUnpaid(r: DebtInput, paidAmount?: number): boolean {
   if (r.is_warranty) return false;
   if (!r.price || r.price <= 0) return false;
+  // Скасований ремонт — не борг: клієнт нічого не винен.
+  if (r.status != null && repairGroup(r.status) === "cancelled") return false;
   if (paidAmount !== undefined) {
     return paidAmount < r.price;
   }

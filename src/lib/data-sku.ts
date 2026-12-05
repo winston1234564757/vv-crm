@@ -55,13 +55,14 @@ async function loadNames(
 }
 
 export async function getSkuReport(
-  preset: RangePreset = "30d",
+  preset: RangePreset = "month",
   sort: SkuSort = "units",
+  anchorDate?: Date,
 ): Promise<SkuReport> {
   const supabase = await createClient();
   const { finance_epoch } = await getSettings();
 
-  const raw = resolveRange(preset, new Date());
+  const raw = resolveRange(preset, anchorDate ?? new Date());
   const { start, end, empty } = floorAtEpoch(raw.start, raw.end, finance_epoch);
 
   if (empty) {

@@ -9,7 +9,7 @@ import {
   buildFinanceCopilotSystem,
 } from "@/lib/ai-prompts";
 import { getFinanceReport } from "@/lib/data-finance";
-import { splitByKind, isCashless } from "@/lib/utils/finance";
+import { splitByKind, isCashless, filterActiveAccounts } from "@/lib/utils/finance";
 
 type ChatEntity = "customer" | "repair" | "finance";
 
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
         adminClient.from("safes").select("name, balance, type"),
       ]);
 
-      const registers = registersRes.data || [];
+      const registers = filterActiveAccounts(registersRes.data || []);
       const safes = safesRes.data || [];
       const report = await getFinanceReport("30d");
       const registerKinds = splitByKind(registers);
@@ -129,12 +129,12 @@ export async function POST(request: NextRequest) {
 
       systemPrompt = buildFinanceCopilotSystem({
         totalCash: registerKinds.cash,
-        totalSafes: safes.reduce((s, r) => s + r.balance, 0),
+        totalSafes: 0,
         totalExpenses: report.totalExpenses,
         totalRevenue: report.totalSales + report.repairsRevenue,
         profit: report.profit,
         registers: cashRegisters,
-        safes,
+        safes: [],
       });
 
       // Безготівка (картка/переказ) — окремий рахунок, а не готівка в шухляді.

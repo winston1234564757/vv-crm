@@ -1,0 +1,24 @@
+<svg width="380" height="64" viewBox="0 0 380 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Onest:wght@500;700&amp;family=Unbounded:wght@700;800&amp;display=swap');
+    </style>
+    <linearGradient id="mm-grad-dark" x1="0" y1="22" x2="64" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C901" />
+      <stop offset="100%" stop-color="#1338BE" />
+    </linearGradient>
+  </defs>
+
+  <!-- Emblem MM (white capsule preserved on dark background) -->
+  <g transform="translate(2, 10)">
+    <rect x="1.5" y="1.5" width="61" height="41" rx="10" fill="#FFFFFF" stroke="url(#mm-grad-dark)" stroke-width="2.5" />
+    <path d="M11 32V12H16.2L21.5 22.8L26.8 12H32V32H27.4V19.7L23 28.4H20L15.6 19.7V32H11Z" fill="#93C901" />
+    <path d="M32 32V12H37.2L42.5 22.8L47.8 12H53V32H48.4V19.7L44 28.4H41L36.6 19.7V32H32Z" fill="#1338BE" />
+  </g>
+
+  <!-- Wordmark + Descriptor -->
+  <text x="80" y="34" font-family="'Unbounded', 'Onest', 'Segoe UI', sans-serif" font-size="25" font-weight="800" letter-spacing="-0.5" fill="#FFFFFF">МобіМаркет</text>
+  <text x="81" y="52" font-family="'Onest', 'Segoe UI', sans-serif" font-size="13.5" font-weight="500" letter-spacing="0.3" fill="#CBD5E1">
+    техніка <tspan fill="#93C901" font-weight="700">•</tspan> аксесуари <tspan fill="#93C901" font-weight="700">•</tspan> ремонт
+  </text>
+</svg>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useTransition, useCallback } from "react";
+import { Fragment, useState, useEffect, useTransition, useCallback } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { format } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
+import { uk } from "date-fns/locale";
 import { IconSearch, IconChevronDown } from "@/components/icons";
 import { SaleDetailView } from "@/components/SaleDetailView";
 import Drawer from "@/components/ui/Drawer";
@@ -13,6 +14,7 @@ import type { SalesSort, SalesDir, SalesScope } from "@/lib/sales-list-params";
 import type { SaleWithDetails, SalesRow, SoldRepair } from "@/lib/data-sales";
 import { labelOf, paymentStatus as domainPaymentStatus } from "@/lib/domain-labels";
 import { paymentMethodLabel } from "@/lib/utils/finance";
+import { buildSalesCsv, computeMarginPct } from "@/lib/sales-kpi";
 import Link from "next/link";
 
 /* Оплата ремонту пишеться в касу без поділу на готівку/картку, тож у колонці
@@ -74,6 +76,17 @@ function rowDate(row: SalesRow) {
   return row.kind === "sale" ? row.sale.created_at : row.repair.completed_at;
 }
 
+function rowDayKey(row: SalesRow) {
+  return format(new Date(rowDate(row)), "yyyy-MM-dd");
+}
+
+function dayHeadingLabel(iso: string) {
+  const d = new Date(iso);
+  if (isToday(d)) return `Сьогодні · ${format(d, "d MMMM", { locale: uk })}`;
+  if (isYesterday(d)) return `Вчора · ${format(d, "d MMMM", { locale: uk })}`;
+  return format(d, "d MMMM yyyy, EEE", { locale: uk });
+}
+
 export function SalesTable({ rows, total, page, pageSize, pageCount, query, category, payment, sort, dir, scope }: SalesTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -81,6 +94,7 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
   const [isPending, startTransition] = useTransition();
   const [selectedSale, setSelectedSale] = useState<SaleWithDetails | null>(null);
   const [selectedRepair, setSelectedRepair] = useState<SoldRepair | null>(null);
+  const [quickChip, setQuickChip] = useState<"all" | "discounted" | "high_margin" | "warranty">("all");
 
   /* Локальне дзеркало пропса: без нього кожне натискання клавіші їхало б у базу
      окремим запитом, а поле перемальовувалось би з сервера посеред набору.
@@ -131,7 +145,24 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
     return repair.issue ? `${repair.device_name} — ${repair.issue}` : repair.device_name;
   }
 
-  const empty = rows.length === 0;
+  const visibleRows = rows.filter((row) => {
+    if (quickChip === "all") return true;
+    const isRep = row.kind === "repair";
+    if (quickChip === "warranty") {
+      return isRep ? Boolean(row.repair.is_warranty) : Boolean(row.sale.is_warranty);
+    }
+    if (quickChip === "discounted") {
+      return !isRep && row.sale.discount > 0;
+    }
+    if (quickChip === "high_margin") {
+      const rev = isRep ? row.repair.price : row.sale.total_amount;
+      const prof = isRep ? row.repair.profit : row.sale.profit;
+      return computeMarginPct(prof, rev) >= 30;
+    }
+    return true;
+  });
+
+  const empty = visibleRows.length === 0;
   const byAmount = sort === "amount";
 
   /* Клік по «Сумі» на десктопі й select на мобільному крутять один і той самий
@@ -210,7 +241,65 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
             <option value="since_open">Від відкриття</option>
             <option value="ever">Увесь час</option>
           </select>
+          <button
+            type="button"
+            onClick={() => {
+              const csv = buildSalesCsv(
+                visibleRows.map((row) => {
+                  const isRep = row.kind === "repair";
+                  return {
+                    date: format(new Date(rowDate(row)), "dd.MM.yyyy HH:mm"),
+                    kindLabel: isRep ? "Ремонт" : "Продаж",
+                    customer: isRep ? row.repair.customer_name : row.sale.customer_name,
+                    itemsSummary: isRep ? repairSummary(row.repair) : summarize(row.sale),
+                    paymentLabel: isRep
+                      ? paymentStatusLabel(row.repair.payment_status)
+                      : paymentMethodLabel(row.sale.payments),
+                    revenue: isRep ? row.repair.price : row.sale.total_amount,
+                    cost: isRep ? row.repair.cost_total : row.sale.cost_total,
+                    profit: isRep ? row.repair.profit : row.sale.profit,
+                  };
+                }),
+              );
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `sales-${format(new Date(), "yyyy-MM-dd")}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="rounded-[var(--radius-md)] border border-border bg-elevated px-3 py-2 text-xs font-semibold text-ink hover:bg-hover transition-colors cursor-pointer"
+          >
+            Експорт CSV
+          </button>
         </div>
+      </div>
+
+      {/* Швидкі фільтр-чіпси по поточній вибірці */}
+      <div className="flex flex-wrap items-center gap-1.5 pb-3">
+        {(
+          [
+            { key: "all", label: "Усі рядки" },
+            { key: "discounted", label: "Зі знижкою" },
+            { key: "high_margin", label: "Маржа ≥ 30%" },
+            { key: "warranty", label: "Гарантійні" },
+          ] as const
+        ).map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            onClick={() => setQuickChip(chip.key)}
+            className={cn(
+              "rounded-[var(--radius-sm)] border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+              quickChip === chip.key
+                ? "border-accent bg-accent-subtle text-accent-ink"
+                : "border-border bg-surface text-muted hover:text-ink",
+            )}
+          >
+            {chip.label}
+          </button>
+        ))}
       </div>
 
       <div className={cn("transition-opacity", isPending && "opacity-60")}>
@@ -222,7 +311,7 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
               <EmptyHint scope={scope} />
             </p>
           ) : (
-            rows.map((row) => {
+            visibleRows.map((row) => {
               const isRepair = row.kind === "repair";
               const amount = isRepair ? row.repair.price : row.sale.total_amount;
               return (
@@ -274,13 +363,14 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs font-medium text-muted">
-                <th className="pb-2 pr-4 font-medium">ID</th>
-                <th className="pb-2 pr-4 font-medium">Дата</th>
-                <th className="pb-2 pr-4 font-medium">Клієнт</th>
-                <th className="pb-2 pr-4 font-medium">Товари</th>
-                <th className="pb-2 pr-4 font-medium">Метод оплати</th>
+                <th className="pb-2 pr-3 font-medium">ID</th>
+                <th className="pb-2 pr-3 font-medium">Дата</th>
+                <th className="pb-2 pr-3 font-medium">Клієнт</th>
+                <th className="pb-2 pr-3 font-medium">Товари</th>
+                <th className="pb-2 pr-3 font-medium">Метод оплати</th>
+                <th className="pb-2 pr-3 font-medium text-right">Прибуток / Маржа</th>
                 <th
-                  className="pb-2 pr-4 font-medium text-right"
+                  className="pb-2 pr-3 font-medium text-right"
                   aria-sort={byAmount ? (dir === "desc" ? "descending" : "ascending") : "none"}
                 >
                   <button
@@ -306,50 +396,121 @@ export function SalesTable({ rows, total, page, pageSize, pageCount, query, cate
               </tr>
             </thead>
             <tbody>
-              {empty ? (
+              {visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm text-muted">
+                  <td colSpan={7} className="py-12 text-center text-sm text-muted">
                     Продажів не знайдено
                     <EmptyHint scope={scope} />
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => {
-                  const isRepair = row.kind === "repair";
-                  const id = isRepair ? row.repair.id : row.sale.id;
-                  const summary = isRepair ? repairSummary(row.repair) : summarize(row.sale);
-                  return (
-                    <tr
-                      key={rowKey(row)}
-                      onClick={() =>
-                        row.kind === "sale" ? setSelectedSale(row.sale) : setSelectedRepair(row.repair)
-                      }
-                      className="border-b border-border text-ink transition-colors hover:bg-hover cursor-pointer"
-                    >
-                      <td className="py-3 pr-4 tabular text-xs text-muted">{id.substring(0, 8)}</td>
-                      <td className="py-3 pr-4 text-xs text-muted tabular">{format(new Date(rowDate(row)), "dd.MM.yyyy HH:mm")}</td>
-                      <td className="py-3 pr-4 font-medium">
-                        {isRepair ? row.repair.customer_name : row.sale.customer_name}
-                      </td>
-                      <td className="py-3 pr-4 max-w-[240px] text-xs" title={summary}>
-                        <span className="flex items-center gap-1.5">
-                          {isRepair && <Badge tone="accent">Ремонт</Badge>}
-                          <span className="truncate">{summary}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-muted">
-                        {isRepair
-                          ? paymentStatusLabel(row.repair.payment_status)
-                          : paymentMethodLabel(row.sale.payments)}
-                      </td>
-                      <td className="py-3 pr-4 text-right font-semibold tabular">
-                        {!isRepair && row.sale.is_warranty
-                          ? <Badge tone="accent">Гарантія</Badge>
-                          : `${(isRepair ? row.repair.price : row.sale.total_amount).toLocaleString()} ₴`}
-                      </td>
-                    </tr>
-                  );
-                })
+                (() => {
+                  const dayTotals = new Map<string, { count: number; revenue: number }>();
+                  for (const r of visibleRows) {
+                    const dk = rowDayKey(r);
+                    const prev = dayTotals.get(dk) ?? { count: 0, revenue: 0 };
+                    const amt = r.kind === "repair" ? r.repair.price : r.sale.total_amount;
+                    dayTotals.set(dk, { count: prev.count + 1, revenue: prev.revenue + amt });
+                  }
+
+                  let lastDay = "";
+                  let dayBlockIdx = -1;
+
+                  return visibleRows.map((row) => {
+                    const isRepair = row.kind === "repair";
+                    const id = isRepair ? row.repair.id : row.sale.id;
+                    const summary = isRepair ? repairSummary(row.repair) : summarize(row.sale);
+                    const rev = isRepair ? row.repair.price : row.sale.total_amount;
+                    const prof = isRepair ? row.repair.profit : row.sale.profit;
+                    const margin = computeMarginPct(prof, rev);
+                    const hasTerminal =
+                      !isRepair &&
+                      row.sale.payments.some((p) => p.cashless_channel === "terminal");
+                    const hasTransfer =
+                      !isRepair &&
+                      row.sale.payments.some((p) => p.cashless_channel === "transfer");
+
+                    const curDay = rowDayKey(row);
+                    const showDayHeader = !byAmount && curDay !== lastDay;
+                    if (showDayHeader) {
+                      lastDay = curDay;
+                      dayBlockIdx += 1;
+                    }
+                    const dayInfo = dayTotals.get(curDay);
+
+                    return (
+                      <Fragment key={rowKey(row)}>
+                        {showDayHeader && dayInfo && (
+                          <tr className="bg-elevated/80 border-y border-border">
+                            <td colSpan={7} className="py-1.5 px-2.5 text-[11px] font-semibold text-muted">
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="capitalize">{dayHeadingLabel(rowDate(row))}</span>
+                                <span className="tabular font-medium">
+                                  {dayInfo.count} оп. · {dayInfo.revenue.toLocaleString()} ₴
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        <tr
+                          onClick={() =>
+                            row.kind === "sale" ? setSelectedSale(row.sale) : setSelectedRepair(row.repair)
+                          }
+                          className={cn(
+                            "border-b border-border-subtle text-ink transition-colors hover:bg-hover cursor-pointer",
+                            !byAmount && dayBlockIdx % 2 === 1 && "bg-elevated/25",
+                          )}
+                        >
+                          <td className="py-2 pr-3 pl-2.5 font-mono tabular text-[11px] text-muted">{id.substring(0, 8)}</td>
+                          <td className="py-2 pr-3 text-xs text-muted tabular whitespace-nowrap">{format(new Date(rowDate(row)), "dd.MM.yyyy HH:mm")}</td>
+                          <td className="py-2 pr-3 font-medium">
+                            {isRepair ? row.repair.customer_name : row.sale.customer_name}
+                          </td>
+                          <td className="py-2 pr-3 max-w-[240px] text-xs" title={summary}>
+                            <span className="flex items-center gap-1.5">
+                              {isRepair && <Badge tone="accent">Ремонт</Badge>}
+                              <span className="truncate">{summary}</span>
+                            </span>
+                          </td>
+                          <td className="py-2 pr-3 text-xs text-muted">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span>
+                                {isRepair
+                                  ? paymentStatusLabel(row.repair.payment_status)
+                                  : paymentMethodLabel(row.sale.payments)}
+                              </span>
+                              {hasTerminal && (
+                                <span className="rounded bg-warning-subtle px-1 py-0.5 text-[10px] font-semibold text-warning">
+                                  Термінал
+                                </span>
+                              )}
+                              {hasTransfer && (
+                                <span className="rounded bg-success-subtle px-1 py-0.5 text-[10px] font-semibold text-success">
+                                  Переказ 0%
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 pr-3 text-right text-xs tabular whitespace-nowrap">
+                            {!isRepair && row.sale.is_warranty ? (
+                              <span className="text-muted">—</span>
+                            ) : (
+                              <span className={prof >= 0 ? "font-semibold text-success" : "font-semibold text-danger"}>
+                                {prof >= 0 ? `+${prof.toLocaleString()}` : prof.toLocaleString()} ₴
+                                <span className="ml-1 text-[11px] font-normal text-muted">({margin}%)</span>
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 pr-2.5 text-right font-semibold tabular whitespace-nowrap">
+                            {!isRepair && row.sale.is_warranty
+                              ? <Badge tone="accent">Гарантія</Badge>
+                              : `${rev.toLocaleString()} ₴`}
+                          </td>
+                        </tr>
+                      </Fragment>
+                    );
+                  });
+                })()
               )}
             </tbody>
           </table>

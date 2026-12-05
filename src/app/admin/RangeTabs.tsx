@@ -3,22 +3,21 @@
 import { useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { RANGE_PRESETS, RANGE_LABELS, type RangePreset } from "@/lib/profit";
+import {
+  canShiftUniversalForward,
+  formatUniversalPeriodLabel,
+  parseDayParam,
+  shiftUniversalPeriod,
+  toDayParam,
+  type UniversalPeriodState,
+} from "@/lib/utils/period";
 import { cn } from "@/lib/utils/cn";
 
 /**
- * Єдиний перемикач періоду на сторінці.
+ * Єдиний перемикач періоду на сторінках Дашборду та Фінансів.
  *
- * Раніше їх було три: цей таблист, стрілки «← день →» усередині грошового
- * блоку і власний датапікер у навігаторі часток. Лишився один; конкретний
- * день дивимось кліком по точці графіка.
- *
- * Керує ЛИШЕ грошовими клітинками. Черга ремонтів, готові до видачі й
- * замовлення — це поточний стан, а не період, і на пресет не реагують.
- *
- * Оновлення ручне: дашборд рендериться `force-dynamic`, тож дані свіжі на
- * кожну навігацію, але вкладка може провисіти відкритою півдня. Фонового
- * полінгу немає навмисно — він коштував би повного перезапиту щохвилини
- * заради екрана, на який ніхто не дивиться.
+ * Поєднує вибір пресету (Сьогодні / 7 днів / 30 днів / Цей місяць / Минулий місяць / Рік / За весь час)
+ * та кроковий степпер «← [Обраний проміжок] →», який зсуває вікно по днях, тижнях, місяцях або роках.
  */
 export function RangeTabs({ preset }: { preset: RangePreset }) {
   const router = useRouter();
@@ -27,13 +26,51 @@ export function RangeTabs({ preset }: { preset: RangePreset }) {
   const [isPending, startTransition] = useTransition();
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
 
+  const dateParam = params.get("date");
+  const anchor = parseDayParam(dateParam);
+
+  const currentState: UniversalPeriodState = {
+    preset,
+    anchor,
+  };
+
+  const canStepForward = canShiftUniversalForward(currentState);
+  const windowLabel = formatUniversalPeriodLabel(currentState);
+
   function select(next: RangePreset) {
-    if (next === preset && !params.get("date")) return;
+    if (next === preset && !dateParam) return;
     const q = new URLSearchParams(params.toString());
     q.set("range", next);
-    if (next !== "today") {
-      q.delete("date");
+    q.delete("date");
+    startTransition(() => router.replace(`${pathname}?${q.toString()}`));
+  }
+
+  function shift(delta: -1 | 1) {
+    const next = shiftUniversalPeriod(currentState, delta);
+    const q = new URLSearchParams(params.toString());
+    if (next.preset !== "custom") {
+      q.set("range", next.preset);
     }
+    const todayStr = toDayParam(new Date());
+    const nextStr = toDayParam(next.anchor);
+    const isAtCurrentAnchor =
+      nextStr === todayStr ||
+      (next.preset === "month" &&
+        next.anchor.getFullYear() === new Date().getFullYear() &&
+        next.anchor.getMonth() === new Date().getMonth()) ||
+      (next.preset === "year" && next.anchor.getFullYear() === new Date().getFullYear());
+
+    if (isAtCurrentAnchor) {
+      q.delete("date");
+    } else {
+      q.set("date", nextStr);
+    }
+    startTransition(() => router.replace(`${pathname}?${q.toString()}`));
+  }
+
+  function resetToCurrent() {
+    const q = new URLSearchParams(params.toString());
+    q.delete("date");
     startTransition(() => router.replace(`${pathname}?${q.toString()}`));
   }
 
@@ -45,17 +82,11 @@ export function RangeTabs({ preset }: { preset: RangePreset }) {
   }
 
   return (
-    <div className={cn("flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:gap-2", isPending && "opacity-60")}>
-      {/*
-        Горизонтальний скрол, а не перенос: на 390px «Цей місяць» і «Минулий
-        місяць» ламались кожен на два рядки, і смуга з п'яти вкладок займала
-        три поверхи. `whitespace-nowrap` + `shrink-0` тримають один рядок,
-        решта від'їжджає пальцем.
-      */}
+    <div className={cn("flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto", isPending && "opacity-60")}>
       <div
         role="tablist"
         aria-label="Період"
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-[var(--radius-md)] bg-hover p-1 [scrollbar-width:none] md:flex-none [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-[var(--radius-md)] bg-hover p-1 [scrollbar-width:none] md:flex-none [&::-webkit-scrollbar]:hidden"
       >
         {RANGE_PRESETS.map((p) => (
           <button
@@ -65,8 +96,8 @@ export function RangeTabs({ preset }: { preset: RangePreset }) {
             aria-selected={p === preset}
             onClick={() => select(p)}
             className={cn(
-              "shrink-0 whitespace-nowrap rounded-[var(--radius-sm)] px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-              p === preset ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
+              "shrink-0 whitespace-nowrap rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium transition-colors cursor-pointer",
+              p === preset ? "bg-surface text-ink font-semibold shadow-2xs" : "text-muted hover:text-ink",
             )}
           >
             {RANGE_LABELS[p]}
@@ -74,11 +105,46 @@ export function RangeTabs({ preset }: { preset: RangePreset }) {
         ))}
       </div>
 
+      {preset !== "all" && (
+        <div className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-md)] border border-border bg-surface-elevated p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => shift(-1)}
+            aria-label="Попередній проміжок"
+            className="rounded px-1.5 py-0.5 text-muted transition-colors hover:bg-surface hover:text-ink cursor-pointer"
+          >
+            ←
+          </button>
+          <span className="min-w-[96px] px-1 text-center font-semibold text-ink tabular whitespace-nowrap">
+            {windowLabel}
+          </span>
+          <button
+            type="button"
+            disabled={!canStepForward}
+            onClick={() => shift(1)}
+            aria-label="Наступний проміжок"
+            className="rounded px-1.5 py-0.5 text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          >
+            →
+          </button>
+          {dateParam && (
+            <button
+              type="button"
+              onClick={resetToCurrent}
+              title="Повернутися до поточного періоду"
+              className="ml-0.5 rounded bg-accent-subtle px-1.5 py-0.5 text-[11px] font-semibold text-accent transition-colors hover:bg-accent hover:text-white cursor-pointer"
+            >
+              Скинути
+            </button>
+          )}
+        </div>
+      )}
+
       <button
         type="button"
         onClick={refresh}
         disabled={isPending}
-        className="btn-press shrink-0 whitespace-nowrap rounded-[var(--radius-md)] border border-border px-2.5 sm:px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer"
+        className="btn-press shrink-0 whitespace-nowrap rounded-[var(--radius-md)] border border-border px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none cursor-pointer"
       >
         {isPending ? "Оновлюю…" : "Оновити"}
       </button>

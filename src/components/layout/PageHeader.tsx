@@ -9,32 +9,27 @@ export interface PageHeaderProps {
   className?: string;
 }
 
-/**
- * The single page header.
- *
- * Every admin page had grown its own: `sales/page.tsx` used a plain h1 on the
- * new tokens, `RepairsClient.tsx` an icon chip in a legacy violet tint with the
- * subtitle indented 46px to clear it. Same rank in the hierarchy, two different
- * shapes — so moving between pages read as moving between apps.
- *
- * No icon chip on purpose: the sidebar already says which section this is, and
- * repeating it as decoration pushes the actual content down the page.
- */
 export function PageHeader({ title, subtitle, actions, className }: PageHeaderProps) {
   return (
     <header
       className={cn(
-        "flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between",
+        "flex flex-col gap-2.5 border-b border-border pb-3 2xl:flex-row 2xl:flex-wrap 2xl:items-center 2xl:justify-between",
         className,
       )}
     >
-      <div className="min-w-0">
-        <h1 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-ink text-balance">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0 shrink-0">
+        <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-ink whitespace-nowrap">
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-xs sm:text-sm text-muted">{subtitle}</p>}
+        {subtitle && (
+          <div className="text-xs text-muted whitespace-nowrap">{subtitle}</div>
+        )}
       </div>
-      {actions && <div className="flex w-full sm:w-auto shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="flex w-full 2xl:w-auto min-w-0 flex-wrap items-center gap-1.5">
+          {actions}
+        </div>
+      )}
     </header>
   );
 }

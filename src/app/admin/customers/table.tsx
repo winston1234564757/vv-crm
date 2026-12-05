@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { useRouter } from "next/navigation";
 import { IconSearch, IconEdit, IconDelete, IconSpinner } from "@/components/icons";
 import { deleteCustomer } from "@/lib/actions/customers";
@@ -60,6 +61,7 @@ export function CustomersTable({
 }) {
   const [q, setQ] = useState("");
   const router = useRouter();
+  const historyPeriodFilter = usePeriodFilter("month");
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerRow | null>(null);
   const [isEditingCustomer, setIsEditingCustomer] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -137,8 +139,14 @@ export function CustomersTable({
 
   const pager = usePagination(filtered, { resetKey: `${q}` });
 
-  const getClientSales = (customerId: string) => sales.filter(s => s.customer_id === customerId);
-  const getClientRepairs = (customerId: string) => repairs.filter(r => r.customer_id === customerId);
+  const getClientSales = (customerId: string) =>
+    sales.filter((s) => s.customer_id === customerId && historyPeriodFilter.matchesDate(s.created_at));
+  const getClientRepairs = (customerId: string) =>
+    repairs.filter(
+      (r) =>
+        r.customer_id === customerId &&
+        historyPeriodFilter.matchesDate(r.completed_at ?? r.created_at),
+    );
 
   async function handleDelete(id: string) {
     if (!confirm("Видалити цього клієнта?")) return;
@@ -513,6 +521,10 @@ export function CustomersTable({
                     </button>
                   </div>
                 )}
+              </div>
+
+              <div className="space-y-3 border-t border-iris/10 pt-4">
+                <PeriodFilterBar filter={historyPeriodFilter} compact />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

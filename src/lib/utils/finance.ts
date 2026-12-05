@@ -14,7 +14,7 @@ export function calculateRemainingSplit(total: number, cash: number, card: numbe
   const t = total;
   const c = cash;
   const cr = card;
-  
+
   // Використовуємо parseFloat та toFixed для запобігання проблемам з точністю float у JS (хоча тут ми працюємо з цілими числами, краще перестрахуватись)
   const remaining = t - c - cr;
   return Math.round(remaining * 100) / 100;

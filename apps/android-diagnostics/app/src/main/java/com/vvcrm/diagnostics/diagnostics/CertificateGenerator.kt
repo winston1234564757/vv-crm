@@ -6,9 +6,11 @@ import android.graphics.*
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import com.vvcrm.diagnostics.model.DiagnosticTestItem
 import com.vvcrm.diagnostics.model.SystemInfoSnapshot
 import com.vvcrm.diagnostics.model.TestStatus
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -16,6 +18,30 @@ import java.util.Date
 import java.util.Locale
 
 object CertificateGenerator {
+
+    fun generateCertificateBase64(
+        systemInfo: SystemInfoSnapshot,
+        tests: List<DiagnosticTestItem>,
+        ramLabel: String,
+        storageLabel: String,
+        batteryHealthPct: String,
+        imei: String,
+        salePrice: String
+    ): String? = runCatching {
+        val bitmap = renderBitmap(
+            systemInfo = systemInfo,
+            tests = tests,
+            ramLabel = ramLabel,
+            storageLabel = storageLabel,
+            batteryHealthPct = batteryHealthPct,
+            imei = imei,
+            salePrice = salePrice
+        )
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
 
     fun saveCertificateToGallery(
         context: Context,
@@ -121,7 +147,7 @@ object CertificateGenerator {
             textSize = 27f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("СЕРТИФІКАТ ПЕРЕВІРКИ • МОБІМАРКЕТ", 224f, 124f, tagPaint)
+        canvas.drawText("MOBIMARKET DIAG • СЕРТИФІКАТ ПЕРЕВІРКИ", 224f, 124f, tagPaint)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE

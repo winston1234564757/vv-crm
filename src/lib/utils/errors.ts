@@ -38,7 +38,42 @@ function handleUniqueError(message: string, code?: string): string | null {
   if (message.includes("repairs_tracking_token_key")) {
     return "Номер талона вже зайнятий. Спробуйте зберегти ще раз.";
   }
+  if (message.includes("shop_promotions_code_unique")) {
+    return "Такий промокод уже існує в акціях вітрини.";
+  }
+  if (message.includes("partners_promo_code_unique")) {
+    return "Такий партнерський промокод уже існує.";
+  }
   return "Запис із такими даними вже існує.";
+}
+
+function handleCheckAndTriggerError(message: string, code?: string): string | null {
+  const isCheck =
+    code === "23514" || message.includes("violates check constraint");
+
+  if (
+    isCheck &&
+    (message.includes("devices_old_price_gt_price") ||
+      message.includes("accessories_old_price_gt_price"))
+  ) {
+    return "Стара ціна має бути більшою за поточну ціну.";
+  }
+
+  if (
+    isCheck &&
+    (message.includes("shop_banners_dates_valid") ||
+      message.includes("shop_promotions_dates_valid") ||
+      message.includes("shop_bundles_dates_valid") ||
+      message.includes("_dates_valid"))
+  ) {
+    return "Дата завершення має бути пізнішою за дату початку.";
+  }
+
+  if (message.includes("Промокод уже використовується")) {
+    return message;
+  }
+
+  return null;
 }
 
 export function parseError(error: unknown): string {
@@ -74,6 +109,9 @@ export function parseError(error: unknown): string {
     const uniqueMsg = handleUniqueError(msg);
     if (uniqueMsg) return uniqueMsg;
 
+    const checkMsg = handleCheckAndTriggerError(msg);
+    if (checkMsg) return checkMsg;
+
     // Map known Supabase Auth errors to Ukrainian
     if (msg === "Invalid login credentials") return "Невірний email або пароль";
     if (msg === "Email rate limit exceeded") return "Забагато спроб. Зачекайте хвилину";
@@ -92,6 +130,9 @@ export function parseError(error: unknown): string {
 
       const uniqueMsg = handleUniqueError(msg, code);
       if (uniqueMsg) return uniqueMsg;
+
+      const checkMsg = handleCheckAndTriggerError(msg, code);
+      if (checkMsg) return checkMsg;
 
       return msg;
     }

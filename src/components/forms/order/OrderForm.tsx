@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import SaleFormCustomerSection from "@/components/forms/sale/SaleFormCustomerSection";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
+import { CashlessChannelPicker } from "@/components/finance/CashlessChannelPicker";
+import type { CashlessChannel } from "@/lib/utils/cashless-fee";
 import { createClientOrder } from "@/lib/actions/orders";
 import { createCustomer } from "@/lib/actions/customers";
 import { orderItemType, optionsOf } from "@/lib/domain-labels";
@@ -73,6 +75,7 @@ export function OrderForm({ customers, onSuccess }: OrderFormProps) {
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
   const [deadline, setDeadline] = useState("");
   const [notes, setNotes] = useState("");
+  const [cashlessChannel, setCashlessChannel] = useState<CashlessChannel>("terminal");
 
   // Видимість чека виводимо прямо зі стану екшена (жодного setState в ефекті).
   const [receiptDismissed, setReceiptDismissed] = useState(false);
@@ -296,6 +299,17 @@ export function OrderForm({ customers, onSuccess }: OrderFormProps) {
                   Карткою
                 </Button>
               </div>
+              {paymentMethod === "card" && (
+                <div className="mt-2">
+                  <CashlessChannelPicker
+                    name="cashless_channel"
+                    value={cashlessChannel}
+                    onChange={setCashlessChannel}
+                    amount={depositNum}
+                    compact
+                  />
+                </div>
+              )}
             </div>
           )}
 

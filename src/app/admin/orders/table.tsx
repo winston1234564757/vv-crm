@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
+import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
+import { Badge } from "@/components/ui/Badge";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { Select } from "@/components/ui/Select";
 import Drawer from "@/components/ui/Drawer";
@@ -11,7 +13,60 @@ import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 import { IconSearch, IconDownload, IconDelete, IconSale } from "@/components/icons";
 import { orderStatus, orderItemType, optionsOf, labelOf } from "@/lib/domain-labels";
 import { updateOrderStatus, deleteClientOrder } from "@/lib/actions/orders";
-import type { ClientOrderWithCustomer, OrderStatus } from "@/types/orders";
+import type {
+  ClientOrderWithCustomer,
+  OrderDeliveryMethod,
+  OrderSource,
+  OrderStatus,
+  PreferredMessenger,
+} from "@/types/orders";
+
+const MESSENGER_LABELS: Record<PreferredMessenger, string> = {
+  telegram: "Telegram",
+  viber: "Viber",
+  whatsapp: "WhatsApp",
+  call: "Дзвінок",
+};
+
+function getOrderSource(o: ClientOrderWithCustomer): OrderSource {
+  return o.source ?? "admin";
+}
+
+function getDeliveryMethod(o: ClientOrderWithCustomer): OrderDeliveryMethod {
+  return o.delivery_method ?? "pickup";
+}
+
+function getMessengerSummary(o: ClientOrderWithCustomer): string | null {
+  const messengerLabel = o.preferred_messenger
+    ? MESSENGER_LABELS[o.preferred_messenger] ?? o.preferred_messenger
+    : null;
+  const contact = o.messenger_contact?.trim() || null;
+  const parts = [messengerLabel, contact].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function getDeliveryLabel(method: OrderDeliveryMethod): string {
+  return method === "nova_poshta"
+    ? "Нова Пошта (накладений платіж)"
+    : "Бронь / Самовивіз";
+}
+
+function getRowFulfillmentSummary(o: ClientOrderWithCustomer): string | null {
+  const isStorefront = getOrderSource(o) === "storefront";
+  const method = getDeliveryMethod(o);
+  const messengerSummary = getMessengerSummary(o);
+  const address = o.delivery_address?.trim() || null;
+
+  if (method === "nova_poshta") {
+    return [getDeliveryLabel(method), address].filter(Boolean).join(" · ");
+  }
+
+  if (isStorefront || messengerSummary) {
+    return [getDeliveryLabel(method), messengerSummary].filter(Boolean).join(" · ");
+  }
+
+  return null;
+}
 
 type ReceiptData = React.ComponentProps<typeof ReceiptPrintModal>["data"];
 
@@ -46,12 +101,14 @@ function itemSummary(o: ClientOrderWithCustomer): string {
 
 export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
   const router = useRouter();
+  const periodFilter = usePeriodFilter("month");
   const [q, setQ] = useState("");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [printOrder, setPrintOrder] = useState<ClientOrderWithCustomer | null>(null);
   const [detailOrder, setDetailOrder] = useState<ClientOrderWithCustomer | null>(null);
 
   const filtered = orders.filter((o) => {
+    if (!periodFilter.matchesDate(o.created_at)) return false;
     if (!q) return true;
     const lq = q.toLowerCase();
     const itemsText = (o.client_order_items ?? []).map((i) => i.item_name).join(" ").toLowerCase();
@@ -59,11 +116,13 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
       o.order_no.toLowerCase().includes(lq) ||
       itemsText.includes(lq) ||
       (o.customers?.name ?? "").toLowerCase().includes(lq) ||
-      (o.customers?.phone ?? "").includes(lq)
+      (o.customers?.phone ?? "").includes(lq) ||
+      (o.promo_code ?? "").toLowerCase().includes(lq) ||
+      (o.delivery_address ?? "").toLowerCase().includes(lq)
     );
   });
 
-  const pager = usePagination(filtered, { resetKey: `${q}` });
+  const pager = usePagination(filtered, { resetKey: `${q}:${periodFilter.label}` });
 
   async function handleStatusChange(id: string, status: string) {
     setUpdatingId(id);
@@ -101,6 +160,8 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
 
   return (
     <>
+      <PeriodFilterBar filter={periodFilter} className="mb-3" />
+
       <div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"><IconSearch /></span>
         <input
@@ -118,68 +179,88 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
           {filtered.length === 0 ? (
             <p className="py-12 text-center text-sm text-text-secondary">Замовлень немає</p>
           ) : (
-            pager.pageItems.map((o) => (
-              <div
-                key={o.id}
-                onClick={() => setDetailOrder(o)}
-                className="cursor-pointer rounded-2xl border border-warm-border bg-surface p-4 shadow-sm space-y-3 transition-colors hover:border-border-strong"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-mono text-text-secondary">#{o.order_no}</p>
-                    <h4 className="font-bold text-sm text-text-primary">{itemSummary(o)}</h4>
-                    <p className="text-xs text-text-secondary mt-0.5">{(o.client_order_items ?? []).length} поз.</p>
-                  </div>
-                  <StatusPill map={orderStatus} value={o.status} />
-                </div>
-
-                <div className="flex justify-between border-t border-border pt-2.5 text-xs">
-                  <span className="text-text-secondary">{o.customers?.name ?? "—"}</span>
-                  <span className="text-text-primary font-medium">
-                    {money(o.agreed_price ?? 0)}
-                    {(o.deposit ?? 0) > 0 && <span className="text-text-secondary"> · зал. {money(remainingOf(o))}</span>}
-                  </span>
-                </div>
-
+            pager.pageItems.map((o) => {
+              const isStorefront = getOrderSource(o) === "storefront";
+              const fulfillmentSummary = getRowFulfillmentSummary(o);
+              return (
                 <div
-                  className="flex items-center gap-2 border-t border-border pt-2.5"
-                  onClick={(e) => e.stopPropagation()}
+                  key={o.id}
+                  onClick={() => setDetailOrder(o)}
+                  className="cursor-pointer rounded-2xl border border-warm-border bg-surface p-4 shadow-sm space-y-3 transition-colors hover:border-border-strong"
                 >
-                  <Select
-                    inline
-                    aria-label="Статус"
-                    value={o.status}
-                    disabled={updatingId === o.id}
-                    onChange={(e) => handleStatusChange(o.id, e.target.value)}
-                    options={optionsOf(orderStatus)}
-                    className="max-w-none flex-1"
-                  />
-                  {canSell(o) && (
-                    <button
-                      onClick={() => router.push(`/admin/sales/pos?order=${o.id}`)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald/5 text-emerald transition-colors hover:bg-emerald/10"
-                      aria-label="Провести продаж"
-                    >
-                      <IconSale size={15} />
-                    </button>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-xs font-mono text-text-secondary">#{o.order_no}</p>
+                        {isStorefront && (
+                          <Badge tone="accent" className="px-2 py-0 text-[11px]">
+                            Вітрина
+                          </Badge>
+                        )}
+                        {o.promo_code && (
+                          <Badge tone="info" className="px-2 py-0 text-[11px]">
+                            {o.promo_code}
+                          </Badge>
+                        )}
+                      </div>
+                      <h4 className="mt-0.5 font-bold text-sm text-text-primary">{itemSummary(o)}</h4>
+                      <p className="text-xs text-text-secondary mt-0.5">{(o.client_order_items ?? []).length} поз.</p>
+                    </div>
+                    <StatusPill map={orderStatus} value={o.status} />
+                  </div>
+
+                  {fulfillmentSummary && (
+                    <p className="text-xs text-text-secondary">{fulfillmentSummary}</p>
                   )}
-                  <button
-                    onClick={() => setPrintOrder(o)}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet/5 text-violet transition-colors hover:bg-violet/10"
-                    aria-label="Друк чека"
+
+                  <div className="flex justify-between border-t border-border pt-2.5 text-xs">
+                    <span className="text-text-secondary">{o.customers?.name ?? "—"}</span>
+                    <span className="text-text-primary font-medium">
+                      {money(o.agreed_price ?? 0)}
+                      {(o.deposit ?? 0) > 0 && <span className="text-text-secondary"> · зал. {money(remainingOf(o))}</span>}
+                    </span>
+                  </div>
+
+                  <div
+                    className="flex items-center gap-2 border-t border-border pt-2.5"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <IconDownload size={15} />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(o.id)}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose/5 text-rose transition-colors hover:bg-rose/10"
-                    aria-label="Видалити"
-                  >
-                    <IconDelete size={15} />
-                  </button>
+                    <Select
+                      inline
+                      aria-label="Статус"
+                      value={o.status}
+                      disabled={updatingId === o.id}
+                      onChange={(e) => handleStatusChange(o.id, e.target.value)}
+                      options={optionsOf(orderStatus)}
+                      className="max-w-none flex-1"
+                    />
+                    {canSell(o) && (
+                      <button
+                        onClick={() => router.push(`/admin/sales/pos?order=${o.id}`)}
+                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald/5 text-emerald transition-colors hover:bg-emerald/10"
+                        aria-label="Провести продаж"
+                      >
+                        <IconSale size={15} />
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setPrintOrder(o)}
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet/5 text-violet transition-colors hover:bg-violet/10"
+                      aria-label="Друк чека"
+                    >
+                      <IconDownload size={15} />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(o.id)}
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose/5 text-rose transition-colors hover:bg-rose/10"
+                      aria-label="Видалити"
+                    >
+                      <IconDelete size={15} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -203,18 +284,45 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                   <td colSpan={7} className="py-12 text-center text-sm text-text-secondary">Замовлень немає</td>
                 </tr>
               ) : (
-                pager.pageItems.map((o) => (
-                  <tr
-                    key={o.id}
-                    onClick={() => setDetailOrder(o)}
-                    className="cursor-pointer border-b border-iris/5 text-text-primary transition-colors hover:bg-violet/[0.02]"
-                  >
-                    <td className="py-3 pr-4 font-mono text-xs text-text-secondary">#{o.order_no}</td>
-                    <td className="py-3 pr-4">{o.customers?.name ?? "—"}</td>
-                    <td className="py-3 pr-4">
-                      <div className="font-medium">{itemSummary(o)}</div>
-                      <div className="text-xs text-text-secondary">{(o.client_order_items ?? []).length} поз.</div>
-                    </td>
+                pager.pageItems.map((o) => {
+                  const isStorefront = getOrderSource(o) === "storefront";
+                  const fulfillmentSummary = getRowFulfillmentSummary(o);
+                  return (
+                    <tr
+                      key={o.id}
+                      onClick={() => setDetailOrder(o)}
+                      className="cursor-pointer border-b border-iris/5 text-text-primary transition-colors hover:bg-violet/[0.02]"
+                    >
+                      <td className="py-3 pr-4">
+                        <div className="font-mono text-xs text-text-secondary">#{o.order_no}</div>
+                        {isStorefront && (
+                          <Badge tone="accent" className="mt-1 px-2 py-0 text-[11px]">
+                            Вітрина
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{o.customers?.name ?? "—"}</span>
+                          {o.promo_code && (
+                            <Badge tone="info" className="px-2 py-0 text-[11px]">
+                              {o.promo_code}
+                            </Badge>
+                          )}
+                        </div>
+                        {fulfillmentSummary && (
+                          <div
+                            className="mt-0.5 max-w-[260px] truncate text-xs text-text-secondary"
+                            title={fulfillmentSummary}
+                          >
+                            {fulfillmentSummary}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <div className="font-medium">{itemSummary(o)}</div>
+                        <div className="text-xs text-text-secondary">{(o.client_order_items ?? []).length} поз.</div>
+                      </td>
                     <td className="py-3 pr-4 text-right">
                       <div className="font-medium">{money(o.agreed_price ?? 0)}</div>
                       {(o.deposit ?? 0) > 0 && (
@@ -263,7 +371,8 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -301,7 +410,15 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                   </a>
                 )}
               </div>
-              <StatusPill map={orderStatus} value={detailOrder.status} />
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {getOrderSource(detailOrder) === "storefront" && (
+                  <Badge tone="accent">Вітрина</Badge>
+                )}
+                {detailOrder.promo_code && (
+                  <Badge tone="info">Промо: {detailOrder.promo_code}</Badge>
+                )}
+                <StatusPill map={orderStatus} value={detailOrder.status} />
+              </div>
             </div>
 
             {/* Зміна статусу */}
@@ -358,6 +475,49 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                 <span className="font-semibold">{money(remainingOf(detailOrder))}</span>
               </div>
             </div>
+
+            {/* Деталі доставки / броні та метадані */}
+            {(getOrderSource(detailOrder) === "storefront" ||
+              getDeliveryMethod(detailOrder) === "nova_poshta" ||
+              Boolean(getMessengerSummary(detailOrder)) ||
+              Boolean(detailOrder.delivery_address) ||
+              Boolean(detailOrder.promo_code) ||
+              Boolean(detailOrder.payment_note)) && (
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-warm-border/60 bg-warm-bg/40 p-4 text-sm sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-text-secondary">Спосіб отримання</p>
+                  <p className="font-medium text-text-primary">
+                    {getDeliveryLabel(getDeliveryMethod(detailOrder))}
+                  </p>
+                </div>
+                {getMessengerSummary(detailOrder) && (
+                  <div>
+                    <p className="text-xs text-text-secondary">Зв&apos;язок із клієнтом</p>
+                    <p className="font-medium text-text-primary">{getMessengerSummary(detailOrder)}</p>
+                  </div>
+                )}
+                {detailOrder.delivery_address && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-text-secondary">Адреса доставки</p>
+                    <p className="text-text-primary">{detailOrder.delivery_address}</p>
+                  </div>
+                )}
+                {detailOrder.payment_note && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-text-secondary">Оплата</p>
+                    <p className="text-text-primary">{detailOrder.payment_note}</p>
+                  </div>
+                )}
+                {detailOrder.promo_code && (
+                  <div>
+                    <p className="text-xs text-text-secondary">Промокод</p>
+                    <div className="mt-0.5">
+                      <Badge tone="info">{detailOrder.promo_code}</Badge>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Деталі */}
             <div className="grid grid-cols-2 gap-4 text-sm">

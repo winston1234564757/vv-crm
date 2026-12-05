@@ -50,6 +50,9 @@ export interface DeviceFormData {
   repair_parts_replaced?: RepairPartsData[] | null;
   description: string | null;
   is_visible: boolean;
+  old_price?: number | null;
+  promo_badge?: string | null;
+  is_featured?: boolean | null;
   source?: string | null;
   source_reference?: string | null;
   purchased_from?: string | null;
@@ -59,6 +62,7 @@ export interface DeviceFormData {
   accessories_included?: string | null;
   serial_number?: string | null;
   warehouse_location?: string | null;
+  warranty_months?: number | null;
   photo_urls?: string[] | null;
 }
 

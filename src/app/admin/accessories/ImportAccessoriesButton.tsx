@@ -119,7 +119,8 @@ export function ImportAccessoriesButton() {
       cost_price,
       stock,
       min_stock,
-      status: "active"
+      status: "active",
+      is_visible: true,
     }));
 
     if (validItems.length === 0) return;

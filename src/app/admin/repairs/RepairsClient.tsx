@@ -19,6 +19,7 @@ import { IconRepair, IconCash } from "@/components/icons";
 
 import { RepairDetailView } from "@/components/RepairDetailView";
 import { EditRepairForm } from "@/components/forms/EditRepairForm";
+import { CashlessChannelPicker } from "@/components/finance/CashlessChannelPicker";
 import { AddRepairButton } from "./AddRepairButton";
 
 import { updateRepairStatus, payRepair, refundRepairExcess } from "@/lib/actions/repairs";
@@ -76,6 +77,7 @@ export function RepairsClient({
   const [payAmount, setPayAmount] = useState("");
   const repairsRegisterId = cashRegisters.find((c) => c.type === "repairs")?.id ?? "";
   const [payRegister, setPayRegister] = useState(repairsRegisterId);
+  const [payCashlessChannel, setPayCashlessChannel] = useState<"terminal" | "transfer">("terminal");
   const [refunding, setRefunding] = useState<RepairWithPayments | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
   const [refundRegister, setRefundRegister] = useState(repairsRegisterId);
@@ -179,6 +181,7 @@ export function RepairsClient({
     setPaying(r);
     setPayAmount(String(outstanding(r, r.paid_amount)));
     setPayRegister(cashRegisters.find((c) => c.type === "repairs")?.id ?? "");
+    setPayCashlessChannel("terminal");
   }
 
   function openRefund(r: RepairWithPayments) {
@@ -372,7 +375,7 @@ export function RepairsClient({
               disabled={amountInvalid || !payRegister}
               onClick={() =>
                 paying &&
-                run(() => payRepair(paying.id, payRegister, amountNum), () => setPaying(null))
+                run(() => payRepair(paying.id, payRegister, amountNum, payCashlessChannel), () => setPaying(null))
               }
             >
               Прийняти {Number.isFinite(amountNum) ? `${amountNum.toLocaleString()} ₴` : ""}
@@ -425,6 +428,16 @@ export function RepairsClient({
                 );
               })}
             </div>
+            {cashRegisters.find((c) => c.id === payRegister)?.type === CASHLESS_REGISTER_TYPE && (
+              <div className="mt-2.5">
+                <CashlessChannelPicker
+                  value={payCashlessChannel}
+                  onChange={setPayCashlessChannel}
+                  amount={Number.isFinite(amountNum) ? amountNum : 0}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
       </Modal>

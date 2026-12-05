@@ -140,7 +140,7 @@ export function CashFlowPanel({ report }: { report: CashFlowReport }) {
       </div>
 
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-3">
-        <span className="text-sm font-medium text-ink">Зараз у касах і сейфах</span>
+        <span className="text-sm font-medium text-ink">Зараз у касі та на рахунку</span>
         <span className="flex items-baseline gap-2">
           <span className="font-display text-lg font-semibold tabular text-ink">
             {uah(report.closing)}
@@ -156,7 +156,7 @@ export function CashFlowPanel({ report }: { report: CashFlowReport }) {
       </div>
 
       {/* Єдине число, яке можна перерахувати руками. Стоїть окремо, бо
-          «зараз у касах і сейфах» включає банківський рахунок, а його в
+          загальна сума включає банківський рахунок, а його в
           шухляді немає — саме через це щоденна звірка й не сходилась. */}
       <div className="mt-2 space-y-1 rounded-[var(--radius-md)] bg-hover px-3 py-2 text-xs">
         <p className="flex items-baseline justify-between gap-3">
@@ -168,7 +168,7 @@ export function CashFlowPanel({ report }: { report: CashFlowReport }) {
           <span className="tabular">{uah(report.closing - report.banknotes)}</span>
         </p>
         <p className="pt-1 leading-relaxed text-faint">
-          Перерахуйте купюри в касі й сейфах — має вийти{" "}
+          Перерахуйте купюри в касі — має вийти{" "}
           <span className="tabular text-muted">{uah(report.banknotes)}</span>. Решта лежить на
           банківському рахунку.
         </p>

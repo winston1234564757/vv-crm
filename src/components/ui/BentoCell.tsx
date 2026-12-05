@@ -48,7 +48,7 @@ export function BentoCell({
   return (
     <section
       className={cn(
-        "flex flex-col rounded-[var(--radius-lg)] border p-3.5 sm:p-5",
+        "flex flex-col rounded-[var(--radius-lg)] border p-3.5 sm:p-4",
         inverse
           ? "border-inverse-border bg-inverse-surface"
           : "card border-border bg-surface",
@@ -99,8 +99,8 @@ export function CardStat({
   children?: ReactNode;
 }) {
   return (
-    <p className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <span className="font-display text-[2rem] font-semibold leading-none tabular tracking-tight text-ink">
+    <p className="mb-2.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+      <span className="font-display text-2xl font-bold leading-none tabular tracking-tight text-ink whitespace-nowrap">
         {value}
       </span>
       <span className="text-xs text-muted">{unit}</span>

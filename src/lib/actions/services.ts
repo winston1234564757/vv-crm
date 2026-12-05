@@ -3,6 +3,7 @@ import { requireRole } from "@/lib/utils/rbac";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseError } from "@/lib/utils/errors";
 import type { ActionState } from "./types";
@@ -56,6 +57,7 @@ export async function createService(prevState: ActionState | null, formData: For
 
     revalidatePath("/admin/services");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -100,6 +102,7 @@ export async function updateService(id: string, prevState: ActionState | null, f
 
     revalidatePath("/admin/services");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };
@@ -115,6 +118,7 @@ export async function deleteService(id: string): Promise<ActionState> {
 
     revalidatePath("/admin/services");
     revalidatePath("/admin");
+    invalidateShopCache(["catalog"]);
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

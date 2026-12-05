@@ -96,6 +96,12 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/orders", label: "Замовлення", icon: IconPurchase },
       { href: "/admin/customers", label: "Клієнти", icon: IconCustomer },
       { href: "/admin/partners", label: "Партнери", icon: IconPartner },
+      {
+        href: "/admin/storefront",
+        label: "Вітрина і Промо",
+        icon: IconRocket,
+        roles: ["owner", "manager"],
+      },
     ],
   },
   {

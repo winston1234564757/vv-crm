@@ -325,6 +325,38 @@ describe("stored settings → runtime config", () => {
     expect(out.slice(4, 7)).toEqual([0x1b, 0x74, 17]);
     expect(out.slice(-3)).toEqual([0x1b, 0x64, 2]);
   });
+
+  it("composes repair_acceptance receipt with trackingToken, estimated price, and tracking QR", () => {
+    const blocks = composeReceipt(
+      {
+        ...BASE,
+        type: "repair_acceptance",
+        title: "Квитанція прийому в ремонт",
+        trackingToken: "0146",
+        showQr: true,
+        qrData: "https://vv-crm-weld.vercel.app/track/rv-ffs86L8Ei2",
+        device: {
+          name: "ZTE Blade A5 2020",
+          imei: "123456789012345",
+          accessories: "Без комплектації",
+          condition: "Подряпини на екрані",
+        },
+        issue: "Заміна дисплея",
+        price: 1800,
+      },
+      32,
+    );
+
+    const textLines = blocks.filter((b) => b.kind === "text").map((b) => b.text);
+    const qrBlocks = blocks.filter((b) => b.kind === "qr");
+
+    expect(textLines.some((l) => l.includes("№0146"))).toBe(true);
+    expect(textLines.some((l) => l.includes("1 800 грн") || l.includes("1800 грн"))).toBe(true);
+    expect(textLines.some((l) => l.includes("Відстежити ремонт онлайн:"))).toBe(true);
+    expect(qrBlocks).toEqual([
+      { kind: "qr", data: "https://vv-crm-weld.vercel.app/track/rv-ffs86L8Ei2" },
+    ]);
+  });
 });
 
 function indexOfSequence(haystack: number[], needle: number[]): number {

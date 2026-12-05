@@ -66,9 +66,25 @@ export interface RawRegister {
  */
 export const getAllTransactions = cache(async (): Promise<RawTransaction[]> => {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("transactions").select("*");
-  if (error) throw new Error(error.message);
-  return supabaseCast<RawTransaction[]>(data ?? []);
+  const PAGE_SIZE = 1000;
+  let all: RawTransaction[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw new Error(error.message);
+    const rows = supabaseCast<RawTransaction[]>(data ?? []);
+    all = all.concat(rows);
+    if (rows.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  return all;
 });
 
 export const getAllSafesRaw = cache(async (): Promise<RawSafe[]> => {

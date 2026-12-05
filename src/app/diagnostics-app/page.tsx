@@ -16,7 +16,7 @@ export default function DiagnosticsAppDownloadPage() {
 
   const targetUrl = origin
     ? qrMode === "apk"
-      ? `${origin}/downloads/vv-diagnostics.apk`
+      ? `${origin}/downloads/mobimarket-diag.apk`
       : `${origin}/diagnostics-app`
     : "";
 
@@ -59,10 +59,10 @@ export default function DiagnosticsAppDownloadPage() {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1220]">
-              МобіМаркет Діагностика (Android)
+              MobiMarket Diag (Android)
             </h1>
             <p className="text-sm text-[#475569]">
-              Перевірка пристроїв, АКБ, CPU та приймання на продаж у VV CRM • R8 Release
+              Діагностика пристроїв, АКБ, CPU, оновлення бази та автозавантаження фото-звіту • R8 Release
             </p>
           </div>
         </div>
@@ -118,12 +118,12 @@ export default function DiagnosticsAppDownloadPage() {
           {/* Actions & Instructions */}
           <div className="flex flex-col gap-3.5">
             <a
-              href="/downloads/vv-diagnostics.apk"
-              download="vv-diagnostics.apk"
+              href="/downloads/mobimarket-diag.apk"
+              download="mobimarket-diag.apk"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1338BE] hover:bg-[#0B5FFF] transition px-5 py-3.5 text-sm font-semibold text-white"
             >
               <Download className="h-4 w-4" />
-              Завантажити APK
+              Завантажити MobiMarket Diag APK
             </a>
 
             <button
@@ -151,15 +151,15 @@ export default function DiagnosticsAppDownloadPage() {
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Відскануйте QR-код камерою або натисніть «Завантажити APK».</span>
+                <span>Відскануйте QR-код камерою або натисніть «Завантажити MobiMarket Diag APK».</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Відкрийте файл `vv-diagnostics.apk` та дозвольте встановлення з браузера.</span>
+                <span>Відкрийте файл `mobimarket-diag.apk` та дозвольте встановлення з браузера.</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Після перевірки збережіть PNG-сертифікат у Галерею або прийміть товар на склад VV CRM.</span>
+                <span>Оберіть телефон із бази (щоб уникнути дублювання) або створіть новий — фото-звіт завантажиться в базу автоматично.</span>
               </div>
             </div>
           </div>

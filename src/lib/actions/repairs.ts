@@ -941,25 +941,40 @@ export async function payRepair(
   repairId: string,
   cashRegisterId: string,
   amount: number,
+  cashlessChannel: "terminal" | "transfer" = "terminal",
 ): Promise<ActionState> {
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
 
+    const grossAmount = Math.round(amount);
+
+    const { data: regRow } = await supabase
+      .from("cash_registers")
+      .select("type")
+      .eq("id", cashRegisterId)
+      .maybeSingle();
+
     const { error } = await supabase.rpc("pay_repair", {
       p_repair_id: repairId,
       p_cash_register_id: cashRegisterId,
-      p_amount: Math.round(amount),
+      p_amount: grossAmount,
       p_user_id: user.id,
+      p_cashless_channel: cashlessChannel,
     });
     if (error) throw error;
 
     // Автоматичний розподіл прибутку та собівартості запчастин при оплаті ремонту
+    const { computeCashlessNet } = await import("@/lib/utils/cashless-fee");
+    const effectiveAmount =
+      regRow?.type === "cashless"
+        ? computeCashlessNet(grossAmount, cashlessChannel).net
+        : grossAmount;
     const { data: repParts } = await supabase.from("repair_parts").select("unit_cost, quantity").eq("repair_id", repairId);
     const partsCost = repParts?.reduce((sum, p) => sum + ((Number(p.unit_cost) || 0) * (Number(p.quantity) || 1)), 0) || 0;
     const { allocateCashIncome } = await import("./finance");
-    await allocateCashIncome({ amount: Math.round(amount), costPrice: partsCost });
+    await allocateCashIncome({ amount: effectiveAmount, costPrice: partsCost });
 
     revalidatePath("/admin/repairs");
     revalidatePath("/admin/finance");
@@ -1107,6 +1122,59 @@ export async function createWarehouseRepair(
 
     revalidatePath("/admin/devices");
     revalidatePath("/admin");
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: parseError(err) };
+  }
+}
+
+export async function addRepairCustomerNote(
+  repairId: string,
+  note: string,
+): Promise<ActionState> {
+  try {
+    const trimmed = note.trim();
+    if (trimmed.length < 2) {
+      throw new Error("Введіть текст коментаря (мінімум 2 символи)");
+    }
+    if (trimmed.length > 500) {
+      throw new Error("Коментар занадто довгий (максимум 500 символів)");
+    }
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    const { data: repair, error: repairErr } = await supabase
+      .from("repairs")
+      .select("id, status, public_token, tracking_token")
+      .eq("id", repairId)
+      .single();
+
+    if (repairErr || !repair) {
+      throw new Error("Ремонт не знайдено");
+    }
+
+    const { error: insertErr } = await supabase.from("repair_status_log").insert({
+      repair_id: repair.id,
+      from_status: repair.status,
+      to_status: repair.status,
+      notes: trimmed,
+      is_customer_visible: true,
+      changed_by: user?.id ?? null,
+    });
+
+    if (insertErr) throw insertErr;
+
+    revalidatePath("/admin/repairs");
+    if (repair.public_token) {
+      revalidatePath(`/track/${repair.public_token}`);
+    }
+    if (repair.tracking_token) {
+      revalidatePath(`/track/${repair.tracking_token}`);
+    }
+
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

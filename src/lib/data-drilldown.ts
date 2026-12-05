@@ -5,6 +5,7 @@ import { MONEY_ROLES } from "./roles";
 import { createClient } from "./supabase/server";
 import { getSettings } from "./data-settings";
 import { supabaseCast } from "./utils/supabase";
+import { filterActiveAccounts } from "@/lib/utils/finance";
 import { classifyMove } from "./cashflow";
 import { writtenOffValue, type StockMovement } from "./inventory-cost";
 import {
@@ -700,9 +701,10 @@ async function getWorthPartRowsInner(key: string): Promise<DrillResult> {
   switch (key) {
     case "registers": {
       const { data } = await supabase.from("cash_registers").select("id, name, balance, type");
+      const active = filterActiveAccounts(data ?? []);
       return withTotal(
-        (data ?? []).map((r) => ({ id: r.id, date: null, title: r.name, amount: r.balance })),
-        "Гроші в касах — те, що ще не рознесене по сейфах.",
+        active.map((r) => ({ id: r.id, date: null, title: r.name, amount: r.balance })),
+        "Гроші у фізичній касі точки та на банківському рахунку.",
       );
     }
 

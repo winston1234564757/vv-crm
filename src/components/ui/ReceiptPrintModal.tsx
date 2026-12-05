@@ -81,13 +81,14 @@ function saleCategoriesOf(items: ReceiptPrintModalProps["data"]["items"]): SaleI
   return [...new Set(items.map((i) => i.item_type).filter((t): t is SaleItemCategory => !!t))];
 }
 
-/** A repair QR points at the public tracker; a sale QR is just an identifier. */
+/** A repair/order QR points directly at the public tracker; a sale QR is just an identifier. */
 function buildQrData(type: ReceiptPrintModalProps["type"], data: ReceiptPrintModalProps["data"]) {
   if (type === "sale") return `VV-CRM-SALE-${data.id}`;
-  if (typeof window !== "undefined" && data.public_token) {
-    return `${window.location.origin}/track/${data.public_token}`;
+  const token = data.public_token || data.tracking_token;
+  if (typeof window !== "undefined" && token) {
+    return `${window.location.origin}/track/${token}`;
   }
-  return `VV-CRM-REPAIR-${data.id}`;
+  return token ? `https://vv-crm-weld.vercel.app/track/${token}` : `VV-CRM-REPAIR-${data.id}`;
 }
 
 export default function ReceiptPrintModal({ isOpen, onClose, type, data }: ReceiptPrintModalProps) {
@@ -97,6 +98,9 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
   const [isSendingToPrinter, setIsSendingToPrinter] = useState(false);
   const [printerNote, setPrinterNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState("");
+  const [passportQrs, setPassportQrs] = useState<
+    Array<{ label: string; imei?: string | null; qrData: string; dataUrl: string }>
+  >([]);
   /* Falls back to the built-in config rather than blocking: if settings fail to
      load, printing with the defaults still beats not printing. */
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(DEFAULT_PRINTER_CONFIG);
@@ -270,6 +274,53 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
     };
   }, [isOpen, showQr, qrData]);
 
+  useEffect(() => {
+    if (!isOpen || !showQr || type !== "sale" || !data.id) {
+      setPassportQrs([]);
+      return;
+    }
+
+    let cancelled = false;
+    fetch("/api/admin/passports/issue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sale_id: data.id }),
+    })
+      .then((res) => (res.ok ? res.json() : { passports: [] }))
+      .then(async (json: {
+        passports?: Array<{
+          device_label: string;
+          imei: string | null;
+          qr_data: string;
+        }>;
+      }) => {
+        const list = (json.passports ?? []).filter((p) => Boolean(p.qr_data));
+        if (list.length === 0) {
+          if (!cancelled) setPassportQrs([]);
+          return;
+        }
+        const QRCode = await import("qrcode");
+        const rendered = await Promise.all(
+          list.map(async (p) => ({
+            label: p.device_label,
+            imei: p.imei,
+            qrData: p.qr_data,
+            dataUrl: await QRCode.toDataURL(p.qr_data, {
+              margin: 0,
+              width: 240,
+              errorCorrectionLevel: "M",
+            }),
+          }))
+        );
+        if (!cancelled) setPassportQrs(rendered);
+      })
+      .catch((err) => console.error("Failed to issue warranty passport QRs:", err));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, showQr, type, data.id]);
+
   const handlePrint = () => {
     setIsPrinting(true);
     // Give state a brief window to render the printable portal
@@ -302,6 +353,11 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
         showBuyer,
         showQr,
         qrData,
+        warrantyPassports: passportQrs.map(({ label, imei, qrData: pQr }) => ({
+          label,
+          imei,
+          qrData: pQr,
+        })),
         customerName,
         customerPhone,
         employeeName,
@@ -328,6 +384,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
             }
           : undefined,
         issue: type.startsWith("repair") ? issue : undefined,
+        trackingToken: data.tracking_token ?? undefined,
         repairItems: data.repairItems?.map((item) => ({
           name: item.name,
           quantity: item.quantity,
@@ -400,7 +457,14 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
       
       {/* Document Meta */}
       <div className="space-y-0.5 text-[9px]">
-        <p className="font-bold">{title} №{type === "order" && data.order_no ? data.order_no : data.id.substring(0, 8)}</p>
+        <p className="font-bold">
+          {title} №
+          {type === "order" && data.order_no
+            ? data.order_no
+            : type.startsWith("repair") && data.tracking_token
+              ? data.tracking_token
+              : data.id.substring(0, 8)}
+        </p>
         <p>Дата: {formattedDate}</p>
         {type === "sale" && data.register_name && (
           <p>Каса: {data.register_name}</p>
@@ -506,6 +570,17 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
             <div className="space-y-0.5 text-[9px]">
               <p className="text-gray-400 uppercase font-bold">Заявлена несправність</p>
               <p className="font-bold leading-normal">{issue}</p>
+            </div>
+
+            <div className="receipt-divider" />
+
+            <div className="flex justify-between items-baseline text-[9px]">
+              <span className="text-gray-500 font-semibold">Орієнтовна сума:</span>
+              <span className="font-bold">
+                {data.price && data.price > 0
+                  ? `${data.price.toLocaleString("uk-UA")} ₴`
+                  : "Після діагностики"}
+              </span>
             </div>
           </>
         )}
@@ -632,17 +707,46 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
       {/* QR Code and Footer */}
       <div className="flex flex-col items-center justify-center text-center pt-2 space-y-1.5">
         {showQr && qrDataUrl && (
-          /* Drawn at ~15 mm on a 203 dpi head, so the 240 px source is
-             deliberately oversized; `pixelated` keeps the modules square
-             instead of letting the browser blur them on the way down.
-             Only the browser-print and JPG paths use this — printing over USB
-             has the printer draw the symbol itself, with no image at all. */
-          <img
-            src={qrDataUrl}
-            alt="QR"
-            className="w-[15mm] h-[15mm] bg-white [image-rendering:pixelated]"
-          />
+          <div className="flex flex-col items-center space-y-1">
+            {type !== "sale" && (
+              <p className="text-[9px] font-bold text-gray-800">
+                {type === "order" ? "Відстежити замовлення онлайн:" : "Відстежити статус ремонту онлайн:"}
+              </p>
+            )}
+            {/* Drawn at ~18 mm on a 203 dpi head, so the 240 px source is
+               deliberately oversized; `pixelated` keeps the modules square
+               instead of letting the browser blur them on the way down.
+               Only the browser-print and JPG paths use this — printing over USB
+               has the printer draw the symbol itself, with no image at all. */}
+            <img
+              src={qrDataUrl}
+              alt="QR"
+              className="w-[18mm] h-[18mm] bg-white [image-rendering:pixelated]"
+            />
+            {type !== "sale" && (
+              <p className="text-[7.5px] font-mono text-gray-500 break-all leading-tight max-w-[44mm]">
+                {qrData}
+              </p>
+            )}
+          </div>
         )}
+        {showQr &&
+          passportQrs.map((p, idx) => (
+            <div key={idx} className="flex flex-col items-center space-y-1 pt-1.5 border-t border-dashed border-gray-300 w-full">
+              <p className="text-[9px] font-bold text-gray-800">
+                Гарантійний паспорт (Care):
+              </p>
+              <p className="text-[8.5px] text-gray-700 leading-tight">{p.label}</p>
+              {p.imei && (
+                <p className="text-[8px] font-mono text-gray-600">IMEI: {p.imei}</p>
+              )}
+              <img
+                src={p.dataUrl}
+                alt={`Care QR ${p.label}`}
+                className="w-[18mm] h-[18mm] bg-white [image-rendering:pixelated]"
+              />
+            </div>
+          ))}
         <div className="text-[9px] text-gray-600 leading-tight whitespace-pre-wrap">
           {footerText}
         </div>

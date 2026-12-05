@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { ShieldCheck, AlertTriangle, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
+import { ShieldCheck, AlertTriangle, CheckCircle2, XCircle, MinusCircle, ExternalLink } from "lucide-react";
 
 type DiagnosticResultItem = {
   id: string;
@@ -30,14 +31,21 @@ type DiagnosticRecord = {
 export function DeviceDiagnosticsCard({
   deviceId,
   imei,
+  photoUrls,
 }: {
   deviceId: string;
   imei?: string | null;
+  photoUrls?: string[] | null;
 }) {
+  const [zoomCertUrl, setZoomCertUrl] = useState<string | null>(null);
+
   const { data, isPending } = useQuery<{ diagnostics: DiagnosticRecord[] }>({
     queryKey: ["device-diagnostics", deviceId, imei ?? ""],
     queryFn: async () => {
       const params = new URLSearchParams({ device_id: deviceId });
+      if (imei?.trim()) {
+        params.set("imei", imei.trim());
+      }
       const res = await fetch(`/api/diagnostics?${params.toString()}`);
       if (!res.ok) throw new Error("Не вдалося завантажити діагностику");
       return res.json();
@@ -60,9 +68,9 @@ export function DeviceDiagnosticsCard({
     return (
       <div className="card p-5 md:col-span-2 flex items-center justify-between gap-3">
         <div>
-          <h4 className="font-semibold text-text-primary">Діагностика APK</h4>
+          <h4 className="font-semibold text-text-primary">MobiMarket Diag</h4>
           <p className="text-xs text-text-muted mt-0.5">
-            Звіт діагностики з Android-додатка ще не прив&apos;язано до цього пристрою.
+            Звіт діагностики з додатка MobiMarket Diag ще не прив&apos;язано до цього пристрою.
           </p>
         </div>
         <a
@@ -71,7 +79,7 @@ export function DeviceDiagnosticsCard({
           rel="noreferrer"
           className="text-xs font-semibold text-[#1338BE] hover:underline shrink-0"
         >
-          Відкрити QR для APK →
+          Відкрити QR для MobiMarket Diag →
         </a>
       </div>
     );
@@ -81,13 +89,19 @@ export function DeviceDiagnosticsCard({
   const widevine = typeof sys.widevineLevel === "string" ? sys.widevineLevel : null;
   const knox = typeof sys.knoxWarrantyBit === "string" ? sys.knoxWarrantyBit : null;
   const batPct = typeof sys.batteryHealthPct === "number" ? sys.batteryHealthPct : null;
+  const certFromSys = typeof sys.certificateUrl === "string" ? sys.certificateUrl : null;
+  const certFromPhotos =
+    photoUrls?.find(
+      (u) => u.includes("mobimarket-diag-") || u.includes("diag-cert-")
+    ) ?? null;
+  const certificateUrl = certFromSys ?? certFromPhotos;
 
   return (
     <div className="card p-5 space-y-4 md:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warm-border pb-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-[#1338BE]" />
-          <h4 className="font-semibold text-text-primary">Звіт діагностики APK</h4>
+          <h4 className="font-semibold text-text-primary">Звіт MobiMarket Diag</h4>
           <span
             className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
               latest.failed_count > 0
@@ -98,9 +112,21 @@ export function DeviceDiagnosticsCard({
             {latest.passed_count} справні • {latest.failed_count} дефектів
           </span>
         </div>
-        <span className="text-[11px] text-text-muted tabular">
-          {new Date(latest.created_at).toLocaleString("uk-UA")}
-        </span>
+        <div className="flex items-center gap-3">
+          {certificateUrl && (
+            <button
+              type="button"
+              onClick={() => setZoomCertUrl(certificateUrl)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#1338BE]/10 px-2.5 py-1 text-[11px] font-semibold text-[#1338BE] hover:bg-[#1338BE]/20 transition-colors cursor-pointer"
+            >
+              <ExternalLink className="h-3 w-3" />
+              Фото-сертифікат звіту
+            </button>
+          )}
+          <span className="text-[11px] text-text-muted tabular">
+            {new Date(latest.created_at).toLocaleString("uk-UA")}
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
@@ -121,7 +147,7 @@ export function DeviceDiagnosticsCard({
           <span className="font-semibold text-text-primary">{widevine ?? "—"}</span>
         </div>
         <div className="rounded-lg bg-warm-bg p-2.5">
-          <span className="text-text-muted block text-[11px]">Knox</span>
+          <span className="text-text-muted block text-[11px]">Knox / Безпека</span>
           <span className="font-semibold text-text-primary">{knox ?? "—"}</span>
         </div>
       </div>
@@ -150,6 +176,20 @@ export function DeviceDiagnosticsCard({
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {zoomCertUrl && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm cursor-zoom-out"
+          onClick={() => setZoomCertUrl(null)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={zoomCertUrl}
+            alt="Сертифікат MobiMarket Diag"
+            className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

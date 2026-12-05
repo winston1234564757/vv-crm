@@ -7,8 +7,20 @@ import { createMultiSaleAction } from "@/lib/actions/sales";
 import { createCustomer } from "@/lib/actions/customers";
 import { validatePromoCode } from "@/lib/actions/partners";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
+import { cn } from "@/lib/utils/cn";
+import { uah } from "@/lib/utils/money";
+import { extractOrderOnlineDiscount } from "@/lib/pos-pricing";
+import type { CashlessChannel } from "@/lib/utils/cashless-fee";
 
-import { Customer, CashRegister, Device, Accessory, Part, Service, LastSaleData } from "./pos-types";
+import {
+  Customer,
+  CashRegister,
+  Device,
+  Accessory,
+  Part,
+  Service,
+  LastSaleData,
+} from "./pos-types";
 import { DEFAULT_WARRANTY_TERM, warrantyWindow, type WarrantyTerm } from "./pos-warranty";
 import { prefillFromOrder, type CheckoutOrder } from "./order-prefill";
 import { usePOSCart } from "./usePOSCart";
@@ -30,48 +42,56 @@ export function POSClient({
   accessories: Accessory[];
   parts: Part[];
   services: Service[];
-  /** Видача замовлення: кошик уже наповнений, аванс уже в касі. */
   order?: CheckoutOrder | null;
 }) {
   const router = useRouter();
 
-  /* Префіл рахується один раз, при першому рендері: далі кошик живе своїм
-     життям — касир може прибрати позицію чи змінити ціну, і перерахунок із
-     замовлення затер би ці правки. */
   const [prefill] = useState(() =>
     order ? prefillFromOrder(order, { devices, accessories, parts, services }) : null,
   );
+  const onlineDiscount = extractOrderOnlineDiscount(order);
 
   const {
-    cart, setCart, discount, setDiscount, cartSubtotal, finalTotal,
-    addToCart, updateQty, updatePrice, clearCart
-  } = usePOSCart(prefill?.cart ?? []);
+    cart,
+    discount,
+    setDiscount,
+    fixedDiscount,
+    setFixedDiscount,
+    posTotals,
+    cartSubtotal,
+    finalTotal,
+    addToCart,
+    updateQty,
+    updatePrice,
+    clearCart,
+  } = usePOSCart(prefill?.cart ?? [], onlineDiscount.fixedDiscount);
 
   const catalog = usePOSCatalog(devices, accessories, parts, services, cart);
 
-  /* Аванс замовлення. Зараховує його сервер — він же й перевіряє суму по базі;
-     тут це число живе лише для того, щоб касир бачив, скільки брати з клієнта.
-     Аванс, більший за чек, не «згорає» до нуля: сервер такий чек відхилить, і
-     сховати це від касира означало б показати «до сплати 0» там, де насправді
-     треба повертати різницю. */
   const depositApplied = order?.deposit ?? 0;
   const amountDue = finalTotal - depositApplied;
 
   const [activeMobileTab, setActiveMobileTab] = useState<"catalog" | "cart">(
     order ? "cart" : "catalog",
   );
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(order?.customer_id ?? "");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(
+    order?.customer_id ?? "",
+  );
   const [notes, setNotes] = useState<string>("");
   const [warrantyTerm, setWarrantyTerm] = useState<WarrantyTerm>(DEFAULT_WARRANTY_TERM);
-  
+
   const [isSplit, setIsSplit] = useState<boolean>(false);
   const [cashAmount, setCashAmount] = useState<string>("");
   const [cardAmount, setCardAmount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "transfer">("cash");
-  
-  const [promoCode, setPromoCode] = useState<string>("");
-  const [partnerId, setPartnerId] = useState<string>("");
-  const [promoMessage, setPromoMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [cashlessChannel, setCashlessChannel] = useState<CashlessChannel>("terminal");
+
+  const [promoCode, setPromoCode] = useState<string>(onlineDiscount.promoCode ?? "");
+  const [partnerId, setPartnerId] = useState<string>(onlineDiscount.partnerId ?? "");
+  const [promoMessage, setPromoMessage] = useState<{
+    text: string;
+    type: "success" | "error";
+  } | null>(null);
   const [linkDeviceToCustomer, setLinkDeviceToCustomer] = useState<boolean>(true);
 
   // New customer creation state
@@ -85,8 +105,6 @@ export function POSClient({
   // Form Submitting Action state
   const [pending, setPending] = useState(false);
   const [successSaleId, setSuccessSaleId] = useState<string | null>(null);
-  /* Окремо від `order`: після `router.refresh()` замовлення вже продане, тож
-     серверний проп стає null — а вікно успіху ще на екрані. */
   const [completedOrderNo, setCompletedOrderNo] = useState<string | null>(null);
   const [lastSaleData, setLastSaleData] = useState<LastSaleData | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
@@ -108,7 +126,7 @@ export function POSClient({
       setDiscount(res.partner.discount_percent);
       setPromoMessage({
         text: `Промокод успішний! Знижка ${res.partner.discount_percent}% від ${res.partner.name}`,
-        type: "success"
+        type: "success",
       });
     } else {
       setPartnerId("");
@@ -126,7 +144,7 @@ export function POSClient({
     const res = await createCustomer({ success: false, error: "" }, formData);
     if (res.success && res.data) {
       const created = res.data as Customer;
-      setLocalCustomers(prev => [...prev, created]);
+      setLocalCustomers((prev) => [...prev, created]);
       setSelectedCustomerId(created.id);
       setDiscount(created.discount_percent || 0);
       setShowNewCustomer(false);
@@ -145,7 +163,7 @@ export function POSClient({
       return;
     }
     setSelectedCustomerId(customerId);
-    const cust = localCustomers.find(c => c.id === customerId);
+    const cust = localCustomers.find((c) => c.id === customerId);
     setDiscount(cust ? cust.discount_percent : 0);
   };
 
@@ -160,6 +178,7 @@ export function POSClient({
     const payload = {
       customer_id: selectedCustomerId || null,
       discount,
+      fixed_discount: fixedDiscount,
       notes,
       warranty_start: warranty.start,
       warranty_end: warranty.end,
@@ -167,20 +186,21 @@ export function POSClient({
       cash_amount: isSplit ? parseFloat(cashAmount) || 0 : 0,
       card_amount: isSplit ? parseFloat(cardAmount) || 0 : 0,
       method: paymentMethod,
+      cashless_channel: cashlessChannel,
       sale_type: "retail",
       delivery_needed: false,
       partner_id: partnerId || null,
       promo_code_used: promoCode.trim() || null,
       link_device_to_customer: linkDeviceToCustomer,
       order_id: order?.id ?? null,
-      items: cart.map(c => ({
+      items: cart.map((c) => ({
         item_type: c.item_type,
         item_id: c.id,
         item_name: c.name,
         quantity: c.quantity,
         unit_price: c.unit_price,
-        unit_cost: c.unit_cost
-      }))
+        unit_cost: c.unit_cost,
+      })),
     };
 
     const res = await createMultiSaleAction(null, payload);
@@ -190,28 +210,33 @@ export function POSClient({
       setLastSaleData({
         id: res.data.saleId,
         created_at: new Date().toISOString(),
-        customer_name: localCustomers.find(c => c.id === selectedCustomerId)?.name || "Роздрібний покупець (Гість)",
-        customer_phone: localCustomers.find(c => c.id === selectedCustomerId)?.phone || "",
+        customer_name:
+          localCustomers.find((c) => c.id === selectedCustomerId)?.name ||
+          "Роздрібний покупець (Гість)",
+        customer_phone:
+          localCustomers.find((c) => c.id === selectedCustomerId)?.phone || "",
         seller_name: "Адміністратор",
-        items: cart.map(c => ({
+        items: cart.map((c) => ({
           name: c.name,
           quantity: c.quantity,
           unit_price: c.unit_price,
           total_price: c.unit_price * c.quantity,
-          item_type: c.item_type
+          item_type: c.item_type,
         })),
         total_amount: finalTotal,
-        discount: discount,
+        discount: posTotals.effectiveDiscountPercent,
         deposit: depositApplied,
         order_no: order?.order_no,
         register_name: "Основна каса",
-        warranty_end: warranty.end
+        warranty_end: warranty.end,
       });
       setSuccessSaleId(res.data.saleId);
       setCompletedOrderNo(order?.order_no ?? null);
       clearCart();
+      setFixedDiscount(0);
       setNotes("");
       setPromoCode("");
+      setPartnerId("");
       setDiscount(0);
       router.refresh();
     } else {
@@ -220,53 +245,75 @@ export function POSClient({
   };
 
   return (
-    <div className="flex flex-col gap-4 lg:gap-6 min-h-[calc(100vh-120px)] w-full">
-      
-      {/* Mobile tabs switcher */}
-      <div className="flex lg:hidden bg-warm-sidebar rounded-xl p-1 border border-warm-border/50 shrink-0">
+    <div className="flex flex-col gap-4 w-full">
+      {/* Мобільний перемикач: Вітрина / Кошик */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface p-1 lg:hidden">
         <button
           type="button"
           onClick={() => setActiveMobileTab("catalog")}
-          className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition-all ${
+          className={cn(
+            "flex items-center justify-center gap-2 rounded-[var(--radius-sm)] py-2.5 text-xs font-semibold transition-colors cursor-pointer",
             activeMobileTab === "catalog"
-              ? "bg-surface text-text-primary shadow-sm"
-              : "text-text-secondary hover:text-text-primary"
-          }`}
+              ? "bg-ink text-inverse-ink"
+              : "text-muted hover:text-ink",
+          )}
         >
-          🏪 Вітрина
+          <span>Вітрина</span>
+          <span className="tabular text-[11px] opacity-75">({catalog.counts.all})</span>
         </button>
+
         <button
           type="button"
           onClick={() => setActiveMobileTab("cart")}
-          className={`flex-1 flex items-center justify-center gap-2 rounded-xl py-3 text-xs font-bold transition-all relative ${
+          className={cn(
+            "flex items-center justify-center gap-2 rounded-[var(--radius-sm)] py-2.5 text-xs font-semibold transition-colors cursor-pointer",
             activeMobileTab === "cart"
-              ? "bg-surface text-text-primary shadow-sm"
-              : "text-text-secondary hover:text-text-primary"
-          }`}
+              ? "bg-ink text-inverse-ink"
+              : "text-muted hover:text-ink",
+          )}
         >
-          🛒 Кошик
+          <span>Кошик</span>
           {cart.length > 0 && (
-            <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-violet text-white text-[10px] font-bold px-1.5 animate-pulse">
-              {cart.length}
+            <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold tabular text-on-accent">
+              {cart.length} · {uah(finalTotal)}
             </span>
           )}
         </button>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-6 w-full flex-1">
-        {/* LEFT COLUMN: Shopping Cart Panel */}
+      {/* Робочий простір POS: ліворуч Вітрина (60%), праворуч Кошик (40%) */}
+      <div className="flex flex-col lg:flex-row items-start gap-4 w-full">
+        <POSCatalog
+          activeMobileTab={activeMobileTab}
+          activeCategory={catalog.activeCategory}
+          setActiveCategory={catalog.setActiveCategory}
+          activeAccessoryCategory={catalog.activeAccessoryCategory}
+          setActiveAccessoryCategory={catalog.setActiveAccessoryCategory}
+          searchQuery={catalog.searchQuery}
+          setSearchQuery={catalog.setSearchQuery}
+          counts={catalog.counts}
+          filteredCatalogEntries={catalog.filteredCatalogEntries}
+          addToCart={addToCart}
+        />
+
         <POSCartSidebar
           activeMobileTab={activeMobileTab}
           cart={cart}
           cartSubtotal={cartSubtotal}
           discount={discount}
+          setDiscount={setDiscount}
+          fixedDiscount={fixedDiscount}
+          setFixedDiscount={setFixedDiscount}
           finalTotal={finalTotal}
+          clearCart={clearCart}
           order={order}
           orderUnmatched={prefill?.unmatched ?? []}
           depositApplied={depositApplied}
           amountDue={amountDue}
           updateQty={updateQty}
           updatePrice={updatePrice}
+          addToCart={addToCart}
+          recommendations={catalog.recommendations}
           showNewCustomer={showNewCustomer}
           setShowNewCustomer={setShowNewCustomer}
           newCustName={newCustName}
@@ -284,10 +331,16 @@ export function POSClient({
           setIsSplit={setIsSplit}
           paymentMethod={paymentMethod}
           setPaymentMethod={setPaymentMethod}
+          cashlessChannel={cashlessChannel}
+          setCashlessChannel={setCashlessChannel}
           cashAmount={cashAmount}
           setCashAmount={setCashAmount}
           cardAmount={cardAmount}
           setCardAmount={setCardAmount}
+          promoCode={promoCode}
+          setPromoCode={setPromoCode}
+          promoMessage={promoMessage}
+          handleCheckPromo={handleCheckPromo}
           actionError={actionError}
           pending={pending}
           handleCheckout={handleCheckout}
@@ -298,105 +351,62 @@ export function POSClient({
           warrantyTerm={warrantyTerm}
           setWarrantyTerm={setWarrantyTerm}
         />
-
-        {/* RIGHT COLUMN: Bento Storefront Grid */}
-        <POSCatalog
-          activeMobileTab={activeMobileTab}
-          activeCategory={catalog.activeCategory}
-          setActiveCategory={catalog.setActiveCategory}
-          activeAccessoryCategory={catalog.activeAccessoryCategory}
-          setActiveAccessoryCategory={catalog.setActiveAccessoryCategory}
-          searchQuery={catalog.searchQuery}
-          setSearchQuery={catalog.setSearchQuery}
-          filteredCatalogItems={catalog.filteredCatalogItems}
-          addToCart={addToCart}
-          inStockDevicesCount={catalog.inStockDevices.length}
-          activeServicesCount={catalog.activeServices.length}
-        />
       </div>
 
-      {/* Success checkout Dialog overlay */}
-      <AnimatePresence>
+      {/* Діалог успішного продажу */}
+      <AnimatePresence mode="popLayout">
         {successSaleId && (
-          <div className="fixed inset-0 bg-ink/60 z-50 flex items-center justify-center p-4">
-            <style>{`
-              @keyframes draw-circle {
-                to { stroke-dashoffset: 0; }
-              }
-              @keyframes draw-check {
-                to { stroke-dashoffset: 0; }
-              }
-            `}</style>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4">
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 350, damping: 25 }}
-              className="bg-surface dark:bg-zinc-900 rounded-3xl max-w-md w-full p-7 text-center shadow-xl space-y-5 border border-warm-border dark:border-border-strong"
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-surface p-6 text-center shadow-xl space-y-4"
             >
-              <div className="h-16 w-16 rounded-full bg-emerald/15 text-emerald mx-auto flex items-center justify-center relative overflow-hidden">
-                <svg className="w-10 h-10 stroke-current stroke-[3.5] fill-none" viewBox="0 0 52 52">
-                  <circle
-                    className="stroke-emerald fill-none"
-                    strokeWidth="3.5"
-                    cx="26"
-                    cy="26"
-                    r="22"
-                    strokeDasharray="140"
-                    strokeDashoffset="140"
-                    style={{
-                      animation: "draw-circle 0.6s cubic-bezier(0.65, 0, 0.45, 1) forwards"
-                    }}
-                  />
+              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-success-bg text-success">
+                <svg
+                  className="size-6 stroke-current stroke-[2.5] fill-none"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
                   <path
-                    className="stroke-emerald fill-none"
-                    strokeWidth="4.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    d="M14 27l8 8 16-16"
-                    strokeDasharray="50"
-                    strokeDashoffset="50"
-                    style={{
-                      animation: "draw-check 0.4s cubic-bezier(0.65, 0, 0.45, 1) 0.5s forwards"
-                    }}
+                    d="M5 13l4 4L19 7"
                   />
                 </svg>
               </div>
 
               <div>
-                <h3 className="text-lg font-bold text-text-primary dark:text-white tracking-tight">
-                  {completedOrderNo ? `Замовлення #${completedOrderNo} видано!` : "Продаж успішно проведено!"}
-                </h3>
-                <p className="text-xs text-text-secondary dark:text-faint mt-1.5 leading-relaxed">
+                <h3 className="font-display text-lg font-semibold tracking-tight text-ink">
                   {completedOrderNo
-                    ? "Чек проведено на повну суму, аванс зараховано, замовлення закрито. Роздрукуйте чек для клієнта."
-                    : "Транзакцію успішно записано. Виберіть подальшу дію або роздрукуйте чек для клієнта."}
+                    ? `Замовлення #${completedOrderNo} видано!`
+                    : "Продаж успішно проведено!"}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  {completedOrderNo
+                    ? "Чек проведено на повну суму, аванс зараховано, замовлення закрито."
+                    : "Транзакцію записано в журнал продажів та касу."}
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <div className="flex flex-col gap-2 pt-1 sm:flex-row">
                 <button
                   type="button"
                   onClick={() => {
                     setSuccessSaleId(null);
-                    /* `?order=` уже відпрацював. Лишити його в адресі означало б
-                       наступний продаж під заголовком чужого замовлення. */
                     if (completedOrderNo) router.replace("/admin/sales/pos");
                   }}
-                  className="flex-1 btn-press py-3 px-4 border border-warm-border/80 bg-warm-surface text-text-secondary dark:bg-zinc-800 dark:border-border-strong dark:text-zinc-200 dark:hover:bg-zinc-700 hover:bg-iris/5 text-xs font-semibold rounded-xl cursor-pointer transition-colors active:scale-[0.98]"
+                  className="btn-press flex-1 rounded-[var(--radius-md)] border border-border bg-surface-elevated px-4 py-2.5 text-xs font-semibold text-ink hover:bg-hover transition-colors cursor-pointer"
                 >
                   Новий продаж
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowPrintModal(true)}
-                  className="flex-1 btn-press py-3 px-4 bg-emerald hover:bg-emerald/90 text-white text-xs font-semibold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition-all shadow-md shadow-emerald/10 active:scale-[0.98]"
+                  className="btn-press flex-1 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-4 py-2.5 text-xs font-semibold text-on-accent hover:bg-accent-hover transition-colors cursor-pointer"
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="6 9 6 2 18 2 18 9" />
-                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-                    <rect x="6" y="14" width="12" height="8" />
-                  </svg>
                   <span>Друкувати чек</span>
                 </button>
               </div>
@@ -407,9 +417,9 @@ export function POSClient({
                   setSuccessSaleId(null);
                   router.push("/admin/sales");
                 }}
-                className="w-full text-xs font-medium text-text-secondary/60 dark:text-faint hover:text-violet hover:underline pt-1 cursor-pointer transition-colors"
+                className="w-full pt-1 text-xs font-medium text-muted hover:text-ink hover:underline transition-colors cursor-pointer"
               >
-                Перейти до списку всіх продажів →
+                Перейти до журналу продажів →
               </button>
             </motion.div>
           </div>
@@ -425,7 +435,6 @@ export function POSClient({
           data={lastSaleData}
         />
       )}
-
     </div>
   );
 }

@@ -38,6 +38,11 @@ export default async function POSPage({
         customer_id: order.customer_id,
         customer_name: order.customers?.name ?? null,
         deposit: order.deposit ?? 0,
+        partner_id: order.partner_id ?? null,
+        promo_code: order.promo_code ?? null,
+        bundle_discount_amount: order.bundle_discount_amount ?? 0,
+        discount_amount: order.discount_amount ?? 0,
+        agreed_price: order.agreed_price,
         items: (order.client_order_items ?? []).map((it) => ({
           item_type: it.item_type as CartItemType,
           item_name: it.item_name,

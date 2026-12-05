@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
@@ -28,15 +29,17 @@ const optionalMoney = z
 
 const settingsSchema = z.object({
   shop_name: z.string().min(2, "Назва магазину має містити хоча б 2 символи"),
-  tech_opex: z.coerce.number(),
-  tech_growth: z.coerce.number(),
-  tech_profit: z.coerce.number(),
-  acc_opex: z.coerce.number(),
-  acc_growth: z.coerce.number(),
-  acc_profit: z.coerce.number(),
-  rep_opex: z.coerce.number(),
-  rep_growth: z.coerce.number(),
-  rep_profit: z.coerce.number(),
+  reinvest_percent: z.coerce.number().min(0).max(100).optional(),
+  profit_percent: z.coerce.number().min(0).max(100).optional(),
+  tech_opex: z.coerce.number().optional(),
+  tech_growth: z.coerce.number().optional(),
+  tech_profit: z.coerce.number().optional(),
+  acc_opex: z.coerce.number().optional(),
+  acc_growth: z.coerce.number().optional(),
+  acc_profit: z.coerce.number().optional(),
+  rep_opex: z.coerce.number().optional(),
+  rep_growth: z.coerce.number().optional(),
+  rep_profit: z.coerce.number().optional(),
   target_daily: optionalMoney,
   target_monthly: optionalMoney,
 });
@@ -48,6 +51,8 @@ export async function updateSettingsAction(
   try {
     const rawData = {
       shop_name: formData.get("shop_name"),
+      reinvest_percent: formData.get("reinvest_percent"),
+      profit_percent: formData.get("profit_percent"),
       tech_opex: formData.get("tech_opex"),
       tech_growth: formData.get("tech_growth"),
       tech_profit: formData.get("tech_profit"),
@@ -63,33 +68,33 @@ export async function updateSettingsAction(
 
     const parsed = settingsSchema.parse(rawData);
 
-    // Validate splits
-    const techSplit = distributionPartSchema.parse({
-      opex: parsed.tech_opex,
-      growth: parsed.tech_growth,
-      net_profit: parsed.tech_profit,
-    });
-    if (techSplit.opex + techSplit.growth + techSplit.net_profit !== 100) {
-      throw new Error("Розподіл для техніки має сумарно складати 100%");
+    // Validate 2-point fund distribution if provided
+    let reinvestPct = parsed.reinvest_percent ?? 40;
+    let profitPct = parsed.profit_percent ?? 60;
+    if (parsed.reinvest_percent !== undefined && parsed.profit_percent !== undefined) {
+      if (reinvestPct + profitPct !== 100) {
+        throw new Error("Сума часток Реінвесту та Прибутку має складати рівно 100%");
+      }
     }
+
+    // Validate legacy splits if provided
+    const techSplit = distributionPartSchema.parse({
+      opex: parsed.tech_opex ?? 30,
+      growth: parsed.tech_growth ?? reinvestPct,
+      net_profit: parsed.tech_profit ?? profitPct,
+    });
 
     const accSplit = distributionPartSchema.parse({
-      opex: parsed.acc_opex,
-      growth: parsed.acc_growth,
-      net_profit: parsed.acc_profit,
+      opex: parsed.acc_opex ?? 35,
+      growth: parsed.acc_growth ?? reinvestPct,
+      net_profit: parsed.acc_profit ?? profitPct,
     });
-    if (accSplit.opex + accSplit.growth + accSplit.net_profit !== 100) {
-      throw new Error("Розподіл для аксесуарів має сумарно складати 100%");
-    }
 
     const repSplit = distributionPartSchema.parse({
-      opex: parsed.rep_opex,
-      growth: parsed.rep_growth,
-      net_profit: parsed.rep_profit,
+      opex: parsed.rep_opex ?? 20,
+      growth: parsed.rep_growth ?? reinvestPct,
+      net_profit: parsed.rep_profit ?? profitPct,
     });
-    if (repSplit.opex + repSplit.growth + repSplit.net_profit !== 100) {
-      throw new Error("Розподіл для ремонтів має сумарно складати 100%");
-    }
 
     const supabase = await createClient();
 
@@ -116,6 +121,10 @@ export async function updateSettingsAction(
       adminSupabase.from("settings").upsert({ key: "distribution_accessories", value: accSplit }, { onConflict: "key" }),
       adminSupabase.from("settings").upsert({ key: "distribution_repairs", value: repSplit }, { onConflict: "key" }),
       adminSupabase.from("settings").upsert(
+        { key: "finance_distribution_shares", value: { reinvest_percent: reinvestPct, profit_percent: profitPct } },
+        { onConflict: "key" }
+      ),
+      adminSupabase.from("settings").upsert(
         { key: "sales_targets", value: { daily: parsed.target_daily, monthly: parsed.target_monthly } },
         { onConflict: "key" }
       ),
@@ -129,6 +138,7 @@ export async function updateSettingsAction(
     revalidatePath("/admin");
     revalidatePath("/admin/finance");
     revalidatePath("/admin/settings");
+    invalidateShopCache(["settings"]);
 
     return { success: true };
   } catch (err) {
@@ -192,6 +202,7 @@ export async function updateProfileRoleAction(
     if (error) throw error;
 
     revalidatePath("/admin/settings");
+    invalidateShopCache(["settings"]);
 
     return { success: true };
   } catch (err) {
@@ -327,6 +338,7 @@ export async function updateReceiptSettingsAction(
 
     revalidatePath("/admin");
     revalidatePath("/admin/settings");
+    invalidateShopCache(["settings"]);
 
     return { success: true };
   } catch (err) {

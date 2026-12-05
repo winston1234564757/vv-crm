@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BentoCell } from "@/components/ui/BentoCell";
 import { WithdrawShareButton, type CashRegisterSummary } from "./finance/WithdrawShareButton";
 import { WithdrawalsHistoryDrawer } from "@/components/WithdrawalsHistoryDrawer";
+import { DistributionHistoryModal } from "@/components/DistributionHistoryModal";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
 import { pluralUk } from "@/lib/utils/plural";
@@ -33,6 +34,7 @@ export function ShareCard({
   span?: 4 | 5 | 6 | 12;
 }) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDistHistoryOpen, setIsDistHistoryOpen] = useState(false);
 
   const shown = ledger.withdrawals.slice(0, WITHDRAWALS_SHOWN);
   const hidden = ledger.withdrawals.length - shown.length;
@@ -200,18 +202,25 @@ export function ShareCard({
           )}
         </div>
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 border-t border-border-subtle">
-          {ledger.withdrawals.length > 0 ? (
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border-subtle">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => setIsHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink transition-colors cursor-pointer"
+              onClick={() => setIsDistHistoryOpen(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:underline transition-colors cursor-pointer"
             >
-              Історія знять →
+              Історія розподілу ({ledger.checkDistributions.length}) →
             </button>
-          ) : (
-            <div />
-          )}
+            {ledger.withdrawals.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink transition-colors cursor-pointer"
+              >
+                Історія знять →
+              </button>
+            )}
+          </div>
           <WithdrawShareButton
             profitFund={profitFund}
             cashRegisters={cashRegisters}
@@ -220,6 +229,15 @@ export function ShareCard({
           />
         </div>
       </BentoCell>
+
+      <DistributionHistoryModal
+        isOpen={isDistHistoryOpen}
+        onClose={() => setIsDistHistoryOpen(false)}
+        checkDistributions={ledger.checkDistributions}
+        distributions={ledger.distributions}
+        distributionRates={ledger.distributionRates}
+        owners={ledger.owners}
+      />
 
       <WithdrawalsHistoryDrawer
         isOpen={isHistoryOpen}

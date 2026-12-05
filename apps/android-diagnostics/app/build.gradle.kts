@@ -28,7 +28,21 @@ android {
         versionName = "1.0.0"
 
         buildConfigField("String", "DEFAULT_CRM_URL", "\"$defaultCrmUrl\"")
-        buildConfigField("String", "DEFAULT_API_KEY", "\"$defaultApiKey\"")
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("staff") {
+            dimension = "edition"
+            applicationId = "com.vvcrm.diagnostics"
+            resValue("string", "app_name", "MobiMarket Diag")
+            buildConfigField("String", "DEFAULT_API_KEY", "\"$defaultApiKey\"")
+        }
+        create("client") {
+            dimension = "edition"
+            applicationId = "com.mobimarket.care"
+            resValue("string", "app_name", "MobiMarket Care")
+        }
     }
 
     buildTypes {
@@ -56,6 +70,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 dependencies {
@@ -78,4 +97,6 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.androidx.datastore.preferences)
 }

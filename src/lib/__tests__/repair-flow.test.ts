@@ -115,6 +115,19 @@ describe("isUnpaid", () => {
   it("is true for a null payment_status — treated as debt, not silently dropped", () => {
     expect(isUnpaid({ price: 500, payment_status: null })).toBe(true);
   });
+
+  it("is false for a cancelled repair even when unpaid — bug regression", () => {
+    // Cancelled = клієнт нічого не винен, борг не рахується.
+    expect(
+      isUnpaid({ price: 1500, payment_status: "unpaid", status: "cancelled" }),
+    ).toBe(false);
+  });
+
+  it("is false for a cancelled repair with paid_amount < price", () => {
+    expect(
+      isUnpaid({ price: 1500, payment_status: "partial", status: "cancelled" }, 500),
+    ).toBe(false);
+  });
 });
 
 describe("outstanding", () => {

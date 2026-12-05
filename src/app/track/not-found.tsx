@@ -1,41 +1,87 @@
 import Link from "next/link";
-import { IconRepair, IconLogo } from "@/components/icons";
+import { Phone, SearchX, Send } from "lucide-react";
+import { getPublicShopContacts } from "@/lib/data-shop";
 
-export default function TrackNotFound() {
+function buildContactHrefs(rawPhone: string): { telHref: string; tgHref: string } {
+  const cleanPhone = rawPhone.trim();
+  const sanitized = cleanPhone.replace(/[^\d+]/g, "");
+  const telHref = sanitized.length >= 6 ? `tel:${sanitized}` : "tel:+380967953488";
+
+  let tgHref = "";
+  if (cleanPhone.startsWith("@")) {
+    tgHref = `https://t.me/${cleanPhone.substring(1)}`;
+  } else if (cleanPhone.includes("t.me/")) {
+    tgHref = cleanPhone.startsWith("http") ? cleanPhone : `https://${cleanPhone}`;
+  } else {
+    tgHref = `tg://resolve?phone=${cleanPhone.replace(/[^\d]/g, "")}`;
+  }
+
+  return { telHref, tgHref };
+}
+
+export default async function TrackNotFound() {
+  const contacts = await getPublicShopContacts();
+  const { telHref, tgHref } = buildContactHrefs(contacts.phone);
+
   return (
-    <div className="min-h-screen bg-warm-bg flex flex-col justify-between">
-      <header className="border-b border-warm-border/50 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <Link href="/shop" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-text-primary">
-            <span className="text-violet"><IconLogo /></span> VV CRM
-          </Link>
-          <Link href="/track" className="text-sm text-violet hover:underline">Інша заявка</Link>
+    <main className="mx-auto flex w-full max-w-lg flex-col items-center justify-center px-4 py-12 sm:py-16">
+      <div className="w-full space-y-6 rounded-[2rem] border border-[#DDE4F0] bg-white p-7 text-center sm:p-8">
+        <div className="flex justify-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FEF2F2] text-[#DC2626]">
+            <SearchX className="h-7 w-7" />
+          </span>
         </div>
-      </header>
 
-      <main className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center p-6 w-full">
-        <div className="card w-full rounded-xl p-8 text-center space-y-6">
-          <div className="flex justify-center text-rose">
-            <IconRepair size={48} />
-          </div>
-          <div className="space-y-2">
-            <h1 className="text-xl font-semibold tracking-tight text-text-primary text-balance">Заявку не знайдено</h1>
-            <p className="text-sm text-text-secondary">
-              На жаль, ми не змогли знайти ремонт за вказаним номером. Будь ласка, перевірте правильність номеру та спробуйте ще раз.
-            </p>
-          </div>
+        <div className="space-y-2">
+          <h1 className="font-display text-xl font-bold tracking-tight text-[#0B1220] text-balance sm:text-2xl">
+            Заявку не знайдено
+          </h1>
+          <p className="text-sm leading-relaxed text-[#475569]">
+            Ми не знайшли ремонт або замовлення за вказаними даними. Перевірте
+            номер квитанції (напр. 0146), номер телефону або секретний код
+            замовлення та спробуйте ще раз.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
           <Link
             href="/track"
-            className="btn-press flex w-full items-center justify-center rounded-xl bg-violet px-5 py-3.5 text-sm font-medium text-white transition-colors hover:bg-violet-hover"
+            className="btn-press flex h-11 w-full items-center justify-center rounded-full bg-[#1338BE] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0B5FFF]"
           >
-            Повернутися до пошуку
+            Спробувати інший пошук
+          </Link>
+          <Link
+            href="/shop"
+            className="flex h-11 w-full items-center justify-center rounded-full border border-[#DDE4F0] bg-[#F6F8FC] px-5 text-sm font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+          >
+            Перейти у вітрину магазину
           </Link>
         </div>
-      </main>
 
-      <footer className="py-4 text-center text-[10px] text-text-secondary/50">
-        © {new Date().getFullYear()} VV CRM. Всі права захищені.
-      </footer>
-    </div>
+        <div className="border-t border-[#E6ECF5] pt-5">
+          <p className="mb-3 text-xs font-medium text-[#475569]">
+            Потрібна допомога з пошуком заявки?
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <a
+              href={telHref}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+            >
+              <Phone className="h-3.5 w-3.5 text-[#1338BE]" />
+              <span>Зателефонувати</span>
+            </a>
+            <a
+              href={tgHref}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+            >
+              <Send className="h-3.5 w-3.5 text-[#1338BE]" />
+              <span>Написати в Telegram</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
   );
 }

@@ -46,6 +46,22 @@ export interface PickupRow {
   debt: number;
 }
 
+export interface ActiveRepairRow {
+  id: string;
+  device: string;
+  issue: string | null;
+  customer: string;
+  phone: string | null;
+  status: RepairStatus;
+  statusLabel: string;
+  /** Скільки днів лежить у поточному статусі. */
+  days: number;
+  price: number;
+  /** Скільки клієнт ще винен. Нуль, якщо оплачено або гарантія. */
+  debt: number;
+  isWarranty: boolean;
+}
+
 export interface OrderRow {
   id: string;
   no: string;
@@ -60,6 +76,8 @@ export interface OperationsData {
   queue: QueueBucket[];
   /** Скільки ремонтів у роботі всього (усі нетермінальні статуси). */
   queueTotal: number;
+  /** Усі активні клієнтські ремонти для об'єднаного пульта ремонтів. */
+  activeRepairs: ActiveRepairRow[];
   pickup: {
     rows: PickupRow[];
     total: number;
@@ -86,13 +104,14 @@ const OPEN_ORDER_STATUSES = ["new", "ordered", "arrived", "ready"] satisfies Ord
 interface RepairRow {
   id: string;
   device_name: string;
+  issue: string | null;
   status: string;
   price: number;
   payment_status: string | null;
   is_warranty: boolean | null;
   created_at: string;
   inventory_device_id: string | null;
-  customers: { name: string } | null;
+  customers: { name: string; phone: string | null } | null;
   repair_status_log: { created_at: string }[] | null;
 }
 
@@ -104,7 +123,7 @@ export async function getOperationsData(): Promise<OperationsData> {
     supabase
       .from("repairs")
       .select(
-        "id, device_name, status, price, payment_status, is_warranty, created_at, inventory_device_id, customers(name), repair_status_log(created_at)",
+        "id, device_name, issue, status, price, payment_status, is_warranty, created_at, inventory_device_id, customers(name, phone), repair_status_log(created_at)",
       ),
     supabase.from("accessories").select("id, name, stock, min_stock").eq("status", "active"),
     supabase.from("parts").select("id, name, stock, min_stock"),
@@ -145,19 +164,21 @@ export async function getOperationsData(): Promise<OperationsData> {
   }));
   const queueTotal = queue.reduce((s, b) => s + b.count, 0);
 
+  const queueStatusSet = new Set<string>(QUEUE_STATUSES);
+  const activeExternalRepairs = external.filter((r) => queueStatusSet.has(r.status));
   const pickupRepairs = external.filter((r) => PICKUP_STATUSES.has(r.status as RepairStatus));
 
   // Точний борг: `payment_status` — це лише кеш реєстру, і для «partial» він
   // не знає, скільки саме внесли. Гроші беремо з самих платежів.
   const paidById = new Map<string, number>();
-  if (pickupRepairs.length > 0) {
+  if (activeExternalRepairs.length > 0) {
     const { data } = await supabase
       .from("transactions")
       .select("amount, reference_id")
       .eq("reference_type", "repair_payment")
       .in(
         "reference_id",
-        pickupRepairs.map((r) => r.id),
+        activeExternalRepairs.map((r) => r.id),
       );
     for (const t of data ?? []) {
       if (!t.reference_id) continue;
@@ -166,6 +187,32 @@ export async function getOperationsData(): Promise<OperationsData> {
   }
 
   const sinceById = new Map(attentionRepairs.map((a) => [a.id, statusSince(a)]));
+
+  const activeRepairs: ActiveRepairRow[] = activeExternalRepairs
+    .map((r) => {
+      const status = r.status as RepairStatus;
+      const debt = isUnpaid({
+        price: r.price,
+        payment_status: r.payment_status,
+        is_warranty: r.is_warranty,
+      })
+        ? Math.max(0, r.price - (paidById.get(r.id) ?? 0))
+        : 0;
+      return {
+        id: r.id,
+        device: r.device_name,
+        issue: r.issue ?? null,
+        customer: r.customers?.name ?? "—",
+        phone: r.customers?.phone ?? null,
+        status,
+        statusLabel: repairStatusLabels[status]?.label ?? status,
+        days: daysBetween(sinceById.get(r.id) ?? r.created_at, now),
+        price: r.price,
+        debt,
+        isWarranty: !!r.is_warranty,
+      };
+    })
+    .sort((a, b) => b.days - a.days);
 
   const pickupAll: PickupRow[] = pickupRepairs
     .map((r) => ({
@@ -224,6 +271,7 @@ export async function getOperationsData(): Promise<OperationsData> {
   return {
     queue,
     queueTotal,
+    activeRepairs,
     pickup: {
       rows: pickupAll.slice(0, TOP_ROWS),
       total: pickupAll.length,

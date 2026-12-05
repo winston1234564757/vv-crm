@@ -118,7 +118,7 @@ export default async function PartsPage() {
       )}
 
       <StandardCard>
-        <PartsTable parts={parts} suppliers={suppliers} usage={usage} safes={safes} />
+        <PartsTable parts={parts} suppliers={suppliers} usage={usage} safes={safes} registers={registers} />
       </StandardCard>
     </div>
   );

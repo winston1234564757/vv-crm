@@ -26,24 +26,26 @@ import { Meter, MeterStack } from "@/components/charts/Meter";
 import { getSkuReport } from "@/lib/data-sku";
 import { SkuPanel } from "./SkuPanel";
 import { isRangePreset, RANGE_LABELS, type RangePreset } from "@/lib/profit";
+import { formatUniversalPeriodLabel, parseDayParam } from "@/lib/utils/period";
 import { RangeTabs } from "../RangeTabs";
+import { FinanceSubNav } from "./FinanceSubNav";
 import { getAveragesSinceEpoch } from "@/lib/data-averages";
 import { AveragesPanel } from "@/components/AveragesPanel";
 
 export default async function FinancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; range?: string }>;
+  searchParams: Promise<{ view?: string; range?: string; date?: string }>;
 }) {
   await requirePageRole(MONEY_ROLES);
 
-  const { view, range } = await searchParams;
+  const { view, range, date } = await searchParams;
   const viewMode = resolveViewMode(view);
-  /* `getFinanceReport` завжди приймав пресет, але сторінка кликала його без
-     аргументу — тобто звіт був вічно тридцятиденним, і ніде на екрані про це
-     не було сказано. Найгірше не те, що період не перемикався: те, що цифри
-     виглядали як «за весь час». */
-  const preset: RangePreset = isRangePreset(range) ? range : "30d";
+  const preset: RangePreset = isRangePreset(range) ? range : "month";
+  const anchorDate = parseDayParam(date);
+  const periodLabel = date
+    ? formatUniversalPeriodLabel({ preset, anchor: anchorDate })
+    : RANGE_LABELS[preset];
 
   const [
     { cashRegisters, safes, transactions, expenseCategories },
@@ -58,14 +60,14 @@ export default async function FinancePage({
     averages,
   ] = await Promise.all([
     getFinanceData(),
-    getFinanceReport(preset),
+    getFinanceReport(preset, anchorDate),
     getSettings(),
     getSales(),
     getRepairs(),
     getPurchases(),
     getCashFlow(),
     getMoneyPicture(),
-    getSkuReport(preset),
+    getSkuReport(preset, "units", anchorDate),
     getAveragesSinceEpoch(),
   ]);
 
@@ -97,6 +99,9 @@ export default async function FinancePage({
           <p className="mt-0.5 text-xs sm:text-sm text-muted">
             Управлінський P&L, аналітика точки беззбитковості, каси, фонди та банківська виписка
           </p>
+          <div className="mt-3">
+            <FinanceSubNav active="overview" />
+          </div>
         </div>
         <div className="flex w-full md:w-auto flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <RangeTabs preset={preset} />
@@ -117,7 +122,7 @@ export default async function FinancePage({
 
       {/* 1. Панель інсайтів Фінансового Директора (CFO) та Бухгалтера */}
       <CFOInsightsPanel
-        periodLabel={RANGE_LABELS[preset]}
+        periodLabel={periodLabel}
         totalSales={report.totalSales}
         repairsRevenue={report.repairsRevenue}
         salesCost={report.salesCost}
@@ -151,7 +156,7 @@ export default async function FinancePage({
               <div>
                 <p className="text-xs font-medium text-muted">
                   Чистий операційний результат (після OPEX) ·{" "}
-                  <span className="text-faint">{RANGE_LABELS[preset].toLowerCase()}</span>
+                  <span className="text-faint">{periodLabel.toLowerCase()}</span>
                 </p>
                 <div className="mt-1 flex flex-wrap items-baseline gap-2.5 sm:gap-3">
                   <h2
@@ -341,7 +346,7 @@ export default async function FinancePage({
             <SkuPanel
               report={sku}
               mode={viewMode}
-              periodLabel={RANGE_LABELS[preset]}
+              periodLabel={periodLabel}
               preset={preset}
             />
           </div>

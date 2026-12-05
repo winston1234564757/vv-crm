@@ -17,6 +17,12 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
+export type OrderSource = "admin" | "storefront";
+
+export type OrderDeliveryMethod = "pickup" | "nova_poshta";
+
+export type PreferredMessenger = "telegram" | "viber" | "whatsapp" | "call";
+
 /** Одна позиція замовлення (форма вводу — без id/order_id). */
 export interface OrderItemInput {
   item_type: OrderItemType;
@@ -30,6 +36,9 @@ export interface OrderItemInput {
 export interface ClientOrderItem extends OrderItemInput {
   id: string;
   order_id: string;
+  device_id: string | null;
+  accessory_id: string | null;
+  service_id: string | null;
 }
 
 export interface ClientOrder {
@@ -42,6 +51,18 @@ export interface ClientOrder {
   deposit: number;
   deadline: string | null;
   status: OrderStatus;
+  source: OrderSource;
+  delivery_method: OrderDeliveryMethod;
+  delivery_address: string | null;
+  payment_note: string | null;
+  preferred_messenger: PreferredMessenger | null;
+  messenger_contact: string | null;
+  promo_code: string | null;
+  partner_id: string | null;
+  subtotal_amount: number;
+  bundle_discount_amount: number;
+  discount_amount: number;
+  promo_applied_at_sale: boolean;
   /**
    * Чек, яким замовлення видали. `null` — товар ще не проданий, а аванс висить
    * зобов'язанням перед клієнтом. Заповнює його `process_pos_sale`; він же не
@@ -65,4 +86,13 @@ export interface CreatedClientOrder {
   id: string;
   order_no: string;
   public_token: string;
+}
+
+/** Результат RPC `create_public_storefront_order`. */
+export interface CreatedPublicOrder extends CreatedClientOrder {
+  total: number;
+  subtotal?: number;
+  bundle_discount?: number;
+  discount_amount?: number;
+  partner_id?: string | null;
 }

@@ -46,6 +46,7 @@ const orderSchema = z.object({
   deadline: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   payment_method: z.enum(["cash", "card"]).optional().default("cash"),
+  cashless_channel: z.enum(["terminal", "transfer"]).optional().default("terminal"),
 });
 
 export async function createClientOrder(
@@ -67,6 +68,7 @@ export async function createClientOrder(
       deadline: (formData.get("deadline") as string | null) || null,
       notes: (formData.get("notes") as string | null) || null,
       payment_method: formData.get("payment_method") || "cash",
+      cashless_channel: formData.get("cashless_channel") || "terminal",
     });
 
     const total = parsed.items.reduce((sum, it) => sum + it.unit_price * it.quantity, 0);
@@ -110,6 +112,7 @@ export async function createClientOrder(
       p_notes: parsed.notes ?? null,
       p_user_id: user?.id ?? null,
       p_register_id: registerId,
+      p_cashless_channel: parsed.cashless_channel,
       p_items: parsed.items.map((it) => ({
         item_type: it.item_type,
         item_name: it.item_name,
