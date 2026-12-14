@@ -191,7 +191,22 @@ object CertificateGenerator {
 
         val batPct = batteryHealthPct.ifBlank { systemInfo.batteryHealthPct?.toString() ?: "—" }
         canvas.drawText("АКУМУЛЯТОР", 80f, 412f, labelPaint)
-        canvas.drawText("$batPct% ємності", 80f, 464f, valuePaint)
+        canvas.drawText(if (batPct == "—") "—" else "$batPct% ємності", 80f, 464f, valuePaint)
+        val gradeTag = when (systemInfo.batteryConfidenceGrade) {
+            "A+" -> "Еталон A+"
+            "A" -> "Точність A"
+            "B" -> "BMS B"
+            "C" -> "DCIR C"
+            else -> ""
+        }
+        if (gradeTag.isNotBlank() && batPct != "—") {
+            val gradePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#15803D")
+                textSize = 22f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText(gradeTag, 80f, 498f, gradePaint)
+        }
 
         canvas.drawText("IMEI / СЕРІЙНИЙ", 380f, 412f, labelPaint)
         canvas.drawText(imei.ifBlank { "Перевірено" }, 380f, 464f, valuePaint)

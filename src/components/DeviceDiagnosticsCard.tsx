@@ -89,6 +89,28 @@ export function DeviceDiagnosticsCard({
   const widevine = typeof sys.widevineLevel === "string" ? sys.widevineLevel : null;
   const knox = typeof sys.knoxWarrantyBit === "string" ? sys.knoxWarrantyBit : null;
   const batPct = typeof sys.batteryHealthPct === "number" ? sys.batteryHealthPct : null;
+  const batGrade = typeof sys.batteryConfidenceGrade === "string" && sys.batteryConfidenceGrade !== "NONE"
+    ? sys.batteryConfidenceGrade
+    : null;
+  const batMethod =
+    typeof sys.batteryMeasurementMethod === "string" && sys.batteryMeasurementMethod.length > 0
+      ? sys.batteryMeasurementMethod
+      : typeof sys.batteryEstimateSource === "string" && sys.batteryEstimateSource.length > 0
+        ? sys.batteryEstimateSource
+        : null;
+  const batDcirNorm =
+    typeof sys.batteryDcirNormalizedMohm === "number"
+      ? sys.batteryDcirNormalizedMohm
+      : typeof sys.batteryInternalResistanceMohm === "number"
+        ? sys.batteryInternalResistanceMohm
+        : null;
+  const batDcirGrade =
+    typeof sys.batteryDcirPowerGrade === "string" && sys.batteryDcirPowerGrade.length > 0
+      ? sys.batteryDcirPowerGrade
+      : null;
+  const batWarnings = Array.isArray(sys.batteryWarningFlags)
+    ? sys.batteryWarningFlags.filter((w): w is string => typeof w === "string" && w.length > 0)
+    : [];
   const certFromSys = typeof sys.certificateUrl === "string" ? sys.certificateUrl : null;
   const certFromPhotos =
     photoUrls?.find(
@@ -132,9 +154,34 @@ export function DeviceDiagnosticsCard({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <div className="rounded-lg bg-warm-bg p-2.5">
           <span className="text-text-muted block text-[11px]">Здоров&apos;я АКБ</span>
-          <span className="font-semibold text-text-primary">
-            {batPct !== null ? `${batPct}%` : latest.battery_health ?? "—"}
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-semibold text-text-primary">
+              {batPct !== null ? `${batPct}%` : latest.battery_health ?? "—"}
+            </span>
+            {batGrade && (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                  batGrade === "A+" || batGrade === "A"
+                    ? "bg-emerald/15 text-emerald"
+                    : batGrade === "B"
+                      ? "bg-[#1338BE]/10 text-[#1338BE]"
+                      : "bg-amber/15 text-amber"
+                }`}
+              >
+                {batGrade}
+              </span>
+            )}
+          </div>
+          {batDcirNorm !== null && (
+            <span className="text-[10px] text-text-muted block mt-0.5">
+              DCIR: {batDcirNorm} mΩ{batDcirGrade ? ` • ${batDcirGrade}` : ""}
+            </span>
+          )}
+          {batMethod && (
+            <span className="text-[10px] text-text-muted block truncate" title={batMethod}>
+              {batMethod}
+            </span>
+          )}
         </div>
         <div className="rounded-lg bg-warm-bg p-2.5">
           <span className="text-text-muted block text-[11px]">Root / Bootloader</span>
@@ -151,6 +198,22 @@ export function DeviceDiagnosticsCard({
           <span className="font-semibold text-text-primary">{knox ?? "—"}</span>
         </div>
       </div>
+
+      {batWarnings.length > 0 && (
+        <div
+          className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
+            batWarnings.some((w) => w.includes("RED FLAG"))
+              ? "border-rose/40 bg-rose/10 text-rose"
+              : "border-amber/40 bg-amber/10 text-amber"
+          }`}
+        >
+          {batWarnings.map((warning, idx) => (
+            <p key={idx} className="font-medium leading-snug">
+              • {warning}
+            </p>
+          ))}
+        </div>
+      )}
 
       {Array.isArray(latest.results) && latest.results.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

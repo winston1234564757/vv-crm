@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vvcrm.diagnostics.BuildConfig
 import com.vvcrm.diagnostics.model.ConditionGrade
+import com.vvcrm.diagnostics.model.CrmAccountDto
 import com.vvcrm.diagnostics.model.CrmInventoryDeviceDto
 import com.vvcrm.diagnostics.model.CrmInventoryResponseDto
 import com.vvcrm.diagnostics.model.DeviceIntakeDto
@@ -21,7 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -33,6 +38,14 @@ sealed class SyncState {
     data object Loading : SyncState()
     data class Success(val message: String) : SyncState()
     data class Error(val message: String) : SyncState()
+}
+
+@Serializable
+private data class DiagSession(
+    @SerialName("access_token") val accessToken: String,
+    val role: String,
+) {
+    val canManageStock: Boolean get() = role == "owner" || role == "manager"
 }
 
 class DiagnosticViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,7 +64,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     val tests: StateFlow<List<DiagnosticTestItem>> = _tests.asStateFlow()
 
     // Device Intake (for sale) fields
-    private val _createDevice = MutableStateFlow(true)
+    private val _createDevice = MutableStateFlow(false)
     val createDevice: StateFlow<Boolean> = _createDevice.asStateFlow()
 
     private val _costPrice = MutableStateFlow(prefs.getString("cost_price", "") ?: "")
@@ -94,15 +107,11 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     private val _notes = MutableStateFlow(prefs.getString("notes", "") ?: "")
     val notes: StateFlow<String> = _notes.asStateFlow()
 
-    private val _serverUrl = MutableStateFlow(
-        prefs.getString("server_url", null)?.ifBlank { null } ?: BuildConfig.DEFAULT_CRM_URL
-    )
-    val serverUrl: StateFlow<String> = _serverUrl.asStateFlow()
-
-    private val _apiKey = MutableStateFlow(
-        prefs.getString("api_key", null)?.ifBlank { null } ?: BuildConfig.DEFAULT_API_KEY
-    )
-    val apiKey: StateFlow<String> = _apiKey.asStateFlow()
+    private var session: DiagSession? = null
+    private val _signedIn = MutableStateFlow(false)
+    val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
+    private val _canManageStock = MutableStateFlow(false)
+    val canManageStock: StateFlow<Boolean> = _canManageStock.asStateFlow()
 
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
@@ -110,10 +119,17 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     private val _inventoryDevices = MutableStateFlow<List<CrmInventoryDeviceDto>>(emptyList())
     val inventoryDevices: StateFlow<List<CrmInventoryDeviceDto>> = _inventoryDevices.asStateFlow()
 
+    private val _inventoryAccounts = MutableStateFlow<List<CrmAccountDto>>(emptyList())
+    val inventoryAccounts: StateFlow<List<CrmAccountDto>> = _inventoryAccounts.asStateFlow()
+
+    private val _selectedAccountId = MutableStateFlow<String?>(null)
+    val selectedAccountId: StateFlow<String?> = _selectedAccountId.asStateFlow()
+
     private val _isInventoryLoading = MutableStateFlow(false)
     val isInventoryLoading: StateFlow<Boolean> = _isInventoryLoading.asStateFlow()
 
     init {
+        prefs.edit().remove("api_key").remove("server_url").apply()
         refreshSystemInfo()
         fetchInventoryDevices()
     }
@@ -133,7 +149,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             if (_storageLabel.value.isBlank() && collected.suggestedStorageLabel.isNotBlank()) {
                 _storageLabel.value = collected.suggestedStorageLabel
             }
-            if (collected.batteryHealthPct != null) {
+            if (collected.batteryHealthPct != null && _batteryHealthPct.value.isBlank()) {
                 _batteryHealthPct.value = collected.batteryHealthPct.toString()
             }
             if (_imei.value.isBlank()) {
@@ -165,6 +181,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateCreateDevice(value: Boolean) { _createDevice.value = value }
+    fun updateSelectedAccountId(id: String) { _selectedAccountId.value = id }
     fun updateCostPrice(value: String) {
         _costPrice.value = value
         prefs.edit().putString("cost_price", value).apply()
@@ -183,7 +200,10 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     fun updateStorageLabel(value: String) { _storageLabel.value = value }
     fun updateBatteryHealthPct(value: String) {
         _batteryHealthPct.value = value
-        _systemInfo.value = _systemInfo.value.copy(batteryHealthPct = value.toIntOrNull() ?: _systemInfo.value.batteryHealthPct)
+        val parsed = value.toIntOrNull()
+        if (parsed != null) {
+            _systemInfo.value = _systemInfo.value.copy(batteryHealthPct = parsed)
+        }
     }
 
     fun updateRepairId(value: String) {
@@ -274,9 +294,8 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun fetchInventoryDevices() {
-        val base = _serverUrl.value.trim().trimEnd('/')
-        val key = _apiKey.value.trim()
-        if (base.isBlank() || key.isBlank()) return
+        val base = BuildConfig.DEFAULT_CRM_URL.trimEnd('/')
+        val activeSession = session ?: return
 
         _isInventoryLoading.value = true
         viewModelScope.launch {
@@ -287,19 +306,38 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                         requestMethod = "GET"
                         connectTimeout = 10000
                         readTimeout = 10000
-                        setRequestProperty("x-diagnostics-key", key)
+                        instanceFollowRedirects = false
+                        setRequestProperty("Authorization", "Bearer ${activeSession.accessToken}")
                     }
                     val code = conn.responseCode
                     val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                     val responseText = stream?.bufferedReader()?.readText().orEmpty()
                     conn.disconnect()
                     if (code !in 200..299) {
+                        if (code == 401 || code == 403) throw SecurityException()
                         throw IllegalStateException("HTTP $code")
                     }
-                    json.decodeFromString<CrmInventoryResponseDto>(responseText).devices
-                }.getOrDefault(emptyList())
+                    json.decodeFromString<CrmInventoryResponseDto>(responseText)
+                }
             }
-            _inventoryDevices.value = loaded
+            if (session !== activeSession) {
+                _isInventoryLoading.value = false
+                return@launch
+            }
+            if (loaded.exceptionOrNull() is SecurityException) {
+                signOut()
+                _syncState.value = SyncState.Error("Сесія закінчилася. Увійдіть у CRM знову.")
+            }
+            val inventory = loaded.getOrNull()
+            if (inventory != null) {
+                _inventoryDevices.value = inventory.devices
+                val spendable = inventory.accounts.filter { it.type == "repairs" || it.type == "cashless" }
+                    .ifEmpty { inventory.accounts }
+                _inventoryAccounts.value = spendable
+                if (_selectedAccountId.value == null && spendable.isNotEmpty()) {
+                    _selectedAccountId.value = (spendable.firstOrNull { it.type == "repairs" } ?: spendable.first()).id
+                }
+            }
             _isInventoryLoading.value = false
             tryAutoMatchInventoryDevice()
         }
@@ -315,14 +353,67 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         prefs.edit().putString("notes", value).apply()
     }
 
-    fun updateServerUrl(value: String) {
-        _serverUrl.value = value
-        prefs.edit().putString("server_url", value).apply()
+    fun signIn(email: String, password: String) {
+        if (_syncState.value is SyncState.Loading) return
+        _syncState.value = SyncState.Loading
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val url = URL("${BuildConfig.DEFAULT_CRM_URL.trimEnd('/')}/api/diagnostics/session")
+                    require(url.protocol == "https") { "Для входу в CRM потрібен HTTPS." }
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        instanceFollowRedirects = false
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    }
+                    try {
+                        val payload = buildJsonObject {
+                            put("email", email.trim())
+                            put("password", password)
+                        }
+                        conn.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(payload.toString()) }
+                        val code = conn.responseCode
+                        if (code !in 200..299) {
+                            val message = when (code) {
+                                401 -> "Перевірте пошту й пароль."
+                                403 -> "Обліковий запис не має доступу до MobiMarket Diag."
+                                429 -> "Забагато спроб. Спробуйте за хвилину."
+                                else -> "Не вдалося увійти в CRM."
+                            }
+                            error(message)
+                        }
+                        val response = conn.inputStream.bufferedReader().use { it.readText() }
+                        json.decodeFromString<DiagSession>(response)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+            result.onSuccess {
+                session = it
+                _canManageStock.value = it.canManageStock
+                _createDevice.value = it.canManageStock
+                _signedIn.value = true
+                _syncState.value = SyncState.Idle
+                fetchInventoryDevices()
+            }.onFailure {
+                _syncState.value = SyncState.Error(it.message ?: "Не вдалося увійти в CRM.")
+            }
+        }
     }
 
-    fun updateApiKey(value: String) {
-        _apiKey.value = value
-        prefs.edit().putString("api_key", value).apply()
+    fun signOut() {
+        session = null
+        _signedIn.value = false
+        _canManageStock.value = false
+        _createDevice.value = false
+        _inventoryDevices.value = emptyList()
+        _inventoryAccounts.value = emptyList()
+        _selectedAccountId.value = null
+        _syncState.value = SyncState.Idle
     }
 
     fun applyScannedQr(raw: String) {
@@ -344,19 +435,23 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
         val failedCount = _tests.value.count { it.status == TestStatus.FAILED }
         val resolvedBatPct = _batteryHealthPct.value.toIntOrNull() ?: sys.batteryHealthPct
         val hasLinkedDevice = _deviceId.value.trim().isNotBlank()
+        val selectedAcct = _inventoryAccounts.value.firstOrNull { it.id == _selectedAccountId.value }
         val intakeDto = if (_createDevice.value || hasLinkedDevice) {
             DeviceIntakeDto(
                 createDevice = _createDevice.value && !hasLinkedDevice,
                 updateExisting = true,
-                costPrice = _costPrice.value.replace(",", ".").toDoubleOrNull(),
-                price = _salePrice.value.replace(",", ".").toDoubleOrNull(),
+                costPrice = _costPrice.value.takeIf { _canManageStock.value }.orEmpty().replace(",", ".").toDoubleOrNull(),
+                price = _salePrice.value.takeIf { _canManageStock.value }.orEmpty().replace(",", ".").toDoubleOrNull(),
                 conditionGrade = _conditionGrade.value.apiValue,
                 color = _color.value.trim().ifBlank { null },
                 ram = _ramLabel.value.trim().ifBlank { null },
                 storage = _storageLabel.value.trim().ifBlank { null },
                 cpu = sys.hardware.ifBlank { sys.cpuAbi },
                 batteryHealthPct = resolvedBatPct,
-                needsRepair = failedCount > 0
+                needsRepair = failedCount > 0,
+                sourceType = if (selectedAcct != null) "cash_register" else null,
+                sourceId = selectedAcct?.id.takeIf { _canManageStock.value },
+                paymentMethod = if (selectedAcct?.type == "cashless") "cashless" else "cash"
             )
         } else null
 
@@ -421,7 +516,13 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
             appendLine("Пристрій: ${sys.brand} ${sys.model} (Android ${sys.androidVersion})")
             appendLine("Конфігурація: ${_ramLabel.value} / ${_storageLabel.value} | Стан: ${_conditionGrade.value.labelUk}")
             if (_salePrice.value.isNotBlank()) appendLine("Ціна продажу: ${_salePrice.value} ₴ | Закупівля: ${_costPrice.value} ₴")
-            appendLine("Батарея: ${sys.batteryLevel}% | ${sys.batteryHealth} | ${sys.batteryTempC}°C")
+            val batHealthLine = buildString {
+                append("Батарея: ${sys.batteryLevel}% | ${sys.batteryHealth} | ${sys.batteryTempC}°C")
+                val pct = _batteryHealthPct.value.toIntOrNull() ?: sys.batteryHealthPct
+                if (pct != null) append(" | SoH: $pct% (${sys.batteryConfidenceGrade})")
+                if (sys.batteryDcirNormalizedMohm != null) append(" | DCIR: ${sys.batteryDcirNormalizedMohm} mΩ (${sys.batteryDcirPowerGrade})")
+            }
+            appendLine(batHealthLine)
             appendLine("Root: ${if (sys.isRooted) "ТАК" else "НІ"} | Bootloader: ${sys.bootloaderStatus}")
             if (_imei.value.isNotBlank()) appendLine("IMEI: ${_imei.value}")
             appendLine("Підсумок: Справні $passed | Несправні $failed | Пропущено $skipped")
@@ -439,16 +540,12 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun submitToCrm() {
-        val base = _serverUrl.value.trim().trimEnd('/')
-        if (base.isBlank()) {
-            _syncState.value = SyncState.Error("Вкажіть URL сервера МобіМаркет CRM")
+        val base = BuildConfig.DEFAULT_CRM_URL.trimEnd('/')
+        val activeSession = session ?: run {
+            _syncState.value = SyncState.Error("Увійдіть у CRM, щоб синхронізувати звіт.")
             return
         }
-        val key = _apiKey.value.trim()
-        if (key.isBlank()) {
-            _syncState.value = SyncState.Error("Вкажіть API ключ (DIAGNOSTICS_API_KEY)")
-            return
-        }
+
         val isUpdatingExisting = _deviceId.value.trim().isNotBlank()
         if (_createDevice.value && !isUpdatingExisting && _salePrice.value.replace(",", ".").toDoubleOrNull() == null) {
             _syncState.value = SyncState.Error("Вкажіть ціну продажу для нового пристрою або оберіть існуючий телефон зі списку складу")
@@ -466,7 +563,8 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                         readTimeout = 20000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                        setRequestProperty("x-diagnostics-key", key)
+                        instanceFollowRedirects = false
+                        setRequestProperty("Authorization", "Bearer ${activeSession.accessToken}")
                     }
                     val body = buildReportJson(includeCertificate = true)
                     OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
@@ -478,6 +576,7 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                     val responseText = stream?.bufferedReader()?.readText().orEmpty()
                     conn.disconnect()
                     if (code !in 200..299) {
+                        if (code == 401) throw SecurityException("Сесія закінчилася. Увійдіть у CRM знову.")
                         throw IllegalStateException("HTTP $code: $responseText")
                     }
                     responseText
@@ -495,7 +594,10 @@ class DiagnosticViewModel(application: Application) : AndroidViewModel(applicati
                             SyncState.Success("Звіт та фото сертифіката MobiMarket Diag збережено в базу!")
                     }
                 },
-                onFailure = { SyncState.Error(it.message ?: "Помилка з'єднання") }
+                onFailure = {
+                    if (it is SecurityException) signOut()
+                    SyncState.Error(it.message ?: "Помилка з'єднання")
+                }
             )
         }
     }
