@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import QRCode from "qrcode";
-import { Download, QrCode, CheckCircle2, ShieldCheck, Copy, Check } from "lucide-react";
+import { Download, QrCode, CheckCircle2, ShieldCheck, Copy, Check, Smartphone, ArrowRight } from "lucide-react";
+
+const emptySubscribe = () => () => {};
 
 export default function CareAppDownloadPage() {
-  const [origin, setOrigin] = useState("");
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
   const [qrMode, setQrMode] = useState<"apk" | "page">("apk");
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const targetUrl = origin
     ? qrMode === "apk"
@@ -42,11 +45,24 @@ export default function CareAppDownloadPage() {
     };
   }, [targetUrl]);
 
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const handleCopyUrl = async () => {
     if (!targetUrl) return;
-    await navigator.clipboard.writeText(targetUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   return (
@@ -155,13 +171,30 @@ export default function CareAppDownloadPage() {
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Відкрийте файл `mobimarket-care.apk` та дозвольте встановлення з браузера.</span>
+                <span>
+                  Відкрийте файл{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0B1220]">
+                    mobimarket-care.apk
+                  </code>{" "}
+                  та дозвольте встановлення з браузера.
+                </span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Відкрийте MobiMarket Care та відскануйте QR-код із вашого чека покупки.</span>
+                <span>Відскануйте QR із чека або квитанції. Якщо QR немає під рукою — просто введіть номер ремонту або IMEI.</span>
               </div>
             </div>
+
+            <Link
+              href="/care"
+              className="flex items-center justify-between gap-3 rounded-xl border border-[#1338BE]/25 bg-[#EEF3FF] px-4 py-3 text-xs font-semibold text-[#0B1220] transition hover:border-[#1338BE]/50 hover:bg-[#E4ECFF]"
+            >
+              <span className="flex items-center gap-2.5">
+                <Smartphone className="h-4 w-4 text-[#1338BE] shrink-0" />
+                <span>Відкрити MobiMarket Care для iPhone</span>
+              </span>
+              <ArrowRight className="h-4 w-4 text-[#1338BE] shrink-0" />
+            </Link>
           </div>
         </div>
       </div>

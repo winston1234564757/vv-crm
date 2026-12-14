@@ -1,5 +1,11 @@
 package com.vvcrm.diagnostics.client
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.core.content.ContextCompat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -33,6 +40,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -43,24 +51,51 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val MOBIMARKET_SHOP_URL = "https://mobimarket-ua.vercel.app/shop"
-
 @Composable
 fun ClientPassportTab(
     state: ClientUiState.Active,
     onRefresh: () -> Unit,
+    onDismissBanner: () -> Unit = {},
     onGoToCertificate: () -> Unit,
     onGoToSelfCheck: () -> Unit,
     onGoToService: () -> Unit,
+    onAttachRepair: (String, String?, (AttachRepairResult) -> Unit) -> Unit,
     onReset: () -> Unit,
 ) {
     val context = LocalContext.current
     val passport = state.passport
     var showResetDialog by remember { mutableStateOf(false) }
+    var showAttachRepairDialog by remember { mutableStateOf(false) }
+    var scanningRepair by remember { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanningRepair = true
+        else Toast.makeText(context, "Дозвольте камеру або вставте приватне посилання.", Toast.LENGTH_SHORT).show()
+    }
+    val repairHistory = passport.repairHistory.ifEmpty { listOfNotNull(passport.repairSummary) }
+    var knownRepairIds by remember(passport.passportId) {
+        mutableStateOf(repairHistory.map { it.repairId }.toSet())
+    }
+    var selectedRepairId by remember(passport.passportId) {
+        mutableStateOf(passport.repairSummary?.repairId ?: repairHistory.firstOrNull()?.repairId)
+    }
+    LaunchedEffect(repairHistory) {
+        val currentIds = repairHistory.map { it.repairId }
+        val newlyAdded = currentIds.firstOrNull { it !in knownRepairIds }
+        knownRepairIds = currentIds.toSet()
+        when {
+            newlyAdded != null -> selectedRepairId = newlyAdded
+            selectedRepairId == null || selectedRepairId !in knownRepairIds -> {
+                selectedRepairId = passport.repairSummary?.repairId ?: repairHistory.firstOrNull()?.repairId
+            }
+        }
+    }
+    val selectedRepair = repairHistory.firstOrNull { it.repairId == selectedRepairId } ?: repairHistory.firstOrNull()
     var imeiCopied by remember { mutableStateOf(false) }
+    val isRepairPassport = passport.passportType == "repair"
+    val hasActiveWarrantyPeriod = !isRepairPassport || (passport.repairSummary?.warrantyMonths ?: 1) > 0
 
-    fun openShop() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MOBIMARKET_SHOP_URL))
+    fun openShop(targetUrl: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
         runCatching { context.startActivity(intent) }
             .onFailure { Toast.makeText(context, "Не вдалося відкрити магазин", Toast.LENGTH_SHORT).show() }
     }
@@ -70,6 +105,45 @@ fun ClientPassportTab(
             delay(2000)
             imeiCopied = false
         }
+    }
+
+    fun attachRepair(token: String, phoneLast4: String?, onDone: (AttachRepairResult) -> Unit) {
+        onAttachRepair(token, phoneLast4) { result ->
+            if (result is AttachRepairResult.Attached) {
+                showAttachRepairDialog = false
+                Toast.makeText(context, "Ремонт додано до паспорта", Toast.LENGTH_SHORT).show()
+            }
+            onDone(result)
+        }
+    }
+
+    if (scanningRepair) {
+        ClientQrScannerView(
+            onScanned = { code ->
+                scanningRepair = false
+                attachRepair(code, null) { result ->
+                    if (result is AttachRepairResult.Error) {
+                        Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onClose = { scanningRepair = false },
+        )
+        return
+    }
+
+    if (showAttachRepairDialog) {
+        AttachRepairDialog(
+            onDismiss = { showAttachRepairDialog = false },
+            onScan = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    scanningRepair = true
+                } else {
+                    cameraPermission.launch(Manifest.permission.CAMERA)
+                }
+            },
+            onAttach = ::attachRepair,
+        )
     }
 
     if (showResetDialog) {
@@ -188,6 +262,34 @@ fun ClientPassportTab(
             }
         }
 
+        // Banner message (e.g. deep link feedback or repair attached)
+        if (!state.bannerMessage.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, AccentCobalt.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
+                shape = RoundedCornerShape(14.dp),
+                color = AccentCobaltSubtle,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = AccentCobalt, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = state.bannerMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismissBanner, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрити", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
         // Non-blocking update banner
         if (passport.appVersionStatus.updateRequired) {
             Surface(
@@ -238,6 +340,10 @@ fun ClientPassportTab(
         }
 
         // 2. Holographic Warranty Vault Card
+        val deviceTitle = listOf(passport.device.brand, passport.device.model)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { "Смартфон MobiMarket" }
         val isRevoked = passport.status == "revoked"
         val isExpired = passport.status == "expired"
         val progress = if (isRevoked || isExpired || passport.daysTotal <= 0) {
@@ -287,15 +393,18 @@ fun ClientPassportTab(
                 ) {
                     val statusLabel = when {
                         isRevoked -> "ТАЛОН АНУЛЬОВАНО"
+                        isRepairPassport && !hasActiveWarrantyPeriod -> "РЕМОНТ ВИКОНАНО"
                         isExpired -> "ТЕРМІН ЗАВЕРШЕНО"
+                        isRepairPassport -> "СЕРВІСНА ГАРАНТІЯ"
                         else -> "ГАРАНТІЯ АКТИВНА"
                     }
                     val badgeBg = when {
                         isRevoked -> StatusFail
+                        isRepairPassport && !hasActiveWarrantyPeriod -> AccentLime
                         isExpired -> StatusWarn
                         else -> AccentLime
                     }
-                    val badgeText = if (isRevoked || isExpired) Color.White else TextPrimary
+                    val badgeText = if (isRevoked || (isExpired && !(isRepairPassport && !hasActiveWarrantyPeriod))) Color.White else TextPrimary
 
                     Surface(shape = RoundedCornerShape(20.dp), color = badgeBg) {
                         Row(
@@ -320,19 +429,19 @@ fun ClientPassportTab(
                         }
                     }
 
+                    val headerCode = if (isRepairPassport && !passport.repairSummary?.trackingToken.isNullOrBlank()) {
+                        "РЕМОНТ #${passport.repairSummary?.trackingToken}"
+                    } else {
+                        "CARE #${passport.passportId.take(6).uppercase()}"
+                    }
                     Text(
-                        text = "CARE #${passport.passportId.take(6).uppercase()}",
+                        text = headerCode,
                         color = InverseMuted,
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-
-                val deviceTitle = listOf(passport.device.brand, passport.device.model)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-                    .ifBlank { "Смартфон MobiMarket" }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -364,7 +473,7 @@ fun ClientPassportTab(
                         }
                     }
 
-                    if (!isRevoked && !isExpired) {
+                    if (!isRevoked && !isExpired && hasActiveWarrantyPeriod) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 text = "${passport.daysRemaining}",
@@ -425,6 +534,12 @@ fun ClientPassportTab(
                     ) {
                         Text("Зв'язатися з підтримкою", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
+                } else if (isRepairPassport && !hasActiveWarrantyPeriod) {
+                    Text(
+                        text = "Виконано ${formatShortDate(passport.warrantyStart)} • Сервісний звіт про відновлення пристрою.",
+                        color = InverseMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(
@@ -457,9 +572,140 @@ fun ClientPassportTab(
             }
         }
 
+        // 2.5 Repair Device Blueprint & Replaced Module Illustration (or Attach Repair CTA)
+        if (repairHistory.isNotEmpty()) {
+            Text("Історія ремонтів", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
+            if (repairHistory.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    repairHistory.forEach { repair ->
+                        FilterChip(
+                            selected = selectedRepairId == repair.repairId,
+                            onClick = { selectedRepairId = repair.repairId },
+                            label = {
+                                val receipt = repair.trackingToken?.let { "Квитанція #$it" } ?: "Ремонт"
+                                Text(if (repair.status == "cancelled") "$receipt · Скасовано" else receipt)
+                            },
+                        )
+                    }
+                }
+            }
+            if (selectedRepair != null) {
+                if (selectedRepair.status in setOf("ready", "handed_over", "completed")) {
+                    if (selectedRepair.replacedModules.isNotEmpty()) {
+                        PhoneModuleIllustrationCard(repairSummary = selectedRepair, deviceTitle = deviceTitle)
+                    } else {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
+                            shape = RoundedCornerShape(16.dp),
+                            color = BgSurface,
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = selectedRepair.diagnosisResult ?: "Ремонт виконано",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary,
+                                )
+                                if (selectedRepair.warrantyMonths > 0) {
+                                    Text(
+                                        text = "Гарантія на ремонт · ${selectedRepair.warrantyMonths} міс.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = AccentCobalt,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = BgSurface,
+                    ) {
+                        Text(
+                            text = if (selectedRepair.status == "cancelled") "Ремонт скасовано" else "Ремонт у роботі",
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, AccentCobalt.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                    .clickable { showAttachRepairDialog = true },
+                shape = RoundedCornerShape(18.dp),
+                color = BgSurface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AccentCobaltSubtle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Build,
+                            contentDescription = null,
+                            tint = AccentCobalt,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Телефон був у ремонті?",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Додайте квитанцію, щоб бачити замінений модуль та бонуси",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AccentCobalt,
+                    ) {
+                        Text(
+                            text = "Додати",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Bento Interactive Hub (2 Tiles + 1 Full-Width Service Banner)
         val cert = passport.diagnosticCertificate
-        val certBadge = if (cert != null) "${cert.passedCount} тестів ОК" else "Перевірено"
+        val certBadge = if (cert != null) "${cert.passedCount} справних" else "Деталі"
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -471,9 +717,9 @@ fun ClientPassportTab(
                 iconBg = AccentCobaltSubtle,
                 iconTint = AccentCobalt,
                 badgeText = certBadge,
-                badgeColor = StatusPass,
+                badgeColor = AccentCobalt,
                 title = "Сертифікат",
-                subtitle = "Звіт інженера",
+                subtitle = if (isRepairPassport || cert?.repairId != null) "Звіт про ремонт" else "Результати тестів",
                 onClick = onGoToCertificate,
             )
             BentoFeatureTile(
@@ -528,7 +774,7 @@ fun ClientPassportTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (openReq != null) "Активна заявка в сервісі" else "Сервіс та підтримка 24/7",
+                            text = if (openReq != null) "Активна заявка в сервісі" else "Сервіс та підтримка",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
@@ -563,185 +809,6 @@ fun ClientPassportTab(
                     tint = AccentCobalt,
                     modifier = Modifier.size(18.dp),
                 )
-            }
-        }
-
-        // 4. High-Impact Promotional Bento Ad Banner -> /shop
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF06103A), Color(0xFF0F2D9E), Color(0xFF0B5FFF)),
-                        start = Offset(0f, 0f),
-                        end = Offset(1000f, 700f),
-                    )
-                )
-                .border(1.5.dp, AccentLime.copy(alpha = 0.75f), RoundedCornerShape(24.dp))
-                .clickable { openShop() },
-        ) {
-            // Luminous Electric Lime & Cobalt glow orbs
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawCircle(
-                    color = AccentLime.copy(alpha = 0.22f),
-                    radius = size.width * 0.42f,
-                    center = Offset(size.width * 0.92f, size.height * 0.12f),
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = size.width * 0.32f,
-                    center = Offset(size.width * 0.08f, size.height * 0.85f),
-                )
-            }
-
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // Promo Top Row: Live Badge + Hot Offer Tag
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = AccentLime,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = "MOBIMARKET SHOP",
-                                color = TextPrimary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(20.dp)),
-                    ) {
-                        Text(
-                            text = "TRADE-IN • ГАРАНТІЯ",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-
-                // Ad Headline & Subcopy
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Оновлюйся вигідно або добирай захист до смартфона",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 25.sp,
-                    )
-                    Text(
-                        text = "Перевірені флагмани, чохли, захисне скло та швидкі зарядки з доставкою по всій Україні",
-                        color = Color.White.copy(alpha = 0.82f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-
-                // 3 Glassmorphic Mini-Bento Category Cards inside the Ad Banner
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PromoMiniBentoCard(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.Smartphone,
-                        title = "Смартфони",
-                        subtitle = "Вигідний обмін",
-                    )
-                    PromoMiniBentoCard(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.Shield,
-                        title = "Захист 360°",
-                        subtitle = "Скло та чохли",
-                    )
-                    PromoMiniBentoCard(
-                        modifier = Modifier.weight(1f),
-                        icon = Icons.Rounded.Bolt,
-                        title = "Зарядки",
-                        subtitle = "Fast Charge",
-                    )
-                }
-
-                // Irresistible Electric Lime CTA Button
-                Button(
-                    onClick = { openShop() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentLime,
-                        contentColor = TextPrimary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Storefront,
-                                contentDescription = null,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = "Відкрити магазин MobiMarket",
-                                color = TextPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(TextPrimary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = AccentLime,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -792,7 +859,7 @@ fun ClientPassportTab(
                     )
                     SpecMiniCell(
                         modifier = Modifier.weight(1f),
-                        label = "Дата покупки",
+                        label = if (isRepairPassport) "Дата ремонту" else "Дата покупки",
                         value = formatShortDate(passport.warrantyStart),
                     )
                 }
@@ -804,12 +871,12 @@ fun ClientPassportTab(
                     SpecMiniCell(
                         modifier = Modifier.weight(1f),
                         label = "Гарантія",
-                        value = "${passport.daysTotal} днів",
+                        value = if (isRepairPassport && !hasActiveWarrantyPeriod) "Сервісний звіт" else formatDaysUk(passport.daysTotal),
                     )
                     SpecMiniCell(
                         modifier = Modifier.weight(1f),
-                        label = "Вартість покупки",
-                        value = passport.purchasePrice?.let { "${it.toInt()} ₴" } ?: "—",
+                        label = if (isRepairPassport) "Вартість ремонту" else "Вартість покупки",
+                        value = passport.purchasePrice?.let { formatUah(it) } ?: "—",
                     )
                 }
 
@@ -921,7 +988,31 @@ fun ClientPassportTab(
             }
         }
 
-        // 7. Reset session option
+        CareShopSection(
+            marketing = passport.marketing,
+            afterRepair = isRepairPassport || passport.repairSummary != null,
+            onOpenShop = ::openShop,
+        )
+
+        // 7. Secondary actions (Attach/Update Repair + Reset session)
+        OutlinedButton(
+            onClick = { showAttachRepairDialog = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp), tint = AccentCobalt)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (repairHistory.isNotEmpty()) "Додати інший ремонт" else "Додати ремонт до паспорта",
+                color = AccentCobalt,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
         TextButton(
             onClick = { showResetDialog = true },
             modifier = Modifier
@@ -936,48 +1027,79 @@ fun ClientPassportTab(
 }
 
 @Composable
-private fun PromoMiniBentoCard(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
+private fun AttachRepairDialog(
+    onDismiss: () -> Unit,
+    onScan: () -> Unit,
+    onAttach: (String, String?, (AttachRepairResult) -> Unit) -> Unit,
 ) {
-    Surface(
-        modifier = modifier.border(
-            1.dp,
-            Color.White.copy(alpha = 0.16f),
-            RoundedCornerShape(13.dp),
-        ),
-        shape = RoundedCornerShape(13.dp),
-        color = Color.White.copy(alpha = 0.10f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = AccentLime,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    var repairNumber by remember { mutableStateOf("") }
+    var phoneLast4 by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isLoading) onDismiss() },
+        containerColor = BgSurface,
+        title = { Text("Додати ремонт до паспорта") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Відскануйте QR із квитанції або введіть номер ремонту й останні 4 цифри телефону.")
+                OutlinedButton(
+                    onClick = onScan,
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Сканувати QR квитанції")
+                }
+                OutlinedTextField(
+                    value = repairNumber,
+                    onValueChange = {
+                        repairNumber = it
+                        errorMessage = null
+                    },
+                    label = { Text("Номер ремонту (напр. 0146)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoading,
+                )
+                OutlinedTextField(
+                    value = phoneLast4,
+                    onValueChange = {
+                        phoneLast4 = it.filter(Char::isDigit).take(4)
+                        errorMessage = null
+                    },
+                    label = { Text("Останні 4 цифри телефону") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoading,
+                )
+                errorMessage?.let { Text(it, color = StatusFail, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            val cleaned = repairNumber.trim().removePrefix("#").removePrefix("№").trim()
+            val isToken = Regex("^r[A-Za-z0-9_-]{9,127}$").matches(cleaned) || cleaned.contains("/")
+            Button(
+                onClick = {
+                    isLoading = true
+                    errorMessage = null
+                    onAttach(cleaned, phoneLast4.ifBlank { null }) { result ->
+                        isLoading = false
+                        errorMessage = (result as? AttachRepairResult.Error)?.message
+                    }
+                },
+                enabled = !isLoading && cleaned.isNotBlank() && (isToken || phoneLast4.length == 4),
+            ) {
+                Text(if (isLoading) "Додаємо…" else "Додати")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isLoading) { Text("Скасувати") }
+        },
+    )
 }
 
 @Composable
@@ -1088,4 +1210,23 @@ internal fun formatShortDate(iso: String): String {
     val m = iso.substring(5, 7)
     val d = iso.substring(8, 10)
     return "$d.$m.$y"
+}
+
+internal fun formatDaysUk(n: Int): String {
+    val abs = kotlin.math.abs(n)
+    val mod100 = abs % 100
+    val mod10 = abs % 10
+    val word = when {
+        mod100 in 11..14 -> "днів"
+        mod10 == 1 -> "день"
+        mod10 in 2..4 -> "дні"
+        else -> "днів"
+    }
+    return "$n $word"
+}
+
+internal fun formatUah(amount: Double): String {
+    val rounded = kotlin.math.round(amount).toLong()
+    val formatted = rounded.toString().reversed().chunked(3).joinToString(" ").reversed()
+    return "$formatted ₴"
 }

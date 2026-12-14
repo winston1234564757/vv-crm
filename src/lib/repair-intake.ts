@@ -113,13 +113,15 @@ export async function createCareRepairFromRequest(
   admin: AdminSupabase,
   opts: {
     requestId: string;
-    saleId: string;
+    saleId: string | null;
+    repairId?: string | null;
     deviceSnapshot: unknown;
     category: string;
     description: string;
     customerName?: string | null;
     contactPhone?: string | null;
     selfCheckSummary?: Record<string, unknown> | null;
+    isWarranty?: boolean;
   },
 ): Promise<void> {
   const { data: existing } = await admin
@@ -132,15 +134,27 @@ export async function createCareRepairFromRequest(
   if (existing?.id) return;
 
   let customerId: string | null = null;
-  const { data: sale } = await admin
-    .from("sales")
-    .select("customer_id")
-    .eq("id", opts.saleId)
-    .maybeSingle();
+  if (opts.saleId) {
+    const { data: sale } = await admin
+      .from("sales")
+      .select("customer_id")
+      .eq("id", opts.saleId)
+      .maybeSingle();
+    if (sale?.customer_id) {
+      customerId = sale.customer_id;
+    }
+  } else if (opts.repairId) {
+    const { data: origRepair } = await admin
+      .from("repairs")
+      .select("customer_id")
+      .eq("id", opts.repairId)
+      .maybeSingle();
+    if (origRepair?.customer_id) {
+      customerId = origRepair.customer_id;
+    }
+  }
 
-  if (sale?.customer_id) {
-    customerId = sale.customer_id;
-  } else if (opts.contactPhone) {
+  if (!customerId && opts.contactPhone) {
     customerId = await findOrCreateCustomerByPhone(admin, {
       name: opts.customerName?.trim() || "Клієнт MobiMarket Care",
       phone: opts.contactPhone,
@@ -169,13 +183,16 @@ export async function createCareRepairFromRequest(
       ? opts.selfCheckSummary.notes
       : null;
 
+  const isWarranty = opts.isWarranty ?? true;
   const noteParts = [
-    "Звернення з додатку MobiMarket Care (гарантія)",
+    isWarranty
+      ? "Звернення з додатку MobiMarket Care (гарантія)"
+      : "Звернення з додатку MobiMarket Care (постгарантійне)",
     opts.contactPhone ? `Контактний телефон: ${opts.contactPhone}` : null,
     selfCheckNotes ? `Самоперевірка: ${selfCheckNotes}` : null,
   ].filter(Boolean);
 
-  await admin.from("repairs").insert({
+  const { error: insertError } = await admin.from("repairs").insert({
     customer_id: customerId,
     device_name: deviceName,
     device_imei: deviceImei,
@@ -184,7 +201,12 @@ export async function createCareRepairFromRequest(
     price: 0,
     source: "care_app",
     status: "received",
-    is_warranty: true,
+    is_warranty: isWarranty,
     passport_request_id: opts.requestId,
+    warranty_for_repair_id: opts.repairId ?? null,
   });
+
+  if (insertError) {
+    throw insertError;
+  }
 }

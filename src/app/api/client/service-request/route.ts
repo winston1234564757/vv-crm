@@ -7,6 +7,7 @@ import { parseError } from "@/lib/utils/errors";
 import {
   authenticateClientSession,
   enforceRateLimit,
+  PRIVATE_NO_STORE_HEADERS,
 } from "@/lib/client-passport";
 import type { Json } from "@/types/database";
 
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = createRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if the sale already has customer name & phone
+    // Check if the sale or original repair already has customer name & phone
     let saleCustomerName: string | null = null;
     let saleCustomerPhone: string | null = null;
     if (passport.sale_id) {
@@ -67,6 +68,22 @@ export async function POST(request: NextRequest) {
         .maybeSingle();
 
       const rawCust = saleRow?.customers;
+      const cust = Array.isArray(rawCust) ? rawCust[0] : rawCust;
+      if (cust) {
+        const cName = cust.name?.trim() || null;
+        const cPhone = cust.phone?.trim() || null;
+        const cDigits = cPhone ? cPhone.replace(/\D/g, "") : "";
+        saleCustomerName = cName && cName !== "—" ? cName : null;
+        saleCustomerPhone = cDigits.length >= 9 ? cPhone : null;
+      }
+    } else if (passport.repair_id) {
+      const { data: repairRow } = await admin
+        .from("repairs")
+        .select("customer_id, customers(name, phone)")
+        .eq("id", passport.repair_id)
+        .maybeSingle();
+
+      const rawCust = repairRow?.customers;
       const cust = Array.isArray(rawCust) ? rawCust[0] : rawCust;
       if (cust) {
         const cName = cust.name?.trim() || null;
@@ -116,6 +133,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: parseError(error) }, { status: 500 });
     }
 
+    const isWarrantyActive =
+      passport.status === "active" &&
+      Date.now() <= new Date(passport.warranty_end).getTime();
+
     const staffChatId = process.env.TELEGRAM_STAFF_CHAT_ID;
     if (staffChatId) {
       const snap =
@@ -126,7 +147,7 @@ export async function POST(request: NextRequest) {
       const imeiLabel = snap.imei ? String(snap.imei) : "—";
 
       const msg = [
-        `<b>🛡️ Звернення з MobiMarket Care</b>\n`,
+        `<b>🛡️ Звернення з MobiMarket Care${isWarrantyActive ? "" : " (постгарантійне)"}</b>\n`,
         `<b>Клієнт:</b> ${escHtml(effectiveName)}`,
         `<b>Телефон:</b> ${escHtml(effectivePhone)}`,
         `<b>Пристрій:</b> ${escHtml(deviceLabel)}`,
@@ -135,26 +156,32 @@ export async function POST(request: NextRequest) {
         `<b>Опис:</b> ${escHtml(parsed.data.description)}`,
       ].join("\n");
 
-      await sendTelegramMessage(staffChatId, msg);
+      try {
+        await sendTelegramMessage(staffChatId, msg);
+      } catch (tgErr) {
+        console.error("Помилка відправки Telegram-сповіщення з Care App:", tgErr);
+      }
     }
 
     try {
       await createCareRepairFromRequest(admin, {
         requestId: created.id,
         saleId: passport.sale_id,
+        repairId: passport.repair_id,
         deviceSnapshot: passport.device_snapshot,
         category: parsed.data.issue_category,
         description: parsed.data.description,
         customerName: effectiveName,
         contactPhone: effectivePhone,
         selfCheckSummary: parsed.data.self_check_summary ?? null,
+        isWarranty: isWarrantyActive,
       });
       revalidatePath("/admin/repairs");
     } catch (repairErr) {
       console.error("Помилка автостворення ремонту з Care App:", repairErr);
     }
 
-    return NextResponse.json({ request: created }, { status: 201 });
+    return NextResponse.json({ request: created }, { status: 201, headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err) {
     return NextResponse.json({ error: parseError(err) }, { status: 500 });
   }
@@ -167,11 +194,29 @@ export async function PATCH(request: NextRequest) {
       return errorResponse!;
     }
 
-    const body = await request.json();
+    const allowed = await enforceRateLimit(admin, `client_svc_patch:${passport.id}`, 15, 60);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Забагато запитів. Спробуйте за хвилину." },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
     const parsed = updateRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Некоректний опис звернення (від 5 символів)." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      parsed.data.contact_phone &&
+      parsed.data.contact_phone.replace(/\D/g, "").length < 9
+    ) {
+      return NextResponse.json(
+        { error: "Вкажіть коректний номер телефону (мінімум 9 цифр)." },
         { status: 400 }
       );
     }
@@ -205,7 +250,7 @@ export async function PATCH(request: NextRequest) {
       .eq("status", "received");
     revalidatePath("/admin/repairs");
 
-    return NextResponse.json({ request: updated });
+    return NextResponse.json({ request: updated }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err) {
     return NextResponse.json({ error: parseError(err) }, { status: 500 });
   }
@@ -218,14 +263,47 @@ export async function DELETE(request: NextRequest) {
       return errorResponse!;
     }
 
+    const allowed = await enforceRateLimit(admin, `client_svc_del:${passport.id}`, 10, 60);
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Забагато запитів. Спробуйте за хвилину." },
+        { status: 429 }
+      );
+    }
+
+    const { data: activeReq, error: lookupError } = await admin
+      .from("passport_service_requests")
+      .select("id, status")
+      .eq("passport_id", passport.id)
+      .in("status", ["open", "in_progress"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (lookupError) {
+      return NextResponse.json({ error: parseError(lookupError) }, { status: 500 });
+    }
+    if (!activeReq) {
+      return NextResponse.json(
+        { error: "Активної заявки для скасування не знайдено." },
+        { status: 404 }
+      );
+    }
+    if (activeReq.status === "in_progress") {
+      return NextResponse.json(
+        { error: "Заявку вже взято в роботу майстром. Для змін зв'яжіться з сервісним центром." },
+        { status: 409 }
+      );
+    }
+
     const { data: cancelled, error } = await admin
       .from("passport_service_requests")
       .update({
         status: "cancelled",
         updated_at: new Date().toISOString(),
       })
-      .eq("passport_id", passport.id)
-      .in("status", ["open", "in_progress"])
+      .eq("id", activeReq.id)
+      .eq("status", "open")
       .select("id, status")
       .maybeSingle();
 
@@ -234,8 +312,8 @@ export async function DELETE(request: NextRequest) {
     }
     if (!cancelled) {
       return NextResponse.json(
-        { error: "Активної заявки для скасування не знайдено." },
-        { status: 404 }
+        { error: "Статус заявки вже оновився. Оновіть екран." },
+        { status: 409 }
       );
     }
 
@@ -246,7 +324,7 @@ export async function DELETE(request: NextRequest) {
       .eq("status", "received");
     revalidatePath("/admin/repairs");
 
-    return NextResponse.json({ ok: true, id: cancelled.id });
+    return NextResponse.json({ ok: true, id: cancelled.id }, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err) {
     return NextResponse.json({ error: parseError(err) }, { status: 500 });
   }
