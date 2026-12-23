@@ -1,0 +1,26 @@
+{
+  "parse": [
+    { "input": "0", "minor": 0 },
+    { "input": "1", "minor": 100 },
+    { "input": "1,5", "minor": 150 },
+    { "input": "1.5", "minor": 150 },
+    { "input": "1234.56", "minor": 123456 },
+    { "input": "1 234,56", "minor": 123456 },
+    { "input": "1\u00a0234,56", "minor": 123456 },
+    { "input": " 12 345,60 ", "minor": 1234560 },
+    { "input": "1 234,5", "minor": 123450 },
+    { "input": "1234,567", "minor": null },
+    { "input": "-5", "minor": null },
+    { "input": "1,2,3", "minor": null },
+    { "input": "", "minor": null },
+    { "input": "abc", "minor": null }
+  ],
+  "format": [
+    { "minor": 0, "formatted": "0,00 ₴" },
+    { "minor": 5, "formatted": "0,05 ₴" },
+    { "minor": 150, "formatted": "1,50 ₴" },
+    { "minor": 123456, "formatted": "1 234,56 ₴" },
+    { "minor": 123456789, "formatted": "1 234 567,89 ₴" },
+    { "minor": -123456, "formatted": "-1 234,56 ₴" }
+  ]
+}
