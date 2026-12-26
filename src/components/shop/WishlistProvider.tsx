@@ -1,5 +1,6 @@
 "use client";
 
+import { isDiagnosticExport } from "@/lib/shop-media";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -72,7 +73,7 @@ function getSnapshot(): WishlistItem[] {
               typeof x === "object" &&
               typeof (x as WishlistItem).id === "string" &&
               typeof (x as WishlistItem).title === "string",
-          ) as WishlistItem[])
+          ) as WishlistItem[]).map(item => isDiagnosticExport(item.photoUrl) ? {...item, photoUrl:null} : item)
         : [];
     }
     return cachedParsed;

@@ -81,14 +81,44 @@ function saleCategoriesOf(items: ReceiptPrintModalProps["data"]["items"]): SaleI
   return [...new Set(items.map((i) => i.item_type).filter((t): t is SaleItemCategory => !!t))];
 }
 
-/** A repair/order QR points directly at the public tracker; a sale QR is just an identifier. */
-function buildQrData(type: ReceiptPrintModalProps["type"], data: ReceiptPrintModalProps["data"]) {
-  if (type === "sale") return `VV-CRM-SALE-${data.id}`;
+function buildQrData(type: ReceiptPrintModalProps["type"], data: ReceiptPrintModalProps["data"], hasCareDevices: boolean) {
+  if (type === "sale") return hasCareDevices ? "" : `VV-CRM-SALE-${data.id}`;
   const token = data.public_token || data.tracking_token;
-  if (typeof window !== "undefined" && token) {
-    return `${window.location.origin}/track/${token}`;
-  }
-  return token ? `https://vv-crm-weld.vercel.app/track/${token}` : `VV-CRM-REPAIR-${data.id}`;
+  if (!token) return `VV-CRM-REPAIR-${data.id}`;
+
+  const origin = typeof window === "undefined" ? "https://mobimarket-ua.vercel.app" : window.location.origin;
+  return `${origin}/track/${encodeURIComponent(token)}`;
+}
+
+interface ReceiptCarePassport {
+  sale_item_id: string;
+  device_label: string;
+  imei: string | null;
+  qr_data: string;
+  already_activated: boolean;
+  can_reissue: boolean;
+  dataUrl: string;
+}
+
+async function loadCarePassports(saleId: string, saleItemId?: string): Promise<ReceiptCarePassport[]> {
+  const response = await fetch("/api/admin/passports/issue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sale_id: saleId,
+      ...(saleItemId ? { sale_item_id: saleItemId, reissue: true } : {}),
+    }),
+  });
+  const body: { passports?: Omit<ReceiptCarePassport, "dataUrl">[]; error?: string } = await response.json();
+  if (!response.ok || !body.passports) throw new Error(body.error ?? "Не вдалося отримати QR Care.");
+
+  const QRCode = await import("qrcode");
+  return Promise.all(body.passports.map(async (passport) => ({
+    ...passport,
+    dataUrl: passport.qr_data
+      ? await QRCode.toDataURL(passport.qr_data, { margin: 0, width: 240, errorCorrectionLevel: "M" })
+      : "",
+  })));
 }
 
 export default function ReceiptPrintModal({ isOpen, onClose, type, data }: ReceiptPrintModalProps) {
@@ -98,9 +128,12 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
   const [isSendingToPrinter, setIsSendingToPrinter] = useState(false);
   const [printerNote, setPrinterNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState("");
-  const [passportQrs, setPassportQrs] = useState<
-    Array<{ label: string; imei?: string | null; qrData: string; dataUrl: string }>
-  >([]);
+  const [careReceipt, setCareReceipt] = useState<{
+    saleId: string;
+    passports: ReceiptCarePassport[];
+    error?: string;
+  } | null>(null);
+  const [reissuingItem, setReissuingItem] = useState<string | null>(null);
   /* Falls back to the built-in config rather than blocking: if settings fail to
      load, printing with the defaults still beats not printing. */
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(DEFAULT_PRINTER_CONFIG);
@@ -244,7 +277,12 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
 
   /* Both are read by the print handlers below as well as by the markup, so they
      sit above everything that closes over them rather than next to the JSX. */
-  const qrData = buildQrData(type, data);
+  const currentCareReceipt = careReceipt?.saleId === data.id ? careReceipt : null;
+  const carePassports = currentCareReceipt?.passports ?? [];
+  const passportQrs = carePassports.filter((passport) => passport.dataUrl);
+  const hasCareDevices = carePassports.length > 0 || Boolean(data.items?.some((item) => item.item_type === "device"));
+  const loadingCare = type === "sale" && showQr && (!currentCareReceipt || reissuingItem !== null);
+  const qrData = buildQrData(type, data, hasCareDevices);
   const formattedDate = data.created_at
     ? format(new Date(data.created_at), "dd MMMM yyyy 'о' HH:mm", { locale: uk })
     : format(new Date(), "dd MMMM yyyy 'о' HH:mm", { locale: uk });
@@ -275,51 +313,38 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
   }, [isOpen, showQr, qrData]);
 
   useEffect(() => {
-    if (!isOpen || !showQr || type !== "sale" || !data.id) {
-      setPassportQrs([]);
+    if (!isOpen || type !== "sale" || !data.id) {
+      setCareReceipt(null);
       return;
     }
-
     let cancelled = false;
-    fetch("/api/admin/passports/issue", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sale_id: data.id }),
-    })
-      .then((res) => (res.ok ? res.json() : { passports: [] }))
-      .then(async (json: {
-        passports?: Array<{
-          device_label: string;
-          imei: string | null;
-          qr_data: string;
-        }>;
-      }) => {
-        const list = (json.passports ?? []).filter((p) => Boolean(p.qr_data));
-        if (list.length === 0) {
-          if (!cancelled) setPassportQrs([]);
-          return;
-        }
-        const QRCode = await import("qrcode");
-        const rendered = await Promise.all(
-          list.map(async (p) => ({
-            label: p.device_label,
-            imei: p.imei,
-            qrData: p.qr_data,
-            dataUrl: await QRCode.toDataURL(p.qr_data, {
-              margin: 0,
-              width: 240,
-              errorCorrectionLevel: "M",
-            }),
-          }))
-        );
-        if (!cancelled) setPassportQrs(rendered);
+    loadCarePassports(data.id)
+      .then((passports) => {
+        if (!cancelled) setCareReceipt({ saleId: data.id, passports });
       })
-      .catch((err) => console.error("Failed to issue warranty passport QRs:", err));
+      .catch((error: Error) => {
+        if (!cancelled) setCareReceipt({ saleId: data.id, passports: [], error: error.message });
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, type, data.id]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, showQr, type, data.id]);
+  async function reissueCareQr(saleItemId: string) {
+    const saleId = data.id;
+    setReissuingItem(saleItemId);
+    try {
+      const [updated] = await loadCarePassports(saleId, saleItemId);
+      if (!updated?.dataUrl) throw new Error("Для цього паспорта новий QR недоступний.");
+      setCareReceipt((current) => current?.saleId === saleId ? {
+        saleId,
+        passports: current.passports.map((passport) => passport.sale_item_id === saleItemId ? updated : passport),
+      } : current);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Не вдалося перевидати QR Care.";
+      setCareReceipt((current) => current?.saleId === saleId ? { ...current, error: message } : current);
+    } finally {
+      setReissuingItem(null);
+    }
+  }
 
   const handlePrint = () => {
     setIsPrinting(true);
@@ -353,10 +378,10 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
         showBuyer,
         showQr,
         qrData,
-        warrantyPassports: passportQrs.map(({ label, imei, qrData: pQr }) => ({
-          label,
-          imei,
-          qrData: pQr,
+        warrantyPassports: passportQrs.map((passport) => ({
+          label: passport.device_label,
+          imei: passport.imei,
+          qrData: passport.qr_data,
         })),
         customerName,
         customerPhone,
@@ -706,7 +731,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
 
       {/* QR Code and Footer */}
       <div className="flex flex-col items-center justify-center text-center pt-2 space-y-1.5">
-        {showQr && qrDataUrl && (
+        {showQr && qrData && qrDataUrl && (
           <div className="flex flex-col items-center space-y-1">
             {type !== "sale" && (
               <p className="text-[9px] font-bold text-gray-800">
@@ -731,18 +756,18 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
           </div>
         )}
         {showQr &&
-          passportQrs.map((p, idx) => (
-            <div key={idx} className="flex flex-col items-center space-y-1 pt-1.5 border-t border-dashed border-gray-300 w-full">
+          passportQrs.map((p) => (
+            <div key={p.sale_item_id} className="flex flex-col items-center space-y-1 pt-1.5 border-t border-dashed border-gray-300 w-full">
               <p className="text-[9px] font-bold text-gray-800">
                 Гарантійний паспорт (Care):
               </p>
-              <p className="text-[8.5px] text-gray-700 leading-tight">{p.label}</p>
+              <p className="text-[8.5px] text-gray-700 leading-tight">{p.device_label}</p>
               {p.imei && (
                 <p className="text-[8px] font-mono text-gray-600">IMEI: {p.imei}</p>
               )}
               <img
                 src={p.dataUrl}
-                alt={`Care QR ${p.label}`}
+                alt={`Care QR ${p.device_label}`}
                 className="w-[18mm] h-[18mm] bg-white [image-rendering:pixelated]"
               />
             </div>
@@ -754,11 +779,11 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
     </>
   );
 
-  return (
+  return createPortal(
     <>
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto no-print">
+          <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4 overflow-y-auto no-print">
             {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -774,7 +799,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="relative bg-warm-surface border border-warm-border rounded-2xl w-full max-w-5xl shadow-2xl overflow-hidden flex flex-col md:flex-row h-[90vh] max-h-[750px] z-10"
+              className="relative bg-warm-surface border border-warm-border rounded-2xl w-full md:w-[80vw] shadow-2xl overflow-hidden flex flex-col md:flex-row h-[90vh] max-h-[750px] z-10"
             >
               {/* Left Side: Editor Form */}
               <div className="w-full md:w-3/5 p-6 overflow-y-auto border-r border-warm-border/50 flex flex-col justify-between">
@@ -977,6 +1002,34 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
 
                 {/* Lower Action Buttons */}
                 <div className="pt-5 border-t border-warm-border/40 mt-5 space-y-2.5">
+                  {type === "sale" && showQr && (
+                    <div className="space-y-2" aria-live="polite">
+                      {loadingCare && <p className="text-xs text-text-secondary">Готуємо QR Care…</p>}
+                      {currentCareReceipt?.error && (
+                        <p role="alert" className="text-xs text-red-700">{currentCareReceipt.error}</p>
+                      )}
+                      {carePassports.filter((passport) => passport.can_reissue && !passport.dataUrl).map((passport) => (
+                        <div key={passport.sale_item_id} className="rounded-xl border border-warm-border p-3 space-y-2">
+                          <p className="text-xs font-semibold text-text-primary">{passport.device_label}</p>
+                          <p className="text-xs text-text-secondary">
+                            {passport.already_activated
+                              ? "Паспорт уже активовано. Для входу на іншому телефоні можна видати новий QR."
+                              : "QR уже видавали. Для повторного друку можна видати новий код."}
+                            {" "}Попередній QR втратить чинність.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void reissueCareQr(passport.sale_item_id)}
+                            disabled={loadingCare}
+                            className="inline-flex min-h-9 items-center rounded-lg bg-violet/10 px-3 text-xs font-semibold text-violet hover:bg-violet/15 disabled:opacity-50"
+                          >
+                            Видати новий QR Care
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {printerNote && (
                     <p
                       className={
@@ -994,7 +1047,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
                     <button
                       type="button"
                       onClick={handlePrintToPrinter}
-                      disabled={isSendingToPrinter}
+                      disabled={isSendingToPrinter || loadingCare}
                       className="flex-[2] btn-press flex items-center justify-center gap-1.5 rounded-xl bg-violet py-3 text-xs font-semibold text-white transition-colors hover:bg-violet-hover cursor-pointer disabled:opacity-50"
                     >
                       {isSendingToPrinter ? (
@@ -1011,7 +1064,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
                     <button
                       type="button"
                       onClick={handleDownloadImage}
-                      disabled={isDownloading}
+                      disabled={isDownloading || loadingCare}
                       className="flex-1 btn-press flex items-center justify-center gap-1.5 rounded-xl bg-violet/10 py-3 text-xs font-semibold text-violet transition-colors hover:bg-violet/20 cursor-pointer disabled:opacity-50"
                     >
                       {isDownloading ? <IconSpinner size={14} className="animate-spin" /> : <IconDownload size={14} />}
@@ -1034,6 +1087,7 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
                     <button
                       type="button"
                       onClick={handlePrint}
+                      disabled={loadingCare}
                       className="flex-1 rounded-xl bg-white border border-warm-border hover:bg-warm-hover py-2.5 text-xs font-semibold text-text-secondary transition-colors cursor-pointer"
                     >
                       Друк через браузер
@@ -1067,12 +1121,12 @@ export default function ReceiptPrintModal({ isOpen, onClose, type, data }: Recei
       </AnimatePresence>
 
       {/* Printable Area (rendered outside dialog when print is active) */}
-      {(isOpen || isPrinting) && createPortal(
+      {(isOpen || isPrinting) && (
         <div id="reusable-print-container" className="printable-receipt hidden font-mono text-black">
           {renderReceiptContent()}
-        </div>,
-        document.body
+        </div>
       )}
-    </>
+    </>,
+    document.body,
   );
 }

@@ -3,7 +3,8 @@ import Link from "next/link";
 export default function ShopNotFound() {
   return (
     <main className="mx-auto flex min-h-[60dvh] max-w-2xl flex-col items-center justify-center px-4 py-12 text-center sm:px-6">
-      <div className="w-full rounded-[2rem] border border-[#DDE4F0] bg-white p-6 shadow-sm sm:p-10">
+      <div className="mm-bezel w-full">
+        <div className="mm-bezel-core p-6 sm:p-10">
         <span className="inline-flex rounded-full bg-[#EEF3FF] px-3 py-1 text-xs font-bold text-[#1338BE]">
           404 · Сторінку не знайдено
         </span>
@@ -34,6 +35,7 @@ export default function ShopNotFound() {
           >
             На головну
           </Link>
+        </div>
         </div>
       </div>
     </main>

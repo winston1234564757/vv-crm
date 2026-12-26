@@ -21,28 +21,22 @@ describe("repair-tracking logic", () => {
       expect(parseTrackLookupQuery("#")).toEqual({ kind: "empty" });
     });
 
-    it("detects Ukrainian phone numbers in various formats and extracts last 9 digits", () => {
-      expect(parseTrackLookupQuery("+380991234567")).toEqual({
-        kind: "phone",
-        phoneLast9: "991234567",
-      });
-      expect(parseTrackLookupQuery("099 123-45-67")).toEqual({
-        kind: "phone",
-        phoneLast9: "991234567",
-      });
-      expect(parseTrackLookupQuery("(067) 555 44 33")).toEqual({
-        kind: "phone",
-        phoneLast9: "675554433",
-      });
+    it.each(["+380991234567","099 123-45-67","(067) 555 44 33","o123","r...", "https://example.com/bad/r9f8a7b6c5d"])("rejects unsafe input %s", raw=>{
+      expect(parseTrackLookupQuery(raw)).toEqual({kind:"empty"});
+    });
+
+    it("keeps only the local route token from QR links",()=>{
+      expect(parseTrackLookupQuery("https://example.org/track/o7b12e8f9a1/?q=1")).toEqual({kind:"order_token",token:"o7b12e8f9a1"});
+      expect(parseTrackLookupQuery("https://example.org/care/repair/r9f8a7b6c5d")).toEqual({kind:"repair_token",token:"r9f8a7b6c5d"});
     });
 
     it("does not misclassify short numbers or tokens with letters as phone", () => {
       expect(parseTrackLookupQuery("1234")).toEqual({
-        kind: "repair_token",
+        kind: "receipt",
         token: "1234",
       });
       expect(parseTrackLookupQuery("#0042")).toEqual({
-        kind: "repair_token",
+        kind: "receipt",
         token: "0042",
       });
       expect(parseTrackLookupQuery("r9f8a7b6c5d")).toEqual({

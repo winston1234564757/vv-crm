@@ -19,3 +19,15 @@ export function samePhone(a: string | null | undefined, b: string | null | undef
   const ka = phoneKey(a);
   return ka !== "" && ka === phoneKey(b);
 }
+
+/**
+ * Форматує український номер у читабельний вигляд `+380 XX XXX XX XX`.
+ * Якщо рядок не відповідає 9-значному UA-хвосту — повертає очищений оригінал.
+ */
+export function formatPhoneUk(phone: string | null | undefined): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  const tail = phoneKey(raw);
+  if (tail.length !== 9) return raw;
+  return `+380 ${tail.slice(0, 2)} ${tail.slice(2, 5)} ${tail.slice(5, 7)} ${tail.slice(7, 9)}`;
+}

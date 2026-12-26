@@ -2,15 +2,16 @@
 
 import { useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { DeviceFormData } from "@/lib/types/device.types";
+import type { Dispatch, SetStateAction } from "react";
 
 interface DeviceFormPhotosProps {
-  device: DeviceFormData;
+  photos: string[];
+  setPhotos: Dispatch<SetStateAction<string[]>>;
+  isUploading: boolean;
+  setIsUploading: (busy: boolean) => void;
 }
 
-export function DeviceFormPhotos({ device }: DeviceFormPhotosProps) {
-  const [photos, setPhotos] = useState<string[]>(() => device?.photo_urls || []);
-  const [isUploading, setIsUploading] = useState(false);
+export function DeviceFormPhotos({ photos, setPhotos, isUploading, setIsUploading }: DeviceFormPhotosProps) {
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);

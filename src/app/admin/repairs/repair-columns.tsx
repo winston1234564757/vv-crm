@@ -81,6 +81,7 @@ export function repairColumns(): Column<RepairWithPayments>[] {
       cell: (r) => (
         <div className="flex flex-col">
           <span>{r.device_name}</span>
+          {r.contactOverdue && <span className="text-xs font-semibold text-danger">Час зв’язатися з клієнтом</span>}
           <span className="max-w-[220px] truncate text-xs text-muted" title={r.issue}>
             {r.issue}
           </span>
@@ -133,6 +134,7 @@ export function repairCard(r: RepairWithPayments): CardSpec {
     subtitle: `${r.device_name} · ${r.issue}`,
     state: <StatusPill map={repairStatus} value={r.status} />,
     rows: [
+      ...(r.contactOverdue ? [{label:"Зв’язок",value:<span className="text-danger">Час зв’язатися з клієнтом</span>}] : []),
       {
         label: "Вартість",
         value: r.is_warranty ? <Badge tone="accent">Гарантія</Badge> : money(r.price),

@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createCareRepairFromRequest } from "@/lib/repair-intake";
 import { escHtml, sendTelegramMessage } from "@/lib/services/telegram";
+import { createStaffNotification } from "@/lib/services/notifications";
 import { parseError } from "@/lib/utils/errors";
 import {
   authenticateClientSession,
@@ -137,15 +138,30 @@ export async function POST(request: NextRequest) {
       passport.status === "active" &&
       Date.now() <= new Date(passport.warranty_end).getTime();
 
+    const snap =
+      typeof passport.device_snapshot === "object" && passport.device_snapshot !== null
+        ? (passport.device_snapshot as Record<string, unknown>)
+        : {};
+    const deviceLabel = [snap.brand, snap.model].filter(Boolean).join(" ") || "Пристрій";
+    const imeiLabel = snap.imei ? String(snap.imei) : "—";
+
+    await createStaffNotification({
+      type: "care_request",
+      title: `Звернення MobiMarket Care${isWarrantyActive ? "" : " (постгарантійне)"}`,
+      body: `${effectiveName} • ${deviceLabel} — ${parsed.data.issue_category}`,
+      href: "/admin/repairs",
+      entityType: "passport_service_request",
+      entityId: created.id,
+      metadata: {
+        customer_name: effectiveName,
+        customer_phone: effectivePhone,
+        device_label: deviceLabel,
+        issue_category: parsed.data.issue_category,
+      },
+    });
+
     const staffChatId = process.env.TELEGRAM_STAFF_CHAT_ID;
     if (staffChatId) {
-      const snap =
-        typeof passport.device_snapshot === "object" && passport.device_snapshot !== null
-          ? (passport.device_snapshot as Record<string, unknown>)
-          : {};
-      const deviceLabel = [snap.brand, snap.model].filter(Boolean).join(" ") || "Пристрій";
-      const imeiLabel = snap.imei ? String(snap.imei) : "—";
-
       const msg = [
         `<b>🛡️ Звернення з MobiMarket Care${isWarrantyActive ? "" : " (постгарантійне)"}</b>\n`,
         `<b>Клієнт:</b> ${escHtml(effectiveName)}`,

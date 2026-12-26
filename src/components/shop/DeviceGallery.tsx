@@ -1,235 +1,178 @@
 "use client";
 
-import {
-  useCallback,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type TouchEvent,
-} from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { ShopImage as Image } from "@/components/shop/ShopImage";
-import { IconAccessory, IconChevron, IconDevice } from "@/components/icons";
-import { cn } from "@/lib/utils/cn";
-
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type TouchEvent } from "react";
+import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
+import { ShopImage } from "./ShopImage";
+import { DeviceArtwork } from "./DeviceArtwork";
+import { MarketIcon, type MarketSymbol } from "./MarketIcon";
+import styles from "./Gallery.module.css";
 
 interface DeviceGalleryProps {
   photoUrls: string[];
   title: string;
   fallbackLabel?: string;
   fallbackKind?: "device" | "accessory";
+  symbol?: MarketSymbol;
   aspect?: "4/3" | "square";
   expanded?: boolean;
   initialIndex?: number;
 }
 
 export function DeviceGallery({
-  photoUrls,
-  title,
-  fallbackLabel,
-  fallbackKind = "device",
-  aspect = "4/3",
-  expanded = false,
-  initialIndex = 0,
+  photoUrls, title, fallbackLabel, fallbackKind, symbol, expanded, initialIndex = 0,
 }: DeviceGalleryProps) {
-  const [activeIndex, setActiveIndex] = useState(Math.max(0, initialIndex));
-  const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
-  const pathname = usePathname();
-  const touchStartXRef = useRef<number | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const [position, setPosition] = useState(initialIndex);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const zoomPane = useRef<HTMLDivElement>(null);
+  const modal = useRef<HTMLDialogElement>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const gesture = useRef<{
+    distance: number;
+    initial: number;
+    centerX: number;
+    centerY: number;
+    x: number;
+    y: number;
+  } | null>(null);
 
+  function beginTouch(event: TouchEvent<HTMLDivElement>, large: boolean) {
+    const { touches } = event;
+    start.current = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : null;
+    const pane = zoomPane.current;
+    if (!large || !pane || touches.length !== 2) return;
+    const [first, second] = [touches[0], touches[1]];
+    const rect = pane.getBoundingClientRect();
+    const x = (first.clientX + second.clientX) / 2 - rect.left;
+    const y = (first.clientY + second.clientY) / 2 - rect.top;
+    gesture.current = {
+      distance: Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)),
+      initial: zoom,
+      centerX: x,
+      centerY: y,
+      x: (pane.scrollLeft + x) / pane.scrollWidth,
+      y: (pane.scrollTop + y) / pane.scrollHeight,
+    };
+  }
+
+  function pinch(event: TouchEvent<HTMLDivElement>) {
+    const { touches } = event;
+    const anchor = gesture.current;
+    if (!anchor || touches.length !== 2) return;
+    const distance = Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    setZoom(Math.max(1, Math.min(3, Math.round(100 * anchor.initial * distance / anchor.distance) / 100)));
+  }
+
+  const rail = useRef<HTMLDivElement>(null);
   const total = photoUrls.length;
-  const hasMultiple = total > 1;
-  const safeIndex = total > 0 ? Math.min(activeIndex, total - 1) : 0;
-  const activeUrl = total > 0 ? photoUrls[safeIndex] : null;
-  const showActiveImage = Boolean(activeUrl && !failedUrls[activeUrl]);
+  const index = Math.max(0, Math.min(position, total - 1));
+  const url = photoUrls[index];
+  const missing = !url || failed.includes(url);
+  const alt = title + " · фото " + (index + 1);
+  const icon = symbol ?? (fallbackKind === "accessory" ? "accessory" : "phone");
 
-  const goPrev = useCallback(() => {
-    if (total <= 1) return;
-    setActiveIndex((prev) => (prev - 1 + total) % total);
-  }, [total]);
-
-  const goNext = useCallback(() => {
-    if (total <= 1) return;
-    setActiveIndex((prev) => (prev + 1) % total);
-  }, [total]);
-
-  function handleContainerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (!hasMultiple) return;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      goPrev();
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      goNext();
+  useEffect(() => {
+    const strip = rail.current;
+    const active = strip?.children[index] as HTMLElement | undefined;
+    if (strip && active) {
+      strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+      strip.scrollTop = active.offsetTop - (strip.clientHeight - active.offsetHeight) / 2;
     }
+  }, [index]);
+
+  useEffect(() => {
+    const pane = zoomPane.current;
+    if (!pane) return;
+    const target = gesture.current;
+    pane.scrollLeft = target ? pane.scrollWidth * target.x - target.centerX : (pane.scrollWidth - pane.clientWidth) / 2;
+    pane.scrollTop = target ? pane.scrollHeight * target.y - target.centerY : (pane.scrollHeight - pane.clientHeight) / 2;
+  }, [zoom]);
+
+  function change(next: number) {
+    if (!total) return;
+    setZoom(1);
+    setPosition((next + total) % total);
   }
 
-  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
-    if (!hasMultiple || event.touches.length !== 1) return;
-    touchStartXRef.current = event.touches[0].clientX;
-    touchStartYRef.current = event.touches[0].clientY;
+  function keys(event: KeyboardEvent) {
+    if (zoom > 1 || total < 2) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    change(index + (event.key === "ArrowLeft" ? -1 : 1));
   }
 
-  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
-    if (
-      !hasMultiple ||
-      touchStartXRef.current === null ||
-      touchStartYRef.current === null ||
-      event.changedTouches.length === 0
-    ) {
-      return;
-    }
-
-    const deltaX = event.changedTouches[0].clientX - touchStartXRef.current;
-    const deltaY = event.changedTouches[0].clientY - touchStartYRef.current;
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-
-    if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
-      if (deltaX < 0) goNext();
-      else goPrev();
-    }
+  function swipe(event: TouchEvent) {
+    gesture.current = null;
+    const point = start.current;
+    start.current = null;
+    if (!point || zoom > 1 || total < 2) return;
+    const dx = event.changedTouches[0].clientX - point.x;
+    const dy = event.changedTouches[0].clientY - point.y;
+    if (Math.abs(dx) > Math.max(44, Math.abs(dy) * 1.4)) change(index + (dx < 0 ? 1 : -1));
   }
 
-  function markImageFailed(url: string) {
-    setFailedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  function frame(large: boolean) {
+    const scale = large ? zoom : 1;
+    return (
+      <div className={styles.frame} data-large={large} data-empty={!total} data-fit={!large && !missing}
+        style={!large && !missing ? {"--ratio": ratios[url] ?? (fallbackKind === "accessory" ? 1 : 0.75)} as CSSProperties : undefined}
+        onTouchStart={event => beginTouch(event, large)} onTouchMove={large ? pinch : undefined}
+        onTouchEnd={swipe} onTouchCancel={() => { start.current = null; gesture.current = null; }}>
+        {!url && fallbackKind !== "accessory" ? (
+          <DeviceArtwork symbol={icon} />
+        ) : missing ? (
+          <div className={styles.empty}>
+            <MarketIcon name={icon} size={56} />
+            <strong>{fallbackLabel || title}</strong>
+            <span>{url ? "Фото не завантажилося" : "Фото ще не додали"}</span>
+            {url && <button type="button" onClick={() => setFailed(failed.filter(f => f !== url))}>Спробувати ще</button>}
+          </div>
+        ) : (
+          <div ref={large ? zoomPane : undefined} className={styles.scroll} key={url} tabIndex={scale > 1 ? 0 : undefined}
+            onDoubleClick={large ? () => setZoom(scale === 1 ? 2 : 1) : undefined}>
+            <div className={styles.photo} style={{ width: scale * 100 + "%", height: scale * 100 + "%" }}>
+              <ShopImage src={url} alt={alt} fill loading={large ? "lazy" : "eager"}
+                sizes={large ? "100vw" : "(min-width:1024px) 620px, 100vw"}
+                onLoad={large ? undefined : e => {
+                  const {naturalWidth, naturalHeight} = e.currentTarget;
+                  if (naturalWidth && naturalHeight) setRatios(prev => ({...prev, [url]:naturalWidth / naturalHeight}));
+                }}
+                draggable={false} onError={() => setFailed(prev => [...prev, url])} />
+            </div>
+            {!large && <button type="button" aria-label="Збільшити фото" className={styles.open}
+              onClick={() => modal.current?.showModal()}><MarketIcon name="zoom" /></button>}
+          </div>
+        )}
+        {total > 1 && <>
+          <button type="button" aria-label="Попереднє фото" className={styles.prev} onClick={() => change(index - 1)}><ChevronLeft /></button>
+          <button type="button" aria-label="Наступне фото" className={styles.next} onClick={() => change(index + 1)}><ChevronRight /></button>
+        </>}
+        {total > 0 && <span className={styles.count} aria-live="polite">{index + 1} / {total}</span>}
+        {large && !missing && <div className={styles.zoom}>
+          <button type="button" aria-label="Зменшити" disabled={zoom === 1} onClick={() => setZoom(Math.max(1, zoom - 0.5))}><Minus /></button>
+          <output>{Math.round(zoom * 100)}%</output>
+          <button type="button" aria-label="Збільшити" disabled={zoom >= 3} onClick={() => setZoom(Math.min(3, zoom + 0.5))}><Plus /></button>
+        </div>}
+      </div>
+    );
   }
-
-  const aspectClass = expanded ? "aspect-[4/5] sm:aspect-[4/3]" : aspect === "square" ? "aspect-square" : "aspect-[4/3]";
 
   return (
-    <div
-      className="space-y-3 focus-visible:outline-none"
-      tabIndex={hasMultiple ? 0 : undefined}
-      onKeyDown={handleContainerKeyDown}
-      role="region"
-      aria-roledescription="carousel"
-      aria-label={`Фотографії ${title}`}
-    >
-      <div className="mm-bezel">
-        <div
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          className={cn(
-            "mm-bezel-core relative w-full overflow-hidden ring-1 ring-[#0B1220]/5 touch-pan-y",
-            aspectClass,
-          )}
-        >
-          {showActiveImage && activeUrl ? (
-            <Link
-              href={expanded ? activeUrl : `${pathname}/photos?photo=${safeIndex + 1}`}
-              target={expanded ? "_blank" : undefined}
-              rel={expanded ? "noopener noreferrer" : undefined}
-              aria-label={expanded ? `Відкрити оригінал фото ${title}` : `Збільшити фото ${title}`}
-              className="relative block h-full w-full cursor-zoom-in"
-            >
-              <Image
-                src={activeUrl}
-                alt={`${title} — фото ${safeIndex + 1}`}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                priority
-                className={expanded ? "object-contain" : "object-cover transition-transform duration-300 hover:scale-[1.02]"}
-                onError={() => markImageFailed(activeUrl)}
-              />
-              <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-[#0B1220] shadow-xs">
-                {expanded ? "Відкрити оригінал ↗" : "Натисніть для збільшення"}
-              </span>
-            </Link>
-          ) : (
-            <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#EEF3FF] via-[#F6F8FC] to-[#E4ECFF] p-6 text-center">
-              <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-[#1338BE] shadow-sm ring-1 ring-[#DDE4F0]">
-                {fallbackKind === "accessory" ? (
-                  <IconAccessory size={34} />
-                ) : (
-                  <IconDevice size={34} />
-                )}
-              </span>
-              {fallbackLabel && (
-                <span className="text-sm font-semibold text-[#475569]">
-                  {fallbackLabel}
-                </span>
-              )}
-            </div>
-          )}
-
-          {hasMultiple && (
-            <>
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label="Попереднє фото"
-                className="btn-press absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/95 text-[#0B1220] shadow-md transition-colors hover:bg-[#1338BE] hover:text-white"
-              >
-                <span className="inline-flex rotate-180"><IconChevron size={16} /></span>
-              </button>
-
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label="Наступне фото"
-                className="btn-press absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/95 text-[#0B1220] shadow-md transition-colors hover:bg-[#1338BE] hover:text-white"
-              >
-                <IconChevron size={16} />
-              </button>
-
-              <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-[#0B1220]/80 px-3 py-1 text-xs font-semibold text-white tabular-nums">
-                {safeIndex + 1} / {total}
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {hasMultiple && (
-        <div
-          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          aria-label="Вибір фотографії"
-        >
-          {photoUrls.map((url, index) => {
-            const isSelected = index === safeIndex;
-            const isFailed = Boolean(failedUrls[url]);
-
-            return (
-              <button
-                key={`${url}-${index}`}
-                type="button"
-                aria-pressed={isSelected}
-                aria-label={`Фото ${index + 1} з ${total}`}
-                onClick={() => setActiveIndex(index)}
-                className={cn(
-                  "relative w-20 shrink-0 cursor-pointer overflow-hidden rounded-[var(--radius-md)] border bg-bg transition-all focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2",
-                  aspectClass,
-                  isSelected
-                    ? "border-accent ring-2 ring-accent/25"
-                    : "border-border-subtle opacity-75 hover:border-border-strong hover:opacity-100",
-                )}
-              >
-                {!isFailed ? (
-                  <Image
-                    src={url}
-                    alt={`${title} — мініатюра ${index + 1}`}
-                    fill
-                    sizes="80px"
-                    className="object-cover"
-                    onError={() => markImageFailed(url)}
-                  />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center text-faint">
-                    {fallbackKind === "accessory" ? (
-                      <IconAccessory size={20} />
-                    ) : (
-                      <IconDevice size={20} />
-                    )}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <section aria-label="Фотографії товару" className={styles.gallery} data-rail={!expanded && total > 1} onKeyDown={keys}>
+      {frame(Boolean(expanded))}
+      {total > 1 && <div ref={rail} className={styles.thumbs}>
+        {photoUrls.map((src, i) => (
+          <button type="button" key={src + i} onClick={() => change(i)} aria-current={index === i || undefined}
+            aria-label={"Фото " + (i + 1)}>
+            {failed.includes(src) ? i + 1 : <ShopImage src={src} alt="" fill sizes="64px" />}
+          </button>
+        ))}
+      </div>}
+      {!expanded && total > 0 && <dialog ref={modal} className={styles.modal} aria-label={title} onClose={() => setZoom(1)}>
+        <button type="button" className={styles.close} aria-label="Закрити фото" onClick={() => modal.current?.close()}><X /></button>
+        {frame(true)}
+      </dialog>}
+    </section>
   );
 }

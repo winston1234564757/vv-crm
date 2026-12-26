@@ -291,19 +291,25 @@ export const paymentMethod: LabelMap = {
  */
 export const orderStatus: LabelMap = {
   new: { label: "Нове", tone: "info" },
+  confirmed: { label: "Підтверджено", tone: "accent" },
   ordered: { label: "Замовлено", tone: "accent" },
-  arrived: { label: "Прибуло", tone: "warning" },
+  arrived: { label: "Прибуло на склад", tone: "warning" },
   ready: { label: "Готове до видачі", tone: "success" },
-  completed: { label: "Видано", tone: "neutral" },
+  shipped: { label: "Відправлено (НП)", tone: "info" },
+  at_pickup: { label: "У відділенні НП", tone: "warning" },
+  completed: { label: "Виконано / Видано", tone: "neutral" },
   cancelled: { label: "Скасовано", tone: "danger" },
 };
 
-/** Клієнтські формулювання для публічного трекера. Ті самі ключі. */
+/** Клієнтські формулювання для публічного трекера. */
 export const orderStatusPublic: LabelMap = {
   new: { label: "Прийнято / Очікує підтвердження", tone: "info" },
+  confirmed: { label: "Підтверджено / В роботі", tone: "accent" },
   ordered: { label: "Підтверджено / В роботі", tone: "accent" },
   arrived: { label: "Доставлено / На складі", tone: "warning" },
   ready: { label: "Готово до видачі / Відправки", tone: "success" },
+  shipped: { label: "Відправлено перевізником", tone: "info" },
+  at_pickup: { label: "Прибуло у відділення", tone: "warning" },
   completed: { label: "Виконано", tone: "success" },
   cancelled: { label: "Скасовано", tone: "danger" },
 };

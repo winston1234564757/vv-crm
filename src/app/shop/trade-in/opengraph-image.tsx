@@ -7,10 +7,10 @@ export const contentType = "image/png";
 export default function TradeInOpenGraphImage() {
   return renderShopOgCard({
     badge: "Trade-In",
-    title: "Викуп та обмін вашого пристрою за 15 хвилин",
+    title: "Викуп та обмін вашого пристрою",
     subtitle:
       "Оцінка онлайн за моделлю й станом. Виплата одразу на місці або доплата за іншу модель.",
-    pills: ["Оцінка 15 хв", "Перевірка при вас", "Без ризиків барахолок"],
+    pills: ["Оцінка 15–30 хв", "Перевірка при вас", "Виплата в магазині"],
     urlPath: "mobimarket / shop / trade-in",
   });
 }

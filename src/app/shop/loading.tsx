@@ -17,7 +17,7 @@ export default function ShopLoading() {
             key={idx}
             className="flex flex-col overflow-hidden rounded-2xl border border-[#DDE4F0] bg-white p-2 sm:p-3"
           >
-            <div className="aspect-[4/5] w-full animate-pulse rounded-xl bg-[#EDF1FA] sm:aspect-square" />
+            <div className="aspect-[4/5] w-full animate-pulse rounded-xl bg-[#EDF1FA]" />
             <div className="mt-3 h-3 w-20 animate-pulse rounded-full bg-[#EDF1FA]" />
             <div className="mt-2 h-4 w-4/5 animate-pulse rounded-full bg-[#E2E8F6]" />
             <div className="mt-4 flex items-center justify-between gap-2">

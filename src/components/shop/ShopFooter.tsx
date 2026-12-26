@@ -1,22 +1,16 @@
+import { SHOP_PHONE, SHOP_HOURS } from "@/lib/shop-contact";
 import Link from "next/link";
-import { IconCheck, IconRepair, IconTruck } from "@/components/icons";
-import { MobiMarketLogo } from "@/components/shop/MobiMarketLogo";
-import type { PublicShopContacts } from "@/types/shop";
+import { MarketIcon } from "./MarketIcon";
 
-function PhoneGlyph({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-    </svg>
-  );
-}
+import { MobiMarketLogo } from "@/components/shop/MobiMarketLogo";
+import { formatPhoneUk } from "@/lib/utils/phone";
+import type { PublicShopContacts } from "@/types/shop";
 
 interface ShopFooterProps {
   contacts: PublicShopContacts;
+  hasReviews?: boolean;
   compactMobileBottom?: boolean;
 }
-
-const FALLBACK_PHONE = "+380 96 795 34 88";
 
 function buildTelHref(phone: string): string {
   const sanitized = phone.replace(/[^\d+]/g, "");
@@ -26,8 +20,9 @@ function buildTelHref(phone: string): string {
 export function ShopFooter({
   contacts,
   compactMobileBottom = false,
+  hasReviews = false,
 }: ShopFooterProps) {
-  const displayPhone = contacts.phone?.trim() || FALLBACK_PHONE;
+  const displayPhone = formatPhoneUk(contacts.phone) || SHOP_PHONE;
   const telHref = buildTelHref(displayPhone);
   const currentYear = new Date().getFullYear();
 
@@ -49,7 +44,7 @@ export function ShopFooter({
             </Link>
 
             <p className="max-w-xs text-sm leading-relaxed text-white/75">
-              Перевірена техніка з гарантією 3 місяці, аксесуари під вашу модель,
+              Перевірена техніка з гарантією, аксесуари під вашу модель,
               ремонт у власній майстерні та чесний Trade-In.
             </p>
 
@@ -58,12 +53,13 @@ export function ShopFooter({
                 href={telHref}
                 className="inline-flex items-center gap-2 font-display text-lg font-bold text-[#93C901] transition-colors hover:text-[#A4DC0B] tabular-nums"
               >
-                <PhoneGlyph size={16} />
+                <MarketIcon name="call" size={16} />
                 {displayPhone}
               </a>
               <p className="text-xs text-white/70">
-                Пн – Сб: 9:00 – 18:00 · Нд — вихідний
+                {SHOP_HOURS}
               </p>
+              <Link href="/shop/contacts" className="inline-flex min-h-11 items-center text-sm font-bold text-white underline underline-offset-4">Контакти й маршрут ↗</Link>
               {contacts.address ? (
                 <p className="text-xs text-white/80">{contacts.address}</p>
               ) : null}
@@ -171,22 +167,28 @@ export function ShopFooter({
 
             <div className="mt-4 space-y-2 rounded-2xl bg-white/8 p-3.5 text-xs text-white/85">
               <div className="flex items-center gap-2">
-                <span className="shrink-0 text-[#93C901]"><IconCheck size={14} /></span>
-                <span>Гарантія 3 місяці на перевірену техніку</span>
+                <span className="shrink-0 text-[#93C901]"><MarketIcon name="care" size={15} /></span>
+                <span>Строк гарантії вказано в картці пристрою</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="shrink-0 text-[#93C901]"><IconTruck size={14} /></span>
+                <span className="shrink-0 text-[#93C901]"><MarketIcon name="delivery" size={14} /></span>
                 <span>Нова Пошта (накладений платіж) або бронь</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="shrink-0 text-[#93C901]"><IconRepair size={14} /></span>
-                <span>Оплата частинами monobank на 6 платежів</span>
+                <span className="shrink-0 text-[#93C901]"><MarketIcon name="repair" size={14} /></span>
+                <span>Ремонт у Березівці</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-white/15 pt-6 text-xs text-white/75 sm:flex-row sm:items-center">
+        <nav className="flex flex-wrap gap-x-6 gap-y-1 border-t border-white/20 mt-7 pt-4 text-sm font-semibold" aria-label="Допомога покупцю">
+          {[
+            ["warranty","Гарантія й обмін"],["delivery","Оплата й доставка"],["diagnostics","Як перевіряємо техніку"],["care","Про Care"],["contacts","Контакти"],
+            ...(hasReviews?[["reviews","Відгуки"]]:[]),
+          ].map(([path,label])=><Link key={path} href={"/shop/"+path} className="inline-flex min-h-11 items-center hover:text-[#b8ed24]">{label}</Link>)}
+        </nav>
+        <div className="mt-4 flex flex-col items-start justify-between gap-3 border-t border-white/15 pt-6 text-xs text-white/75 sm:flex-row sm:items-center">
           <p className="font-medium text-white/85">
             Ваша довіра — наша найкраща мотивація!
           </p>

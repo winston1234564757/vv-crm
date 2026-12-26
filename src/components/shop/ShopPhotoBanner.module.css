@@ -1,0 +1,133 @@
+.wrap {
+  container-type: inline-size;
+  --field: #bcf000;
+  --type: #0b1220;
+  --button: #1338be;
+  --label: white;
+  --art-width: 91%;
+  margin-block-end: 14px;
+}
+.wrap[data-photo="gear"],
+.wrap[data-photo="workshop"] {
+  --field: #002bbb;
+  --type: white;
+  --button: #b8ed24;
+  --label: #0b1220;
+  --art-width: 82%;
+}
+.wrap[data-photo="workshop"] {
+  --field: #101b2e;
+  --art-width: 94%;
+}
+.wrap[data-photo="workshop"] img {
+  mask-image: linear-gradient(90deg, transparent 0%, #0003 34%, #000 70%);
+}
+.wrap[data-photo="redmi"] {
+  --field: #b8ed24;
+  --art-width: 99%;
+}
+.wrap[data-photo="exchange"] {
+  --art-width: 98%;
+  --field: #c1f200;
+}
+.wrap[data-promo] {
+  margin: 0;
+}
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: clamp(16px, 3cqi, 24px);
+  background: var(--field);
+  color: var(--type);
+  padding: clamp(15px, 4cqi, 44px);
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(156px, 43cqi, 292px);
+}
+.hero img {
+  z-index: -1;
+  width: var(--art-width) !important;
+  margin-left: auto;
+  object-fit: cover;
+  object-position: 22% 40%;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 41%);
+}
+.wrap[data-photo="gear"] img {
+  object-position: 17% 54%;
+}
+.hero :is(h1, h2) {
+  font-family: var(--font-mm-display, var(--font-display)), sans-serif;
+  font-size: clamp(19px, 6cqi, 54px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  max-width: 55%;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.hero p {
+  max-width: min(51%, 26em);
+  margin-top: clamp(8px, 2cqi, 16px);
+  font-size: clamp(13px, 3.6cqi, 18px);
+  line-height: 1.38;
+  font-weight: 550;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.hero a {
+  margin-top: clamp(12px, 3.4cqi, 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--label);
+  background: var(--button);
+  min-height: 44px;
+  border-radius: 12px;
+  padding-inline: clamp(12px, 3cqi, 20px);
+  font-size: clamp(13px, 3.6cqi, 16px);
+  font-weight: 700;
+}
+.hero a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hero a:focus-visible {
+  outline: 3px solid var(--type);
+  outline-offset: 3px;
+}
+@container (max-width: 330px) {
+  .wrap[data-photo="exchange"] h1 {
+    font-size: 6cqi;
+    max-width: 58%;
+  }
+  .wrap[data-promo] .hero p {
+    font-size: 12px;
+  }
+  .wrap[data-promo] .hero img {
+    object-position: 31% center;
+  }
+}
+@container (min-width: 600px) {
+  .hero img {
+    width: 80% !important;
+    object-position: 50% 35%;
+  }
+  .wrap[data-photo="gear"] img {
+    width: 74% !important;
+    object-position: center 53%;
+  }
+  .wrap[data-photo="extras"] img {
+    object-position: center 52%;
+  }
+  .wrap[data-photo="redmi"] img { object-position: 50% 22% }
+  .wrap[data-promo] .hero {
+    min-height: 242px;
+    padding: 32px;
+  }
+  .wrap[data-promo] h2 {
+    font-size: clamp(32px, 5cqi, 42px);
+  }
+}

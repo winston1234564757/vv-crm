@@ -95,10 +95,14 @@ Everything else stands: no gradients on panels, buttons, badges or text; no glow
 - **Navigation** — grouped sidebar (5 domain groups + Dashboard/Settings/Store-launch standalone), single source `src/lib/nav-config.ts`. Active state = full background tint (`--color-accent-subtle`), never a side-stripe.
 - **Tables** — border separation, no card-in-card. Header = label style. Hover wash on interactive rows. `overflow-x-auto` on mobile.
 
-### Icons: repair and service
+### Public storefront icons · 20 December 2026
+
+Use `MarketIcon` from `src/components/shop/MarketIcon.tsx` for storefront actions, navigation, diagnostic reports, service categories and the shop trust section. The 25 symbols use a 24-unit grid, 1.85-unit rounded outlines and a lime detail. Use `repair` for service and `trade` for exchange. Keep decorative SVGs hidden from assistive technology and provide accessible names on controls. Retain standard control glyphs for chevrons, close, steppers and loading states. Allow at least 44 CSS pixels for new primary actions, including when the desktop root font is 14px.
+
+### CRM icons for repair and service
 
 - **Source:** Lucide React, already installed. The single repair symbol is the rounded outline **Wrench**, accessed through `IconRepair` in `src/components/icons.tsx`.
-- **Usage:** repair/service links and actions across the storefront, menus, navigation, FAQ, tracking, forms and CRM. Import `IconRepair` rather than a separate Wrench, an inline tool SVG or a repair emoji.
+- **Usage:** repair and service links and actions in CRM menus, navigation and forms. Import `IconRepair` rather than a separate Wrench, an inline tool SVG or a repair emoji.
 - **Geometry:** 24×24 source grid; `strokeWidth={1.75}`, round caps/joins, `currentColor`, no fill. Use 16px next to compact labels, 18–20px in navigation and 20–24px in larger states. Keep a 44px minimum interactive target independent of glyph size.
 - **Accessibility:** decorative SVGs use `aria-hidden`; icon-only controls carry their own Ukrainian accessible label. Color comes from the surrounding default/active/disabled state.
 
@@ -139,3 +143,11 @@ The public `/shop` storefront keeps its blue/lime brand tokens. CRM modal workfl
 - Do not render the floating mobile cart over task pages. Empty cart/checkout states link to the catalog. Navigation menus, search suggestions and filter controls remain contextual navigation controls.
 - Product photo enlargement uses `/shop/device/[id]/photos` and `/shop/accessory/[id]/photos`; keep the product return link visible. Gallery thumbnails are selection buttons, not route tabs.
 - Mark personal task pages `noindex,follow`; they are not marketing landing pages.
+
+## 9. Storefront campaign artwork
+
+- On mobile, show the full campaign image with `object-fit: contain` in a shared 4:3 artwork frame. Product edges and the Trade-In arrows must remain visible. Use the same frame in the admin mobile preview.
+- The image frame reaches the bottom of every slide. Shared carousel height must not leave a blank band under shorter campaigns.
+- Blend only empty photo margins into the matching campaign background. Keep the fade clear of the actual products; position the `picture` wrapper for Next Image `fill`.
+- Desktop campaigns retain the split text/photo composition. Check the first and third campaigns at 320px and 390px after editing campaign artwork.
+- Dark studio artwork uses a four-edge mask on the actual image bounds, preserving its intrinsic aspect ratio. Do not apply this mask to a wider letterbox frame: that leaves the square photo edges visible.

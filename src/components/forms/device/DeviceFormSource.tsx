@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/Input";
-import { PaymentMethodPicker } from "@/components/ui/PaymentMethodPicker";
 import {
   PaymentSourcePicker,
   spendableRegisters,
@@ -23,7 +22,17 @@ interface DeviceFormSourceProps {
 
 export function DeviceFormSource({ device, safes = [], registers = [] }: DeviceFormSourceProps) {
   const isEdit = !!device.id;
-  const [source, setSource] = useState<ChosenSource | null>(null);
+  const spendable = spendableRegisters(registers);
+  const [source, setSource] = useState<ChosenSource | null>(() => {
+    const first = spendable[0];
+    if (!first) return null;
+    return {
+      type: "cash_register",
+      id: first.id,
+      method: first.type === "cashless" ? "cashless" : "cash",
+      name: first.name,
+    };
+  });
 
   return (
     <div className="border-t border-warm-border/50 pt-4 space-y-4">

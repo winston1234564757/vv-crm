@@ -1,23 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import {careLine, orderWithCare} from "@/lib/care-sale";
+import { CareOrderNotice } from "@/components/CareOrderNotice";
+
+import { reservationLabel } from "@/lib/shop-reservation";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { PeriodFilterBar, usePeriodFilter } from "@/components/ui/PeriodFilterBar";
 import { Badge } from "@/components/ui/Badge";
-import { StatusPill } from "@/components/ui/StatusPill";
 import { Select } from "@/components/ui/Select";
 import Drawer from "@/components/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 import { IconSearch, IconDownload, IconDelete, IconSale } from "@/components/icons";
-import { orderStatus, orderItemType, optionsOf, labelOf } from "@/lib/domain-labels";
-import { updateOrderStatus, deleteClientOrder } from "@/lib/actions/orders";
+import { orderItemType, labelOf } from "@/lib/domain-labels";
+import {
+  getOrderStatusDisplay,
+  getOrderStatusOptions,
+} from "@/lib/order-statuses";
+import { recordShopDeposit, updateOrderStatus, deleteClientOrder } from "@/lib/actions/orders";
 import type {
   ClientOrderWithCustomer,
   OrderDeliveryMethod,
   OrderSource,
-  OrderStatus,
   PreferredMessenger,
 } from "@/types/orders";
 
@@ -46,23 +52,26 @@ function getMessengerSummary(o: ClientOrderWithCustomer): string | null {
 }
 
 function getDeliveryLabel(method: OrderDeliveryMethod): string {
+  if (method==="berezivka") return "Кур’єр по Березівці";
   return method === "nova_poshta"
     ? "Нова Пошта (накладений платіж)"
     : "Бронь / Самовивіз";
 }
 
-function getRowFulfillmentSummary(o: ClientOrderWithCustomer): string | null {
+function getRowFulfillmentSummary(o: ClientOrderWithCustomer, now: number): string | null {
+  const hold = reservationLabel(o, now);
   const isStorefront = getOrderSource(o) === "storefront";
   const method = getDeliveryMethod(o);
   const messengerSummary = getMessengerSummary(o);
   const address = o.delivery_address?.trim() || null;
 
+  if (method==="berezivka") return [getDeliveryLabel(method),address,o.payment_note==="manager_link" ? "Посилання на оплату" : "Готівка кур’єру"].filter(Boolean).join(" · ");
   if (method === "nova_poshta") {
-    return [getDeliveryLabel(method), address].filter(Boolean).join(" · ");
+    return [getDeliveryLabel(method), address, hold].filter(Boolean).join(" · ");
   }
 
   if (isStorefront || messengerSummary) {
-    return [getDeliveryLabel(method), messengerSummary].filter(Boolean).join(" · ");
+    return [getDeliveryLabel(method), messengerSummary, hold].filter(Boolean).join(" · ");
   }
 
   return null;
@@ -78,11 +87,11 @@ function toReceipt(o: ClientOrderWithCustomer): ReceiptData {
     public_token: o.public_token,
     customer_name: o.customers?.name || "Клієнт",
     customer_phone: o.customers?.phone,
-    order_items: (o.client_order_items ?? []).map((it) => ({
+    order_items: [...(o.client_order_items ?? []).map((it) => ({
       item_name: it.item_name,
       quantity: it.quantity,
       unit_price: it.unit_price,
-    })),
+    })), ...(o.shop_care_paid ?? []).map(r=>({item_name:careLine(r),quantity:1,unit_price:r.price})), ...(o.shop_local_fee ? [{item_name:"Доставка по Березівці",quantity:1,unit_price:o.shop_local_fee}] : [])],
     agreed_price: o.agreed_price,
     deposit: o.deposit,
     deadline: o.deadline,
@@ -101,11 +110,19 @@ function itemSummary(o: ClientOrderWithCustomer): string {
 
 export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
   const router = useRouter();
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    update();
+    const timer = window.setInterval(update, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
   const periodFilter = usePeriodFilter("month");
   const [q, setQ] = useState("");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [printOrder, setPrintOrder] = useState<ClientOrderWithCustomer | null>(null);
-  const [detailOrder, setDetailOrder] = useState<ClientOrderWithCustomer | null>(null);
+  const [selected, setDetailOrder] = useState<ClientOrderWithCustomer | null>(null);
+  const detailOrder = selected ? orders.find(o => o.id === selected.id) ?? null : null;
 
   const filtered = orders.filter((o) => {
     if (!periodFilter.matchesDate(o.created_at)) return false;
@@ -125,6 +142,13 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
   const pager = usePagination(filtered, { resetKey: `${q}:${periodFilter.label}` });
 
   async function handleStatusChange(id: string, status: string) {
+    const current = orders.find(o => o.id === id);
+    if (current?.shop_reservation && status === "cancelled" &&
+        !window.confirm("Ви вже зв’язалися з покупцем? Скасування звільнить товар. Питання внеску вирішується окремо.")) return;
+    if (current?.shop_reservation && status === "completed") {
+      alert("Щоб видати товар, проведіть продаж через касу цього замовлення.");
+      return;
+    }
     setUpdatingId(id);
     const res = await updateOrderStatus(id, status);
     setUpdatingId(null);
@@ -133,6 +157,19 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
       return;
     }
     router.refresh();
+  }
+
+  async function confirmDeposit(order: ClientOrderWithCustomer, channel: "terminal" | "transfer") {
+    const method = channel === "transfer" ? "переказ" : "термінал";
+    if (!window.confirm(`Ви перевірили надходження 1 000 грн за замовленням #${order.order_no} (${method})? Суму буде записано в касу.`)) return;
+    setUpdatingId(order.id);
+    try {
+      const result = await recordShopDeposit(order.id, channel);
+      if (!result.success) alert(result.error || "Перевірте платіж у касі");
+      router.refresh();
+    } finally {
+      setUpdatingId(null);
+    }
   }
 
   async function handleDelete(id: string) {
@@ -146,7 +183,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
   }
 
   const remainingOf = (o: ClientOrderWithCustomer) =>
-    Math.max(0, (o.agreed_price ?? 0) - (o.deposit ?? 0));
+    Math.max(0, orderWithCare(o).total - (o.deposit ?? 0));
 
   /* Продаж проводиться рівно один раз: `sale_id` — це і зв'язок із чеком, і
      замок. Скасоване замовлення видавати нічого. */
@@ -155,7 +192,6 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
   async function handleDetailStatus(status: string) {
     if (!detailOrder) return;
     await handleStatusChange(detailOrder.id, status);
-    setDetailOrder({ ...detailOrder, status: status as OrderStatus });
   }
 
   return (
@@ -181,7 +217,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
           ) : (
             pager.pageItems.map((o) => {
               const isStorefront = getOrderSource(o) === "storefront";
-              const fulfillmentSummary = getRowFulfillmentSummary(o);
+              const fulfillmentSummary = getRowFulfillmentSummary(o, now);
               return (
                 <div
                   key={o.id}
@@ -192,6 +228,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="text-xs font-mono text-text-secondary">#{o.order_no}</p>
+                        {!!o.shop_care_requests?.length && <span className="text-xs font-bold text-accent">Запит Care 365+</span>}
                         {isStorefront && (
                           <Badge tone="accent" className="px-2 py-0 text-[11px]">
                             Вітрина
@@ -206,7 +243,10 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                       <h4 className="mt-0.5 font-bold text-sm text-text-primary">{itemSummary(o)}</h4>
                       <p className="text-xs text-text-secondary mt-0.5">{(o.client_order_items ?? []).length} поз.</p>
                     </div>
-                    <StatusPill map={orderStatus} value={o.status} />
+                    {(() => {
+                      const statusDisplay = getOrderStatusDisplay(o);
+                      return <Badge tone={statusDisplay.tone}>{statusDisplay.label}</Badge>;
+                    })()}
                   </div>
 
                   {fulfillmentSummary && (
@@ -216,13 +256,13 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                   <div className="flex justify-between border-t border-border pt-2.5 text-xs">
                     <span className="text-text-secondary">{o.customers?.name ?? "—"}</span>
                     <span className="text-text-primary font-medium">
-                      {money(o.agreed_price ?? 0)}
+                      {money(orderWithCare(o).total)}
                       {(o.deposit ?? 0) > 0 && <span className="text-text-secondary"> · зал. {money(remainingOf(o))}</span>}
                     </span>
                   </div>
 
                   <div
-                    className="flex items-center gap-2 border-t border-border pt-2.5"
+                    className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Select
@@ -231,13 +271,13 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                       value={o.status}
                       disabled={updatingId === o.id}
                       onChange={(e) => handleStatusChange(o.id, e.target.value)}
-                      options={optionsOf(orderStatus)}
-                      className="max-w-none flex-1"
+                      options={getOrderStatusOptions(o)}
+                      className="min-h-11 min-w-0 max-w-none grow basis-full sm:basis-0"
                     />
                     {canSell(o) && (
                       <button
                         onClick={() => router.push(`/admin/sales/pos?order=${o.id}`)}
-                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald/5 text-emerald transition-colors hover:bg-emerald/10"
+                        className="flex h-11 min-w-11 flex-1 sm:grow-0 items-center justify-center rounded-xl bg-emerald/5 text-emerald transition-colors hover:bg-emerald/10"
                         aria-label="Провести продаж"
                       >
                         <IconSale size={15} />
@@ -245,14 +285,14 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                     )}
                     <button
                       onClick={() => setPrintOrder(o)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet/5 text-violet transition-colors hover:bg-violet/10"
+                      className="flex h-11 min-w-11 flex-1 sm:grow-0 items-center justify-center rounded-xl bg-violet/5 text-violet transition-colors hover:bg-violet/10"
                       aria-label="Друк чека"
                     >
                       <IconDownload size={15} />
                     </button>
                     <button
                       onClick={() => handleDelete(o.id)}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose/5 text-rose transition-colors hover:bg-rose/10"
+                      className="flex h-11 min-w-11 flex-1 sm:grow-0 items-center justify-center rounded-xl bg-rose/5 text-rose transition-colors hover:bg-rose/10"
                       aria-label="Видалити"
                     >
                       <IconDelete size={15} />
@@ -286,7 +326,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
               ) : (
                 pager.pageItems.map((o) => {
                   const isStorefront = getOrderSource(o) === "storefront";
-                  const fulfillmentSummary = getRowFulfillmentSummary(o);
+                  const fulfillmentSummary = getRowFulfillmentSummary(o, now);
                   return (
                     <tr
                       key={o.id}
@@ -295,6 +335,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                     >
                       <td className="py-3 pr-4">
                         <div className="font-mono text-xs text-text-secondary">#{o.order_no}</div>
+                        {!!o.shop_care_requests?.length && <span className="text-xs font-bold text-accent">Запит Care 365+</span>}
                         {isStorefront && (
                           <Badge tone="accent" className="mt-1 px-2 py-0 text-[11px]">
                             Вітрина
@@ -324,7 +365,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                         <div className="text-xs text-text-secondary">{(o.client_order_items ?? []).length} поз.</div>
                       </td>
                     <td className="py-3 pr-4 text-right">
-                      <div className="font-medium">{money(o.agreed_price ?? 0)}</div>
+                      <div className="font-medium">{money(orderWithCare(o).total)}</div>
                       {(o.deposit ?? 0) > 0 && (
                         <div className="text-xs text-text-secondary">залишок {money(remainingOf(o))}</div>
                       )}
@@ -339,7 +380,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                         value={o.status}
                         disabled={updatingId === o.id}
                         onChange={(e) => handleStatusChange(o.id, e.target.value)}
-                        options={optionsOf(orderStatus)}
+                        options={getOrderStatusOptions(o)}
                       />
                     </td>
                     <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -399,6 +440,25 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
           size="half"
         >
           <div className="space-y-6 p-1">
+            {detailOrder.shop_care_paid?.length ? <div>{detailOrder.shop_care_paid.map(r=>
+              <p key={r.device_id+r.kind}>{careLine(r)} · {r.price} грн у чеку</p>)}</div> :
+              <CareOrderNotice requests={detailOrder.shop_care_requests} closed={!canSell(detailOrder)} />}
+            {reservationLabel(detailOrder, now) && (
+              <p role="status" className="rounded-xl bg-warm-sidebar p-3 text-sm font-semibold">
+                {reservationLabel(detailOrder, now)}
+              </p>
+            )}
+            {detailOrder.shop_reservation === "extended" && detailOrder.status === "confirmed" &&
+              !detailOrder.sale_id && detailOrder.deposit === 0 && (
+                <div className="space-y-2 rounded-xl border border-warm-border p-3 text-sm">
+                  <strong>Підтвердження внеску 1 000 грн</strong>
+                  <p>Спершу звірте надходження. Запис у касі розпочне бронь до 7 днів.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button disabled={!!updatingId} onClick={() => confirmDeposit(detailOrder, "transfer")}>Переказ · 1 000 грн</Button>
+                    <Button disabled={!!updatingId} onClick={() => confirmDeposit(detailOrder, "terminal")}>Термінал · 987 грн у касу</Button>
+                  </div>
+                </div>
+              )}
             {/* Клієнт + статус */}
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -417,7 +477,14 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                 {detailOrder.promo_code && (
                   <Badge tone="info">Промо: {detailOrder.promo_code}</Badge>
                 )}
-                <StatusPill map={orderStatus} value={detailOrder.status} />
+                {(() => {
+                  const detailStatusDisplay = getOrderStatusDisplay(detailOrder);
+                  return (
+                    <Badge tone={detailStatusDisplay.tone}>
+                      {detailStatusDisplay.label}
+                    </Badge>
+                  );
+                })()}
               </div>
             </div>
 
@@ -429,7 +496,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                 value={detailOrder.status}
                 disabled={updatingId === detailOrder.id}
                 onChange={(e) => handleDetailStatus(e.target.value)}
-                options={optionsOf(orderStatus)}
+                options={getOrderStatusOptions(detailOrder)}
               />
             </div>
 
@@ -462,7 +529,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
             <div className="space-y-1.5 rounded-xl border border-warm-border/60 bg-warm-bg/40 p-4 text-sm">
               <div className="flex justify-between">
                 <span className="text-text-secondary">Підсумок</span>
-                <span className="font-medium">{money(detailOrder.agreed_price ?? 0)}</span>
+                <span className="font-medium">{money(orderWithCare(detailOrder).total)}</span>
               </div>
               {(detailOrder.deposit ?? 0) > 0 && (
                 <div className="flex justify-between">
@@ -496,6 +563,20 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                     <p className="font-medium text-text-primary">{getMessengerSummary(detailOrder)}</p>
                   </div>
                 )}
+                {detailOrder.delivery_method === "berezivka" && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-text-secondary">Доставка в підсумку</p>
+                    <p className="font-semibold text-text-primary">{money(detailOrder.shop_local_fee ?? 0)}</p>
+                    {!!detailOrder.shop_delivery_threshold && <p className="text-xs text-text-secondary">Поріг на час оформлення · {money(detailOrder.shop_delivery_threshold)}</p>}
+                  </div>
+                )}
+                {detailOrder.delivery_method === "nova_poshta" && typeof detailOrder.shop_np_free === "boolean" && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-text-secondary">Платник доставки Новою поштою</p>
+                    <p className="font-semibold text-text-primary">{detailOrder.shop_np_free ? "МобіМаркет" : "Клієнт"}</p>
+                    {!!detailOrder.shop_delivery_threshold && <p className="text-xs text-text-secondary">Поріг на час оформлення · {money(detailOrder.shop_delivery_threshold)}</p>}
+                  </div>
+                )}
                 {detailOrder.delivery_address && (
                   <div className="sm:col-span-2">
                     <p className="text-xs text-text-secondary">Адреса доставки</p>
@@ -505,7 +586,7 @@ export function OrdersTable({ orders }: { orders: ClientOrderWithCustomer[] }) {
                 {detailOrder.payment_note && (
                   <div className="sm:col-span-2">
                     <p className="text-xs text-text-secondary">Оплата</p>
-                    <p className="text-text-primary">{detailOrder.payment_note}</p>
+                    <p className="text-text-primary">{detailOrder.payment_note === "manager_link" ? "Посилання від менеджера. Перед відправленням перевірте надходження коштів." : detailOrder.payment_note==="courier_cash" ? "Готівка кур’єру" : detailOrder.payment_note}</p>
                   </div>
                 )}
                 {detailOrder.promo_code && (

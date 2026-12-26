@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -77,15 +76,16 @@ fun ReportAndSyncScreen(
     val imei by viewModel.imei.collectAsState()
     val deviceId by viewModel.deviceId.collectAsState()
     val inventoryDevices by viewModel.inventoryDevices.collectAsState()
+    val inventoryAccounts by viewModel.inventoryAccounts.collectAsState()
+    val selectedAccountId by viewModel.selectedAccountId.collectAsState()
     val isInventoryLoading by viewModel.isInventoryLoading.collectAsState()
     val notes by viewModel.notes.collectAsState()
-    val serverUrl by viewModel.serverUrl.collectAsState()
-    val apiKey by viewModel.apiKey.collectAsState()
+    val signedIn by viewModel.signedIn.collectAsState()
+    val canManageStock by viewModel.canManageStock.collectAsState()
     val syncState by viewModel.syncState.collectAsState()
 
     val scope = rememberCoroutineScope()
     var showQrScanner by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var showInventoryPicker by remember { mutableStateOf(false) }
 
     val selectedExistingDevice = remember(deviceId, inventoryDevices) {
@@ -401,12 +401,13 @@ fun ReportAndSyncScreen(
                     }
                     Switch(
                         checked = createDevice,
+                        enabled = canManageStock,
                         onCheckedChange = viewModel::updateCreateDevice
                     )
                 }
             }
 
-            if (createDevice || deviceId.isNotBlank()) {
+            if (canManageStock && (createDevice || deviceId.isNotBlank())) {
                 OutlinedTextField(
                     value = marketingModel,
                     onValueChange = viewModel::updateMarketingModel,
@@ -437,6 +438,25 @@ fun ReportAndSyncScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                val parsedCost = costPrice.replace(",", ".").toDoubleOrNull() ?: 0.0
+                if (parsedCost > 0.0 && inventoryAccounts.isNotEmpty()) {
+                    Text("Списати закупівлю з каси", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        inventoryAccounts.forEach { acct ->
+                            FilterChip(
+                                selected = selectedAccountId == acct.id,
+                                onClick = { viewModel.updateSelectedAccountId(acct.id) },
+                                label = { Text("${acct.name} (${acct.balance} ₴)") }
+                            )
+                        }
+                    }
                 }
 
                 Text("Зовнішній стан", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
@@ -527,27 +547,15 @@ fun ReportAndSyncScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            TextButton(onClick = { showSettings = !showSettings }) {
-                Icon(Icons.Rounded.Settings, contentDescription = null, tint = AccentTealInk)
-                Spacer(Modifier.width(6.dp))
-                Text(if (showSettings) "Сховати налаштування сервера" else "Налаштування сервера МобіМаркет CRM", color = AccentTealInk)
-            }
-
-            if (showSettings) {
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = viewModel::updateServerUrl,
-                    label = { Text("URL сервера (https://...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = viewModel::updateApiKey,
-                    label = { Text("DIAGNOSTICS_API_KEY") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
+            if (signedIn) {
+                TextButton(
+                    onClick = viewModel::signOut,
+                    enabled = syncState !is SyncState.Loading,
+                ) { Text("Вийти з CRM") }
+            } else {
+                StaffCrmLoginForm(
+                    isLoading = syncState is SyncState.Loading,
+                    onSignIn = viewModel::signIn,
                 )
             }
 
@@ -559,7 +567,7 @@ fun ReportAndSyncScreen(
 
             Button(
                 onClick = { viewModel.submitToCrm() },
-                enabled = syncState !is SyncState.Loading,
+                enabled = signedIn && syncState !is SyncState.Loading,
                 colors = ButtonDefaults.buttonColors(containerColor = AccentTeal, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(52.dp)

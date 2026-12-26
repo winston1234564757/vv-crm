@@ -1,10 +1,12 @@
+import {matchesAccessoryVariant, matchesShopQuery as matchesSearchQuery} from "./shop-query";
+import { compatibilityModels, matchesListedModel } from "./shop-models";
 import {
   extractFullAccessorySpecs,
   formatMarketingAccessoryName,
 } from "@/lib/accessories-specs";
 import {
   accessoryType,
-  deviceCondition,
+  deviceCondition, labelOf, serviceCategory,
   deviceType,
   type LabelMap,
 } from "@/lib/domain-labels";
@@ -137,6 +139,15 @@ function readParam(searchParams: SearchParamsInput, key: string): string {
   return raw ?? "";
 }
 
+export function formatCapacity(input?: string | null) {
+  const value = input?.trim() ?? "";
+  if (/^\d+$/.test(value)) return value + " GB";
+  const match = /^(\d+)\s*(gb|гб|tb|тб|mb|мб)$/iu.exec(value);
+  if (!match) return value;
+  const unit = match[2].toUpperCase().replace("ГБ", "GB").replace("ТБ", "TB").replace("МБ", "MB");
+  return match[1] + " " + unit;
+}
+
 /** Parses URL query parameters into a validated `ShopFilterState`. */
 export function parseShopFilterState(
   searchParams: SearchParamsInput,
@@ -152,8 +163,8 @@ export function parseShopFilterState(
     brand: readParam(searchParams, "brand"),
     deviceType: readParam(searchParams, "deviceType"),
     condition: readParam(searchParams, "condition"),
-    storage: readParam(searchParams, "storage"),
-    ram: readParam(searchParams, "ram"),
+    storage: formatCapacity(readParam(searchParams, "storage")),
+    ram: formatCapacity(readParam(searchParams, "ram")),
     minPrice: readParam(searchParams, "minPrice"),
     maxPrice: readParam(searchParams, "maxPrice"),
     sort: isDeviceSortOrder(rawSort) ? rawSort : DEFAULT_SHOP_FILTER_STATE.sort,
@@ -176,10 +187,13 @@ export function parseShopFilterState(
 }
 
 /** Serializes `ShopFilterState` into clean `URLSearchParams`, omitting default/empty values. */
-export function serializeShopFilterState(state: ShopFilterState): URLSearchParams {
+export function serializeShopFilterState(
+  state: ShopFilterState,
+  defaultTab: ShopTab = DEFAULT_SHOP_FILTER_STATE.tab,
+): URLSearchParams {
   const params = new URLSearchParams();
 
-  if (state.tab !== DEFAULT_SHOP_FILTER_STATE.tab) {
+  if (state.tab !== defaultTab) {
     params.set("tab", state.tab);
   }
   const q = state.q.trim();
@@ -196,10 +210,10 @@ export function serializeShopFilterState(state: ShopFilterState): URLSearchParam
     params.set("condition", state.condition);
   }
   if ((state.storage ?? "") !== "") {
-    params.set("storage", state.storage);
+    params.set("storage", formatCapacity(state.storage));
   }
   if ((state.ram ?? "") !== "") {
-    params.set("ram", state.ram);
+    params.set("ram", formatCapacity(state.ram));
   }
   const minPrice = state.minPrice.trim();
   if (minPrice !== "") {
@@ -342,15 +356,6 @@ function matchesPriceRange(
   return true;
 }
 
-function matchesSearchQuery(
-  normalizedQuery: string,
-  fields: ReadonlyArray<string | null | undefined>,
-): boolean {
-  if (normalizedQuery === "") return true;
-  return fields.some((field) =>
-    field ? field.toLowerCase().includes(normalizedQuery) : false,
-  );
-}
 
 function compareCreatedAtDesc(a: string, b: string): number {
   const timeA = Date.parse(a);
@@ -371,14 +376,14 @@ export function filterShopDevices(
   const query = state.q.trim().toLowerCase();
   const minPrice = parseOptionalNumber(state.minPrice);
   const maxPrice = parseOptionalNumber(state.maxPrice);
-  const storageFilter = (state.storage ?? "").trim();
-  const ramFilter = (state.ram ?? "").trim();
+  const storageFilter = formatCapacity(state.storage);
+  const ramFilter = formatCapacity(state.ram);
 
   const filtered = devices.filter((device) => {
     const fullName = [device.brand, device.model].filter(Boolean).join(" ");
     if (
       !matchesSearchQuery(query, [
-        fullName,
+        fullName, labelOf(deviceType,device.type).label,
         device.brand,
         device.model,
         device.storage,
@@ -394,8 +399,8 @@ export function filterShopDevices(
     if (state.condition !== "" && device.condition_grade !== state.condition) {
       return false;
     }
-    if (storageFilter !== "" && device.storage !== storageFilter) return false;
-    if (ramFilter !== "" && device.ram !== ramFilter) return false;
+    if (storageFilter !== "" && formatCapacity(device.storage) !== storageFilter) return false;
+    if (ramFilter !== "" && formatCapacity(device.ram) !== ramFilter) return false;
     if (
       state.onlyDiscounted &&
       !hasActiveDiscount(device.price, device.old_price)
@@ -467,8 +472,9 @@ export function filterShopAccessories(
 
     if (
       !matchesSearchQuery(query, [
-        accessory.name,
+        accessory.name, labelOf(accessoryType,accessory.type).label,
         marketingName,
+        specs.power_watts ? specs.power_watts + " Вт" : "",
         accessory.compatible_model,
         specs.compat_model,
         specs.brand,
@@ -481,6 +487,8 @@ export function filterShopAccessories(
     ) {
       return false;
     }
+    if ((accessory.type === "screen_protector" || accessory.type === "case") &&
+      !matchesAccessoryVariant(query, accessory.compatible_model || specs.compat_model)) return false;
     if (state.accType !== "" && accessory.type !== state.accType) return false;
     if (accBrand !== "" && specs.brand !== accBrand) return false;
     if (compatBrand !== "" && specs.compat_brand !== compatBrand) return false;
@@ -492,7 +500,8 @@ export function filterShopAccessories(
       ]
         .join(" ")
         .toLowerCase();
-      if (!hayCompat.includes(compatQuery)) {
+      const exact = (accessory.type === "case" || accessory.type === "screen_protector") && /\d/.test(compatQuery);
+      if (exact ? !compatibilityModels(compatQuery).some(model => matchesListedModel(model, accessory.compatible_model)) : !hayCompat.includes(compatQuery)) {
         return false;
       }
     }
@@ -563,7 +572,7 @@ export function filterShopServices(
   const maxPrice = parseOptionalNumber(state.maxPrice);
 
   return services.filter((service) => {
-    if (!matchesSearchQuery(query, [service.name, service.description])) {
+    if (!matchesSearchQuery(query, [service.name, service.description, service.category, labelOf(serviceCategory,service.category).label,"ремонт"])) {
       return false;
     }
     if (state.svcCategory !== "" && service.category !== state.svcCategory) {
@@ -747,8 +756,8 @@ export function getShopFacets(
       devicesForSpecs.map((d) => d.condition_grade),
       deviceCondition,
     ),
-    storages: uniqueSortedValues(devicesForSpecs.map((d) => d.storage)),
-    rams: uniqueSortedValues(devicesForSpecs.map((d) => d.ram)),
+    storages: uniqueSortedValues(devicesForSpecs.map((d) => formatCapacity(d.storage))),
+    rams: uniqueSortedValues(devicesForSpecs.map((d) => formatCapacity(d.ram))),
     accessoryTypes: uniqueSortedValues(
       catalog.accessories.map((a) => a.type),
       accessoryType,
@@ -791,7 +800,7 @@ export function getShopFacets(
         .map(({ specs }) => specs.compat_brand),
     ),
     compatModels: uniqueSortedValues(
-      compatModelsPool.map(({ specs }) => specs.compat_model),
+      compatModelsPool.flatMap(({ item }) => compatibilityModels(item.compatible_model)),
     ),
     serviceCategories: uniqueSortedValues(
       catalog.services.map((s) => s.category),

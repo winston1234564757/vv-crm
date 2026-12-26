@@ -1,3 +1,6 @@
+import { getStaffReviews, type ReviewRow } from "./data-reviews";
+import { availableForExchange } from "./exchange-options";
+import type { ExchangeOption } from "./trade-review";
 import { parsePublicStorefrontSettings } from "@/lib/data-shop";
 import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/utils/rbac";
@@ -20,6 +23,8 @@ export interface StorefrontAdminData {
   promotions: ShopPromotionRow[];
   bundles: ShopBundleRow[];
   tradeInRequests: TradeInRequestRow[];
+  exchangeOptions: ExchangeOption[];
+  reviews: ReviewRow[]|null;
   settings: PublicStorefrontSettings;
   partners: StorefrontPartnerSummary[];
 }
@@ -41,6 +46,8 @@ export async function getStorefrontAdminData(): Promise<StorefrontAdminData> {
     tradeInRes,
     settingsRes,
     partnersRes,
+    reviews,
+    exchangeOptions,
   ] = await Promise.all([
     supabase
       .from("shop_banners")
@@ -73,6 +80,8 @@ export async function getStorefrontAdminData(): Promise<StorefrontAdminData> {
       .from("partners")
       .select("id, name, promo_code, discount_percent, status")
       .order("name", { ascending: true }),
+    getStaffReviews(),
+    availableForExchange(),
   ]);
 
   if (bannersRes.error) throw new Error(bannersRes.error.message);
@@ -83,6 +92,8 @@ export async function getStorefrontAdminData(): Promise<StorefrontAdminData> {
   if (partnersRes.error) throw new Error(partnersRes.error.message);
 
   return {
+    reviews,
+    exchangeOptions,
     banners: bannersRes.data ?? [],
     promotions: promotionsRes.data ?? [],
     bundles: bundlesRes.data ?? [],

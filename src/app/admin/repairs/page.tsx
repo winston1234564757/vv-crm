@@ -13,6 +13,43 @@ import { pluralUk } from "@/lib/utils/plural";
 import { repairGroup, isUnpaid, outstanding } from "@/lib/repair-flow";
 import { isOverdue, type RepairRow } from "./repair-types";
 
+import { requireRole } from "@/lib/utils/rbac";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isTerminal } from "@/lib/repair-flow";
+
+async function withFollowups(rows: RepairRow[]) {
+  const active = rows.filter((r) => !isTerminal(r.status));
+  if (!active.length) return rows;
+  try {
+    await requireRole(["owner", "manager", "technician"]);
+  } catch {
+    return rows;
+  }
+  const admin = createAdminClient();
+  const updates = new Map<string, NonNullable<RepairRow["followup"]>>();
+  for (let start = 0; start < active.length; start += 100) {
+    const { data, error } = await admin
+      .from("repair_followups")
+      .select(
+        "repair_id,revision,next_contact_at,waiting_part,approval_channel,approved_price,approved_at,received_at",
+      )
+      .in(
+        "repair_id",
+        active.slice(start, start + 100).map((r) => r.id),
+      );
+    if (error) return rows;
+    for (const { repair_id, ...entry } of data) updates.set(repair_id, entry);
+  }
+  const now = Date.now();
+  return rows.map((r) => {
+    const followup = updates.get(r.id) ?? null;
+    const contactOverdue =
+      !!followup?.next_contact_at &&
+      new Date(followup.next_contact_at).getTime() <= now;
+    return { ...r, followup, contactOverdue };
+  });
+}
+
 export default async function RepairsPage() {
   // Devices are no longer loaded here: warehouse repairs are started from the
   // device itself on Техніка, not from this page's intake form.
@@ -23,9 +60,11 @@ export default async function RepairsPage() {
     getCashRegisters(),
   ]);
 
-  const repairs = allRepairs as unknown as RepairRow[];
+  const repairs = await withFollowups(allRepairs as unknown as RepairRow[]);
 
-  const active = repairs.filter((r) => repairGroup(r.status) === "active").length;
+  const active = repairs.filter(
+    (r) => repairGroup(r.status) === "active",
+  ).length;
   const ready = repairs.filter((r) => repairGroup(r.status) === "ready").length;
   const overdue = repairs.filter(isOverdue).length;
 

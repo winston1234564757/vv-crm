@@ -94,6 +94,22 @@ export function isChargerCableKit(type: string, name: string): boolean {
 /**
  * Автоматично розпізнає Вхід, Вихід, Кількість портів та Потужність (W) із назви товару.
  */
+const namedWatts = /(?:^|[\s(+/])(\d+(?:[.,]\d+)?)\s*(?:w|вт)(?=\s|\)|$|\+)/i;
+
+export function wattageConflict(item: {name: string; power_watts?: number | null}) {
+  const match = namedWatts.exec(item.name);
+  if (!match || item.power_watts == null) return null;
+  const advertised = Number(match[1].replace(",", "."));
+  return advertised !== item.power_watts ? advertised : null;
+}
+
+export function publicPowerFields(item: {name: string; power_watts?: number | null}) {
+  if (wattageConflict(item) === null) return { name: item.name, power_watts: item.power_watts ?? null };
+  // Never replace a conflicting specification with another unverified value.
+  const name = item.name.replace(/(?:^|\s)\d+(?:[.,]\d+)?\s*(?:w|вт)(?:\+PD\d+(?:[.,]\d+)?W)?(?=\s|$)/gi, "").trim();
+  return { name, power_watts: null };
+}
+
 export function inferAccessorySpecs(
   type: string,
   rawName: string,
@@ -102,9 +118,10 @@ export function inferAccessorySpecs(
   const lower = name.toLowerCase();
 
   let power_watts: number | null = null;
-  const wattMatch = name.match(/(?:^|[\s(+/])(\d+(?:[.,]\d+)?)\s*w(?=\s|\)|$|\+)/i);
+  const wattMatch = name.match(namedWatts);
   if (wattMatch) {
-    power_watts = Math.round(parseFloat(wattMatch[1].replace(",", ".")));
+    const exact = Number(wattMatch[1].replace(",", "."));
+    power_watts = Number.isInteger(exact) ? exact : null;
   } else if (/(?:^|[\s(])3a(?=[\s)]|$)/i.test(name)) {
     power_watts = 18;
   } else if (/(?:^|[\s(])2[.,][14]a(?=[\s)]|$)/i.test(name)) {
@@ -191,7 +208,7 @@ export function inferAccessorySpecs(
       connector_in,
       connector_out,
       ports_count,
-      power_watts: power_watts ?? 20,
+      power_watts,
     };
   }
 
@@ -600,7 +617,8 @@ function normalizeConnectorIn(raw: string | null | undefined): string | null {
     return "220V (Мережа)";
   }
   if (lower.includes("12-24v") || lower.includes("азп")) return "12-24V (Авто)";
-  if (lower.includes("magsafe") || lower.includes("qi") || lower.includes("бездротов")) {
+  if (lower.includes("bluetooth")) return "Bluetooth";
+  if (lower.includes("magsafe") || lower.includes("qi")) {
     return "MagSafe / Qi";
   }
   if (lower.includes("aux") || lower.includes("3.5")) return "AUX 3.5mm";
@@ -653,9 +671,11 @@ export function extractFullAccessorySpecs(item: MarketingAccessoryInput): FullAc
   const rawIn = item.connector_in || inferred.connector_in;
   const rawOut = item.connector_out || inferred.connector_out;
   const ports = item.ports_count ?? inferred.ports_count;
-  const watts = item.power_watts ?? inferred.power_watts;
+  const explicit = namedWatts.exec(item.name);
+  const watts = wattageConflict(item) === null
+    ? item.power_watts ?? (explicit ? Number(explicit[1].replace(",", ".")) : inferred.power_watts)
+    : null;
   const capacityMah = extractCapacityMah(item.name);
-  const cableLength = item.type === "cable" ? extractCableLength(item.name) : null;
   const brand = extractAccessoryBrand(item.name, item.type);
   const isKit = isChargerCableKit(item.type, item.name);
 

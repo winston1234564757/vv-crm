@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft outer glow behind capsule -->
+    <path
+        android:fillColor="#2693C901"
+        android:pathData="M31,26 L77,26 A13,13 0 0 1 90,39 L90,67 A13,13 0 0 1 77,80 L31,80 A13,13 0 0 1 18,67 L18,39 A13,13 0 0 1 31,26 Z" />
+
+    <!-- Pure White Capsule with Electric Lime Stroke -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,29 L77,29 A10,10 0 0 1 87,39 L87,67 A10,10 0 0 1 77,77 L31,77 A10,10 0 0 1 21,67 L21,39 A10,10 0 0 1 31,29 Z"
+        android:strokeColor="#FF93C901"
+        android:strokeWidth="2.2" />
+
+    <!-- Left M (Electric Lime #93C901) -->
+    <path
+        android:fillColor="#FF93C901"
+        android:pathData="M29,65 L29,41 L34.2,41 L41,54.5 L47.8,41 L53,41 L53,65 L47.8,65 L47.8,50 L42.5,60.5 L39.5,60.5 L34.2,50 L34.2,65 Z" />
+
+    <!-- Right M (Electric Cobalt #1338BE) -->
+    <path
+        android:fillColor="#FF1338BE"
+        android:pathData="M55,65 L55,41 L60.2,41 L67,54.5 L73.8,41 L79,41 L79,65 L73.8,65 L73.8,50 L68.5,60.5 L65.5,60.5 L60.2,50 L60.2,65 Z" />
+
+    <!-- Diag Bolt Badge (Bottom Right inside safe zone) -->
+    <path
+        android:fillColor="#FF0B1D6B"
+        android:pathData="M77,74 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#FF93C901"
+        android:pathData="M78.2,67.5 L72.5,75.0 L76.6,75.0 L75.2,80.8 L81.5,73.0 L77.3,73.0 Z" />
+</vector>

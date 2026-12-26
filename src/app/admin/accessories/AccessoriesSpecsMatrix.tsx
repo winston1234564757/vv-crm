@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   inferAccessorySpecs,
+  wattageConflict,
   isChargerCableKit,
   type GlassBrandGroup,
   type GlassModelSummaryRow,
@@ -51,7 +52,7 @@ export function resolveAccessorySpecs(a: SpecAwareAccessory) {
       connector_in: a.connector_in ?? null,
       connector_out: a.connector_out ?? null,
       ports_count: a.ports_count ?? null,
-      power_watts: a.power_watts ?? null,
+      power_watts: wattageConflict(a) === null ? a.power_watts ?? null : null,
     };
   }
   return inferAccessorySpecs(a.type, a.name);
@@ -254,6 +255,8 @@ export function AccessoriesSpecsMatrix({
     ? filteredGlassSummaries
     : filteredGlassSummaries.slice(0, 12);
 
+  const conflicts = accessories.filter(item => wattageConflict(item) !== null &&
+    (activeCategoryFilter === "all" || activeCategoryFilter === item.type));
   const showCables =
     activeCategoryFilter === "all" || activeCategoryFilter === "cable";
   const showChargers =
@@ -270,6 +273,18 @@ export function AccessoriesSpecsMatrix({
 
   return (
     <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 space-y-4">
+      {conflicts.length > 0 && (
+        <details className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <summary className="cursor-pointer font-semibold">Звірте потужність з упаковкою · {conflicts.length}</summary>
+          <p className="mt-2">Назва й поле потужності відрізняються. До перевірки магазин приховує спірне значення.</p>
+          <ul className="divide-y divide-amber-200">
+            {conflicts.map(item => <li key={item.id} className="py-2">
+              {item.name}
+              <strong className="block">У назві {wattageConflict(item)} Вт · у CRM {item.power_watts} Вт</strong>
+            </li>)}
+          </ul>
+        </details>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
         <div>
           <h3 className="font-display text-base font-semibold tracking-tight text-ink">

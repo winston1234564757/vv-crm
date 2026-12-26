@@ -1,3 +1,5 @@
+import { orderWithCare } from "./care-sale";
+import type { RequestedCare } from "./care-request";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { labelOf, orderStatusPublic } from "@/lib/domain-labels";
 import type {
@@ -33,6 +35,12 @@ export interface PublicOrderTracking {
   public_token: string;
   status: OrderStatus;
   agreed_price: number;
+  care_total?: number;
+  deposit?: number;
+  shop_reservation?: "extended" | "pickup" | "delivery" | null;
+  shop_hold_until?: string | null;
+  shop_np_free?: boolean | null;
+  shop_local_fee?: number | null;
   delivery_method: OrderDeliveryMethod;
   payment_note: string | null;
   preferred_messenger: PreferredMessenger | null;
@@ -41,7 +49,8 @@ export interface PublicOrderTracking {
   status_log: PublicOrderStatusLogEntry[];
 }
 
-export type OrderStepKey = "new" | "ordered" | "arrived" | "ready" | "completed";
+export type OrderStepKey =
+  "new" | "ordered" | "arrived" | "ready" | "completed";
 export type OrderStepState = "done" | "current" | "upcoming" | "cancelled";
 
 export interface OrderTrackingStep {
@@ -72,11 +81,19 @@ interface RawOrderItemRow {
 }
 
 export interface RawPublicOrderRow {
+  sale_id?: string | null;
+  shop_care_requests?: RequestedCare[] | null;
+  shop_care_paid?: RequestedCare[] | null;
   id: string;
   order_no: string;
   public_token: string;
   status: OrderStatus;
   agreed_price: number;
+  deposit?: number;
+  shop_reservation?: "extended" | "pickup" | "delivery" | null;
+  shop_hold_until?: string | null;
+  shop_np_free?: boolean | null;
+  shop_local_fee?: number | null;
   delivery_method: OrderDeliveryMethod;
   payment_note: string | null;
   preferred_messenger: PreferredMessenger | null;
@@ -95,7 +112,10 @@ export interface RawPublicOrderLogRow {
 interface TrackerOrderQueryClient {
   from(table: "client_orders"): {
     select(columns: string): {
-      eq(column: "public_token", value: string): {
+      eq(
+        column: "public_token",
+        value: string,
+      ): {
         maybeSingle(): Promise<{
           data: RawPublicOrderRow | null;
           error: QueryErrorLike | null;
@@ -105,8 +125,14 @@ interface TrackerOrderQueryClient {
   };
   from(table: "client_order_status_log"): {
     select(columns: string): {
-      eq(column: "order_id", value: string): {
-        eq(column: "is_customer_visible", value: boolean): {
+      eq(
+        column: "order_id",
+        value: string,
+      ): {
+        eq(
+          column: "is_customer_visible",
+          value: boolean,
+        ): {
           order(
             column: "created_at",
             options: { ascending: boolean },
@@ -121,7 +147,7 @@ interface TrackerOrderQueryClient {
 }
 
 const PUBLIC_ORDER_SELECT =
-  "id, order_no, public_token, status, agreed_price, delivery_method, payment_note, preferred_messenger, created_at, client_order_items(id, item_type, item_name, unit_price, quantity)" as const;
+  "id, order_no, public_token, status, agreed_price, deposit, delivery_method, payment_note, preferred_messenger, created_at, client_order_items(id, item_type, item_name, unit_price, quantity)" as const;
 
 const PUBLIC_ORDER_LOG_SELECT =
   "id, from_status, to_status, notes, created_at" as const;
@@ -130,7 +156,9 @@ const PUBLIC_ORDER_LOG_SELECT =
  * Повертає кроки прогресу замовлення для публічної шкали статусів.
  * Чиста функція, узгоджена з `orderStatusPublic`.
  */
-export function getOrderTrackingSteps(status: OrderStatus): OrderTrackingStep[] {
+export function getOrderTrackingSteps(
+  status: OrderStatus,
+): OrderTrackingStep[] {
   if (status === "cancelled") {
     return ORDER_TRACKING_FLOW.map((step) => ({
       status: step,
@@ -147,7 +175,18 @@ export function getOrderTrackingSteps(status: OrderStatus): OrderTrackingStep[] 
     }));
   }
 
-  const activeIndex = ORDER_TRACKING_FLOW.indexOf(status);
+  const normalizedStepStatus: OrderStepKey | null =
+    status === "confirmed"
+      ? "ordered"
+      : status === "shipped" || status === "at_pickup"
+        ? "ready"
+        : ORDER_TRACKING_FLOW.includes(status as OrderStepKey)
+          ? (status as OrderStepKey)
+          : null;
+
+  const activeIndex = normalizedStepStatus
+    ? ORDER_TRACKING_FLOW.indexOf(normalizedStepStatus)
+    : -1;
 
   return ORDER_TRACKING_FLOW.map((step, index) => {
     let state: OrderStepState;
@@ -195,13 +234,41 @@ export function sanitizePublicOrderTracking(
     created_at: entry.created_at,
   }));
 
+  const { care, total } = orderWithCare(orderRow);
   return {
     order_no: orderRow.order_no,
     public_token: orderRow.public_token,
     status: orderRow.status,
-    agreed_price: Number(orderRow.agreed_price) || 0,
-    delivery_method: orderRow.delivery_method === "nova_poshta" ? "nova_poshta" : "pickup",
-    payment_note: orderRow.payment_note ?? null,
+    agreed_price: total,
+    ...(care ? { care_total: care } : {}),
+    delivery_method:
+      orderRow.delivery_method === "berezivka"
+        ? "berezivka"
+        : orderRow.delivery_method === "nova_poshta"
+          ? "nova_poshta"
+          : "pickup",
+    ...(orderRow.delivery_method === "berezivka" &&
+    typeof orderRow.shop_local_fee === "number"
+      ? { shop_local_fee: orderRow.shop_local_fee }
+      : {}),
+    payment_note: ["courier_cash", "manager_link", "cod", "in_store"].includes(
+      orderRow.payment_note ?? "",
+    )
+      ? orderRow.payment_note
+      : null,
+    ...(orderRow.deposit && Number(orderRow.deposit) > 0
+      ? { deposit: Number(orderRow.deposit) }
+      : {}),
+    ...(orderRow.delivery_method === "nova_poshta" &&
+    typeof orderRow.shop_np_free === "boolean"
+      ? { shop_np_free: orderRow.shop_np_free }
+      : {}),
+    ...(orderRow.shop_reservation
+      ? {
+          shop_reservation: orderRow.shop_reservation,
+          shop_hold_until: orderRow.shop_hold_until ?? null,
+        }
+      : {}),
     preferred_messenger: orderRow.preferred_messenger ?? null,
     created_at: orderRow.created_at,
     items,
@@ -221,14 +288,33 @@ export async function getPublicOrderByToken(
 
   const adminClient = createAdminClient() as unknown as TrackerOrderQueryClient;
 
-  const { data: orderRow, error: orderError } = await adminClient
-    .from("client_orders")
-    .select(PUBLIC_ORDER_SELECT)
-    .eq("public_token", token)
-    .maybeSingle();
+  const getOrder = (columns: string) =>
+    adminClient
+      .from("client_orders")
+      .select(columns)
+      .eq("public_token", token)
+      .maybeSingle();
+
+  const withHold = "shop_reservation, shop_hold_until, " + PUBLIC_ORDER_SELECT;
+  const withDelivery = "shop_np_free, shop_local_fee, " + withHold;
+  let result = await getOrder("sale_id, shop_care_requests, shop_care_paid, " + withDelivery);
+  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+    result = await getOrder(withDelivery);
+  }
+  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+    result = await getOrder(withHold);
+  }
+  // Keep existing printed links usable while the hold migration is rolling out.
+  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+    result = await getOrder(PUBLIC_ORDER_SELECT);
+  }
+  const { data: orderRow, error: orderError } = result;
 
   if (orderError) {
-    console.error("Error in getPublicOrderByToken (order):", orderError.message);
+    console.error(
+      "Error in getPublicOrderByToken (order):",
+      orderError.message,
+    );
     return null;
   }
 

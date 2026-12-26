@@ -1,16 +1,22 @@
 "use client";
 
+import { parseTrackLookupQuery } from "@/lib/repair-tracking";
+import { MarketIcon, deviceSymbol } from "./MarketIcon";
 import { useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
+import { useShopDraft } from "./useShopDraft";
 import { useRouter } from "next/navigation";
-import { IconCheck, IconClose, IconDevice, IconSearch, IconRepair, IconTruck } from "@/components/icons";
+import { IconCheck, IconClose } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { ServiceCard } from "@/components/shop/ServiceCard";
+import Image from "next/image";
+import { ArrowDown } from "lucide-react";
+import landing from "./ServiceLanding.module.css";
 import { labelOf, serviceCategory } from "@/lib/domain-labels";
 import {
   REPAIR_DEVICE_CATEGORIES,
   REPAIR_MODELS,
   REPAIR_WORK_TYPES,
+  repairTiming,
   estimateRepairWorkPrice,
   searchRepairModels,
   type PartQualityTier,
@@ -20,10 +26,12 @@ import {
 } from "@/lib/repair-price-engine";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
+import { formatPhoneUk } from "@/lib/utils/phone";
 import type { PublicShopService } from "@/types/shop";
 
 interface RepairPageClientProps {
   services: PublicShopService[];
+  extraModels: (typeof REPAIR_MODELS)[number][];
   phone?: string;
 }
 
@@ -34,18 +42,18 @@ const QUALITY_OPTIONS: ReadonlyArray<{
 }> = [
   {
     key: "standard",
-    label: "Стандарт (Copy)",
-    hint: "Бюджетний перевірений варіант",
+    label: "Стандарт",
+    hint: "Доступна сумісна деталь",
   },
   {
     key: "optimal",
-    label: "Оптимальний (Original PRC)",
-    hint: "Збалансована якість та яскравість",
+    label: "Оптимальний",
+    hint: "Баланс ціни та ресурсу",
   },
   {
     key: "original",
-    label: "Оригінал (100%)",
-    hint: "Заводські характеристики",
+    label: "Оригінал",
+    hint: "Заводська деталь за наявності",
   },
 ];
 
@@ -53,25 +61,25 @@ function formatPriceRange(minPrice: number, maxPrice: number): string {
   return `${minPrice.toLocaleString("uk-UA")} – ${uah(maxPrice)}`;
 }
 
-export function RepairPageClient({ services, phone }: RepairPageClientProps) {
+export function RepairPageClient({ services, phone, extraModels }: RepairPageClientProps) {
+  const models = useMemo(()=>[...REPAIR_MODELS,...extraModels],[extraModels]);
   const router = useRouter();
   const { openServiceBooking } = useCart();
 
   // 1. Live Tracker Widget state
+  const [showTracking, setShowTracking] = useState(false);
   const [trackTokenInput, setTrackTokenInput] = useState("");
 
-  // 2. Interactive Calculator state: Category -> Brand -> Series -> Exact Model
+  const scope = "repair-calculator";
   const [deviceCategory, setDeviceCategory] =
-    useState<RepairDeviceCategory>("phone");
-  const [selectedBrand, setSelectedBrand] = useState<string>("Samsung");
-  const [selectedSeries, setSelectedSeries] = useState<string>("");
-  const [selectedModelId, setSelectedModelId] = useState<string>("");
-  const [modelInput, setModelInput] = useState<string>("");
+    useShopDraft<RepairDeviceCategory>(scope, "category", "phone");
+  const [selectedBrand, setSelectedBrand] = useShopDraft(scope, "brand", "");
+  const [selectedSeries, setSelectedSeries] = useShopDraft(scope, "series", "");
+  const [selectedModelId, setSelectedModelId] = useShopDraft(scope, "model", "");
+  const [modelInput, setModelInput] = useShopDraft(scope, "query", "");
   const [showAllModels, setShowAllModels] = useState(false);
-  const [partQuality, setPartQuality] = useState<PartQualityTier>("optimal");
-  const [selectedWorkKeys, setSelectedWorkKeys] = useState<RepairWorkTypeKey[]>([
-    "display",
-  ]);
+  const [partQuality, setPartQuality] = useShopDraft<PartQualityTier>(scope, "quality", "optimal");
+  const [selectedWorkKeys, setSelectedWorkKeys] = useShopDraft<RepairWorkTypeKey[]>(scope, "work", []);
 
   // 3. Fixed Services Catalog category filter
   const [activeServiceCat, setActiveServiceCat] = useState<string>("");
@@ -80,21 +88,23 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
   const brandPills = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
-    for (const m of REPAIR_MODELS) {
+    for (const m of models) {
       if (m.deviceCategory !== deviceCategory) continue;
       if (!seen.has(m.brand)) {
         seen.add(m.brand);
         list.push(m.brand);
       }
     }
-    return list;
-  }, [deviceCategory]);
+    return deviceCategory === "phone"
+      ? [...list.filter(name => /Samsung|Redmi|Xiaomi/.test(name)), ...list.filter(name => !/Samsung|Redmi|Xiaomi/.test(name))]
+      : list;
+  }, [deviceCategory, models]);
 
   // Available series for selected category + brand
   const seriesPills = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
-    for (const m of REPAIR_MODELS) {
+    for (const m of models) {
       if (m.deviceCategory !== deviceCategory) continue;
       if (selectedBrand !== "" && m.brand !== selectedBrand) continue;
       if (!seen.has(m.series)) {
@@ -103,21 +113,21 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
       }
     }
     return list;
-  }, [deviceCategory, selectedBrand]);
+  }, [deviceCategory, selectedBrand, models]);
 
   // Exact models filtered by category, brand, series and smart search input
   const filteredModels = useMemo(() => {
     const q = modelInput.trim();
     if (q !== "") {
-      return searchRepairModels(q, deviceCategory);
+      return searchRepairModels(q, deviceCategory, models);
     }
-    return REPAIR_MODELS.filter((m) => {
+    return models.filter((m) => {
       if (m.deviceCategory !== deviceCategory) return false;
       if (selectedBrand !== "" && m.brand !== selectedBrand) return false;
       if (selectedSeries !== "" && m.series !== selectedSeries) return false;
       return true;
     });
-  }, [deviceCategory, modelInput, selectedBrand, selectedSeries]);
+  }, [deviceCategory, modelInput, selectedBrand, selectedSeries, models]);
 
   const MODEL_COLLAPSE_LIMIT = 12;
   const visibleModels = useMemo(() => {
@@ -129,8 +139,8 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
 
   const activeModel = useMemo(() => {
     if (!selectedModelId) return null;
-    return REPAIR_MODELS.find((m) => m.id === selectedModelId) ?? null;
-  }, [selectedModelId]);
+    return models.find((m) => m.id === selectedModelId) ?? null;
+  }, [selectedModelId, models]);
 
   // Work types applicable to the active device category with calculated price ranges
   const workEstimates = useMemo<PriceEstimateResult[]>(() => {
@@ -140,15 +150,15 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
     return applicable.map((w) =>
       estimateRepairWorkPrice(w.key, {
         deviceCategory,
-        brand: selectedBrand,
-        series: selectedSeries,
+        brand: modelInput.trim() ? undefined : selectedBrand,
+        series: modelInput.trim() ? undefined : selectedSeries,
         modelQuery: modelInput,
         modelId: selectedModelId || undefined,
-        partQuality,
+        partQuality, models,
       }),
     );
   }, [
-    deviceCategory,
+    deviceCategory, models,
     modelInput,
     partQuality,
     selectedBrand,
@@ -159,9 +169,10 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
   const selectedEstimates = useMemo(() => {
     const activeSet = new Set(selectedWorkKeys);
     const picked = workEstimates.filter((e) => activeSet.has(e.workType));
-    return picked.length > 0 ? picked : workEstimates.slice(0, 1);
+    return picked;
   }, [selectedWorkKeys, workEstimates]);
 
+  const timing = repairTiming(selectedEstimates.map(est => est.workType));
   const hasQualitySensitiveWork = useMemo(
     () =>
       selectedEstimates.some(
@@ -201,18 +212,14 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
   }, [activeServiceCat, services]);
 
   function handleDeviceCategoryChange(nextCat: RepairDeviceCategory) {
+    if (nextCat === deviceCategory) return;
     setDeviceCategory(nextCat);
-    const firstBrand =
-      REPAIR_MODELS.find((m) => m.deviceCategory === nextCat)?.brand ?? "";
-    setSelectedBrand(firstBrand);
+    setSelectedBrand("");
     setSelectedSeries("");
     setSelectedModelId("");
     setModelInput("");
     setShowAllModels(false);
-    const firstWork =
-      REPAIR_WORK_TYPES.find((w) => w.deviceCategories.includes(nextCat))
-        ?.key ?? "display";
-    setSelectedWorkKeys([firstWork]);
+    setSelectedWorkKeys([]);
   }
 
   function handleBrandChange(nextBrand: string) {
@@ -231,7 +238,6 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
   function toggleWorkKey(key: RepairWorkTypeKey) {
     setSelectedWorkKeys((prev) => {
       if (prev.includes(key)) {
-        if (prev.length === 1) return prev;
         return prev.filter((k) => k !== key);
       }
       return [...prev, key];
@@ -239,6 +245,7 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
   }
 
   function handleOpenCalculatorBooking() {
+    if (!selectedEstimates.length) return;
     const catLabel =
       REPAIR_DEVICE_CATEGORIES.find((c) => c.key === deviceCategory)?.label ??
       "Пристрій";
@@ -248,9 +255,6 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
       selectedSeries ||
       selectedBrand ||
       catLabel;
-    const qualityLabel = hasQualitySensitiveWork
-      ? QUALITY_OPTIONS.find((q) => q.key === partQuality)?.label
-      : undefined;
     const workLabels = selectedEstimates.map((e) => e.workLabel);
     const primaryWorkSpec = REPAIR_WORK_TYPES.find(
       (w) => w.key === selectedEstimates[0]?.workType,
@@ -258,26 +262,25 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
 
     openServiceBooking(null, {
       deviceCategoryLabel: catLabel,
-      brand: selectedBrand || undefined,
-      deviceModel: resolvedModel,
+      brand: activeModel?.brand || (modelInput.trim() ? undefined : selectedBrand || undefined),
+      deviceModel: activeModel || modelInput.trim() ? resolvedModel : "",
       workLabels,
       estimatedPriceLabel: totalEstimateSummary.priceLabel,
-      estimatedDurationLabel: selectedEstimates[0]?.durationLabel,
-      issueDetails: qualityLabel
-        ? `Клас якості деталі: ${qualityLabel}`
-        : undefined,
+      estimatedDurationLabel: timing.duration,
+      calculator: {
+        category: deviceCategory,
+        quality: partQuality,
+        works: selectedEstimates.map(row => row.workType),
+        modelId: activeModel?.id,
+      },
       serviceCategoryKey: primaryWorkSpec?.serviceCategoryKey,
     });
   }
 
   function handleTrackSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const cleaned = trackTokenInput.trim();
-    if (!cleaned) {
-      router.push("/track");
-      return;
-    }
-    router.push(`/track/${encodeURIComponent(cleaned)}`);
+    const lookup = parseTrackLookupQuery(trackTokenInput);
+    router.push(lookup.kind === "empty" ? "/track" : "/track/" + lookup.token);
   }
 
   const activeDeviceDisplayName =
@@ -288,173 +291,45 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
     REPAIR_DEVICE_CATEGORIES.find((c) => c.key === deviceCategory)?.label;
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-20 pt-4 sm:px-6 sm:pt-6">
-      {/* Breadcrumb */}
-      <nav
-        aria-label="Навігація"
-        className="relative z-10 mb-3 flex flex-wrap items-center gap-1 text-xs font-medium text-[#475569] sm:text-sm"
-      >
-        <Link
-          href="/shop"
-          className="inline-flex min-h-[40px] items-center rounded-lg px-2 py-1 text-[#475569] transition-colors hover:bg-[#EEF3FF] hover:text-[#1338BE] sm:min-h-[34px]"
-        >
-          Вітрина
-        </Link>
-        <span aria-hidden="true" className="text-[#94A3B8]">
-          /
-        </span>
-        <span className="inline-flex min-h-[40px] items-center px-2 py-1 font-semibold text-[#0B1220] sm:min-h-[34px]">
-          Сервіс і ремонт
-        </span>
-      </nav>
-
-      {/* 1. Deep Cobalt Hero Banner + Live Status Tracker Widget */}
-      <section className="mm-bezel bg-[#0B1D6B]/15">
-        <div className="overflow-hidden rounded-[1.125rem] bg-[#0B1D6B] p-5 text-white shadow-[0_20px_50px_-15px_rgba(11,29,107,0.45)] sm:rounded-[1.1875rem] sm:p-9 lg:p-11">
-        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <h1 className="font-display text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Ремонт смартфонів, ноутбуків і планшетів із чесною ціною
-            </h1>
-
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/80 sm:text-base">
-              Оберіть модель і поломку, щоб побачити орієнтовну вартість роботи й деталі.
-              Майстер безкоштовно проведе діагностику за 13 пунктами та назве точну суму до початку ремонту.
-            </p>
-
-            <div className="mt-6 flex flex-wrap items-center gap-3 sm:mt-7">
-              <a
-                href="#repair-calculator"
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-[#93C901] px-6 py-3 text-sm font-extrabold text-[#0B1220] transition-colors hover:bg-[#A4DC0B]"
-              >
-                <span>Порахувати вартість</span>
-                <span aria-hidden="true">↓</span>
-              </a>
-
-              <button
-                type="button"
-                onClick={() => openServiceBooking(null)}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-white/14 px-5 py-3 text-sm font-bold text-white ring-1 ring-white/20 transition-colors hover:bg-white/22 cursor-pointer"
-              >
-                <span>Записатися на ремонт</span>
-                <span aria-hidden="true">↗</span>
-              </button>
-            </div>
-
-            <div className="mt-7 grid grid-cols-3 gap-2 border-t border-white/12 pt-5 text-xs sm:gap-3 sm:text-sm">
-              <div className="min-w-0">
-                <p className="font-display text-base font-extrabold text-[#93C901] sm:text-xl tabular-nums whitespace-nowrap">
-                  0 ₴
-                </p>
-                <p className="text-white/75">Огляд і діагностика</p>
-              </div>
-              <div className="min-w-0">
-                <p className="font-display text-base font-extrabold text-white sm:text-xl tabular-nums whitespace-nowrap">
-                  40–60 хв*
-                </p>
-                <p className="text-white/75">
-                  Якщо деталь на місці · під замовлення 1–3 дні
-                </p>
-              </div>
-              <div className="min-w-0">
-                <p className="font-display text-base font-extrabold text-white sm:text-xl tabular-nums whitespace-nowrap">
-                  до 3 міс
-                </p>
-                <p className="text-white/75">Гарантія на роботу і деталь</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Widget: Quick Status Tracker + How It Works */}
-          <div className="space-y-4 rounded-2xl bg-white/8 p-5 ring-1 ring-white/14 lg:col-span-5 sm:p-6">
-            <div>
-              <h2 className="font-display text-lg font-bold text-white">
-                Вже здали пристрій у ремонт?
-              </h2>
-              <p className="mt-1 text-xs text-white/75">
-                Введіть персональний код із квитанції або перейдіть на сторінку
-                живого трекінгу /track.
-              </p>
-
-              <form onSubmit={handleTrackSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  value={trackTokenInput}
-                  onChange={(e) => setTrackTokenInput(e.target.value)}
-                  placeholder="Код із квитанції…"
-                  name="tracking-code"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="Код квитанції для перевірки статусу ремонту"
-                  className="h-11 min-w-0 w-full flex-1 rounded-xl border border-white/20 bg-white/10 px-3.5 text-base font-semibold text-white placeholder:text-white/70 outline-none focus:border-[#93C901] focus:bg-white/15 sm:text-xs"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl bg-[#93C901] px-4 text-sm font-extrabold text-[#0B1220] transition-colors hover:bg-[#A4DC0B] active:scale-[0.98] cursor-pointer sm:w-auto sm:text-xs"
-                >
-                  Перевірити →
-                </button>
-              </form>
-            </div>
-
-            <div className="border-t border-white/12 pt-4">
-              <p className="font-display text-xs font-bold text-[#93C901]">
-                Як працює наш сервіс
-              </p>
-              <ul className="mt-2.5 space-y-2 text-xs text-white/85 sm:text-sm">
-                <li className="flex items-start gap-2.5">
-                  <span className="mt-0.5 shrink-0 text-[#93C901]">
-                    <IconCheck size={15} />
-                  </span>
-                  <span>
-                    Приймаємо особисто в майстерні або{" "}
-                    <strong className="font-semibold text-white">
-                      Новою Поштою з усієї України
-                    </strong>
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="mt-0.5 shrink-0 text-[#93C901]">
-                    <IconCheck size={15} />
-                  </span>
-                  <span>
-                    Погоджуємо точну вартість і якість деталі до початку робіт
-                  </span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <span className="mt-0.5 shrink-0 text-[#93C901]">
-                    <IconCheck size={15} />
-                  </span>
-                  <span>
-                    Після ремонту тестуємо пристрій за 13 пунктами й видаємо гарантію
-                  </span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-        </div>
+    <main className={landing.page}>
+      <section className={landing.repair}>
+        <Image src="/images/shop/workshop.webp" alt="" fill sizes="(min-width:1160px) 1100px, 100vw" loading="eager" />
+        <h1>Ремонт<br />техніки</h1>
+        <p>У нашій майстерні діагностика безкоштовна. Ціну погодимо до ремонту.</p>
+        <a href="#repair-calculator">Розрахувати ціну <ArrowDown size={18} /></a>
       </section>
+      <div className={landing.serviceLinks}>
+        <button type="button" onClick={() => openServiceBooking(null)}>
+          <MarketIcon name="repair" size={21} />Записатися
+        </button>
+        <button type="button" aria-expanded={showTracking} aria-controls="track-form"
+          onClick={() => setShowTracking(!showTracking)}>
+          <MarketIcon name="diag" size={21} />Статус ремонту
+        </button>
+      </div>
+      <div hidden={!showTracking} id="track-form" className={landing.tracking}>
+        <form onSubmit={handleTrackSubmit}>
+          <input type="text" required value={trackTokenInput} onChange={e => setTrackTokenInput(e.target.value)}
+            placeholder="Код із квитанції" name="tracking-code" autoComplete="off" spellCheck={false}
+            aria-label="Код квитанції для перевірки статусу ремонту" />
+          <button type="submit">Перевірити →</button>
+        </form>
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-[#475569]">
+        Потрібен ремонт годинника чи навушників?{" "}
+        <button type="button" onClick={() => openServiceBooking(null)} className="font-bold text-[#1338BE] underline">Запитайте майстра</button>
+      </p>
+      <p className="mt-3 text-sm leading-relaxed text-[#475569]">Якщо пристрій передаємо партнерському сервісу й ви відмовляєтеся від ремонту, діагностика може коштувати до 500 грн.</p>
 
       {/* 2. INTERACTIVE REPAIR PRICE CALCULATOR */}
       <section
         id="repair-calculator"
-        className="mm-bezel mt-8 scroll-mt-20 sm:mt-10"
+        className="mt-5 scroll-mt-24 sm:mt-8"
       >
-        <div className="mm-bezel-core p-5 sm:p-8">
+        <div className="rounded-[20px] border border-[#dde4f0] bg-white p-4 sm:p-8">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6ECF5] pb-5">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FF] px-3 py-1 text-xs font-bold text-[#1338BE]">
-              <IconRepair size={13} />
-              <span>Онлайн-калькулятор вартості ремонту</span>
-            </span>
-            <h2 className="mt-2.5 font-display text-2xl font-extrabold tracking-tight text-[#0B1220] sm:text-3xl">
-              Підберіть модель та дізнайтесь орієнтовний бюджет
-            </h2>
-            <p className="mt-1 text-sm text-[#475569]">
-              Оберіть бренд, лінійку та конкретну модель — ціна автоматично
-              адаптується під ваш пристрій.
-            </p>
+            <h2 className="font-display text-xl font-bold tracking-tight sm:text-3xl">Калькулятор ремонту</h2>
           </div>
 
           {(selectedSeries !== "" ||
@@ -467,7 +342,7 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                 setSelectedModelId("");
                 setModelInput("");
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE4F0] bg-[#F6F8FC] px-3.5 py-2 text-xs font-semibold text-[#1338BE] transition-colors hover:bg-[#EEF3FF] cursor-pointer"
+              className="hidden items-center gap-1.5 rounded-full border border-[#DDE4F0] bg-[#F6F8FC] lg:inline-flex px-3.5 py-2 text-xs font-semibold text-[#1338BE] transition-colors hover:bg-[#EEF3FF] cursor-pointer"
             >
               <IconClose size={12} />
               <span>Скинути вибір моделі</span>
@@ -485,7 +360,7 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                   1
                 </span>
                 <h3 className="font-display text-base font-bold text-[#0B1220]">
-                  Оберіть тип вашої техніки
+                  Який у вас пристрій?
                 </h3>
               </div>
 
@@ -496,9 +371,10 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                     <button
                       key={cat.key}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => handleDeviceCategoryChange(cat.key)}
                       className={cn(
-                        "flex flex-col justify-between rounded-2xl border p-3.5 text-left transition-all cursor-pointer",
+                        "flex min-w-0 items-center gap-1.5 rounded-2xl border p-2 lg:flex-col lg:items-start lg:p-2.5 text-left transition-all cursor-pointer",
                         active
                           ? "border-[#1338BE] bg-[#EEF3FF] ring-2 ring-[#1338BE]/25 shadow-xs"
                           : "border-[#DDE4F0] bg-[#F6F8FC]/60 hover:border-[#1338BE]/40 hover:bg-white",
@@ -512,16 +388,9 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                             : "bg-white text-[#1338BE] ring-1 ring-[#DDE4F0]",
                         )}
                       >
-                        <IconDevice size={16} />
+                        <MarketIcon name={deviceSymbol(cat.key)} size={22} />
                       </span>
-                      <div className="mt-3">
-                        <p className="font-display text-sm font-bold text-[#0B1220]">
-                          {cat.label}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#475569]">
-                          {cat.subtitle}
-                        </p>
-                      </div>
+                      <span className="text-xs font-bold text-[#0B1220] lg:text-sm">{cat.label}</span>
                     </button>
                   );
                 })}
@@ -529,16 +398,17 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
             </div>
 
             {/* STEP 2: Brand -> Series -> Exact Model */}
-            <div className="space-y-4 rounded-2xl border border-[#E6ECF5] bg-[#F6F8FC] p-4 sm:p-5">
+            <div className="space-y-3 rounded-2xl border border-[#E6ECF5] bg-[#F6F8FC] p-3 sm:p-5">
               <div className="flex items-start gap-2.5 sm:items-center">
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1338BE] text-xs font-extrabold text-white">
                   2
                 </span>
                 <h3 className="font-display text-base font-bold text-[#0B1220]">
-                  Оберіть бренд, лінійку та точну модель
+                  <span className="lg:hidden">Яка модель?</span><span className="hidden lg:inline">Оберіть бренд, лінійку та точну модель</span>
                 </h3>
               </div>
 
+              <div className="hidden space-y-4 lg:block">
               {/* 2.1 Brand Pills */}
               {brandPills.length > 0 && (
                 <div>
@@ -615,16 +485,18 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
               <div className="space-y-2.5">
                 <div className="relative">
                   <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-[#64748B]">
-                    <IconSearch size={15} />
+                    <MarketIcon name="search" size={15} />
                   </span>
                   <input
                     type="text"
                     value={modelInput}
                     onChange={(e) => {
                       setModelInput(e.target.value);
+                      setSelectedBrand("");
+                      setSelectedSeries("");
                       setSelectedModelId("");
                     }}
-                    placeholder="Швидкий пошук або введіть свою модель (напр. Samsung A15, Redmi Note 13, Pixel 8, iPhone 13)..."
+                    placeholder="Samsung A15, Redmi Note 13…"
                     aria-label="Модель пристрою для розрахунку вартості ремонту"
                     className="h-11 w-full rounded-xl border border-[#DDE4F0] bg-white pl-10 pr-10 text-base font-semibold text-[#0B1220] placeholder:font-normal placeholder:text-[#64748B] outline-none transition-colors focus:border-[#1338BE] sm:text-xs"
                   />
@@ -691,24 +563,74 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                 )}
               </div>
 
+              </div>
+              <div className="space-y-3 lg:hidden">
+                {activeModel ? (
+                  <button type="button" onClick={() => handleBrandChange("")}
+                    className="flex min-h-12 w-full items-center gap-2 rounded-xl bg-white px-3 text-left text-sm font-bold text-[#1338be] ring-1 ring-[#d6e0fa]">
+                    <MarketIcon name={deviceSymbol(deviceCategory)} size={20} />
+                    <span className="min-w-0 flex-1 break-words">{activeModel.label}</span>
+                    <span className="text-xs underline">Змінити</span>
+                  </button>
+                ) : (
+                  <>
+                    <label className="flex min-h-12 items-center gap-2 rounded-xl bg-white px-3 text-[#1338be] ring-1 ring-[#c6d4ef] focus-within:ring-2 focus-within:ring-[#1338be]">
+                      <MarketIcon name="search" size={20}/>
+                      <input type="search" autoComplete="off" value={modelInput}
+                        className="min-w-0 flex-1 bg-transparent text-base text-[#0b1220] outline-none"
+                        onChange={e => {
+                          setModelInput(e.target.value);
+                          setSelectedBrand("");
+                          setSelectedSeries("");
+                          setShowAllModels(false);
+                        }}
+                        aria-label="Знайти модель пристрою"
+                        placeholder={{phone:"Redmi Note 13, Galaxy A15",tablet:"iPad, Galaxy Tab",laptop:"Lenovo, Asus, MacBook",printer:"Epson, Canon"}[deviceCategory]} />
+                    </label>
+                    {!modelInput.trim() && brandPills.length > 0 && (
+                      <select aria-label="Знайти за брендом" value={selectedBrand}
+                        onChange={e => handleBrandChange(e.target.value)}
+                        className="min-h-11 w-full rounded-xl border border-[#d6e0fa] bg-white px-3 text-sm font-semibold text-[#1338be]">
+                        <option value="">Або виберіть бренд</option>
+                        {brandPills.map(brand => <option key={brand}>{brand}</option>)}
+                      </select>
+                    )}
+                    {!!(modelInput.trim() || selectedBrand) && (filteredModels.length ? (
+                      <div className="max-h-52 divide-y divide-[#e6ecf5] overflow-y-auto rounded-xl border border-[#dde4f0] bg-white">
+                        {filteredModels.map(m => (
+                          <button key={m.id} type="button" onClick={() => {
+                            setSelectedBrand(m.brand);
+                            setSelectedSeries(m.series);
+                            setSelectedModelId(m.id);
+                            setModelInput("");
+                          }} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-semibold active:bg-[#eef3ff]">
+                            {m.label}<span aria-hidden="true" className="text-[#1338be]">→</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : <p className="text-sm text-[#475569]">Цієї моделі немає в списку. Покажемо орієнтовну ціну, майстер уточнить її до ремонту.</p>)}
+                  </>
+                )}
+              </div>
+
               {/* 2.4 Part Quality Selector */}
               {(deviceCategory === "phone" ||
                 deviceCategory === "tablet" ||
                 deviceCategory === "laptop") && (
-                <div className="border-t border-[#DDE4F0] pt-3.5">
+                <div className={cn("border-t border-[#DDE4F0] pt-3.5", !hasQualitySensitiveWork && "hidden lg:block")}>
                   <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                    Якість комплектуючої (для заміни дисплея та АКБ)
+                    Клас деталі <span className="hidden lg:inline">(для заміни дисплея та АКБ)</span>
                   </p>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="flex flex-wrap gap-1.5 lg:grid lg:grid-cols-3">
                     {QUALITY_OPTIONS.map((opt) => {
                       const active = partQuality === opt.key;
                       return (
                         <button
                           key={opt.key}
                           type="button"
-                          onClick={() => setPartQuality(opt.key)}
+                          aria-pressed={active} onClick={() => setPartQuality(opt.key)}
                           className={cn(
-                            "rounded-xl border px-3 py-2 text-left transition-all cursor-pointer",
+                            "grow rounded-xl border px-2 py-3 text-center lg:text-left transition-all cursor-pointer",
                             active
                               ? "border-[#1338BE] bg-white ring-2 ring-[#1338BE]/25"
                               : "border-[#DDE4F0] bg-white/70 hover:bg-white",
@@ -717,13 +639,14 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                           <p className="text-xs font-bold text-[#0B1220]">
                             {opt.label}
                           </p>
-                          <p className="text-[11px] text-[#475569]">
+                          <p className="hidden text-[11px] text-[#475569] lg:block">
                             {opt.hint}
                           </p>
                         </button>
                       );
                     })}
                   </div>
+                  <p className="mt-2 text-xs text-[#475569] lg:hidden">{QUALITY_OPTIONS.find(q => q.key === partQuality)?.hint}</p>
                 </div>
               )}
             </div>
@@ -736,10 +659,10 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                     3
                   </span>
                   <h3 className="font-display text-base font-bold text-[#0B1220]">
-                    Оберіть вид ремонту або симптом (можна декілька)
+                    Що відремонтувати?
                   </h3>
                 </div>
-                <span className="text-xs font-medium text-[#475569]">
+                <span className="hidden text-xs font-medium text-[#475569] lg:inline">
                   Орієнтир для:{" "}
                   <strong className="font-bold text-[#1338BE]">
                     {activeDeviceDisplayName}
@@ -747,7 +670,11 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {selectedEstimates.length > 0 ? <a href="#repair-result" className="mb-3 flex min-h-14 flex-wrap items-center justify-between gap-1 rounded-2xl bg-[#0b1d6b] px-4 py-3 text-sm font-semibold text-white lg:hidden">
+                <span>До підсумку ↓</span>
+                <strong aria-live="polite" className="text-[#c1f944] tabular-nums">{totalEstimateSummary.priceLabel}</strong>
+              </a> : <p className="mb-3 text-sm text-[#475569]">Виберіть одну або кілька робіт, щоб побачити суму.</p>}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {workEstimates.map((est) => {
                   const spec = REPAIR_WORK_TYPES.find(
                     (w) => w.key === est.workType,
@@ -762,16 +689,16 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                     <button
                       key={est.workType}
                       type="button"
-                      onClick={() => toggleWorkKey(est.workType)}
+                      aria-pressed={active} onClick={() => toggleWorkKey(est.workType)}
                       className={cn(
-                        "flex flex-col justify-between rounded-2xl border p-4 text-left transition-all active:scale-[0.99] cursor-pointer",
+                        "flex flex-col justify-between rounded-2xl border p-3 lg:p-4 text-left transition-all active:scale-[0.99] cursor-pointer",
                         active
                           ? "border-[#1338BE] bg-[#EEF3FF]/85 ring-2 ring-[#1338BE]/25 shadow-xs"
                           : "border-[#DDE4F0] bg-white hover:border-[#1338BE]/40 hover:bg-[#F6F8FC]",
                       )}
                     >
                       <div>
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex flex-wrap items-start justify-between gap-2 lg:flex-nowrap">
                           <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
                             <span
                               className={cn(
@@ -783,8 +710,8 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                             >
                               <IconCheck size={12} />
                             </span>
-                            <span className="font-display text-sm font-bold leading-snug text-[#0B1220]">
-                              {spec.label}
+                            <span className="text-sm font-bold leading-snug text-[#0B1220] lg:font-display">
+                              <span className="lg:hidden">{spec.shortLabel}</span><span className="hidden lg:inline">{spec.label}</span>
                             </span>
                           </div>
 
@@ -800,12 +727,12 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                           </span>
                         </div>
 
-                        <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+                        <p className={cn("mt-1.5 text-xs leading-relaxed text-[#475569]", !active && "hidden lg:block")}>
                           {spec.description}
                         </p>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#DDE4F0]/80 pt-2.5 text-[11px]">
+                      <div className={cn("mt-3 flex-wrap items-center justify-between gap-1.5 border-t border-[#DDE4F0]/80 pt-2.5 text-[11px]", active ? "flex" : "hidden lg:flex")}>
                         <span className="font-medium text-[#16A34A]">
                           {est.warrantyLabel}
                         </span>
@@ -818,26 +745,24 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                 })}
               </div>
 
-              <p className="mt-3 rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] px-3.5 py-2.5 text-xs leading-relaxed text-[#475569]">
-                <strong className="font-bold text-[#0B1220]">* 40–90 хв</strong>{" "}
-                — якщо потрібна деталь уже є в майстерні. Якщо ж замовляємо
-                запчастину спеціально для вашого пристрою, ремонт займає{" "}
-                <strong className="font-semibold text-[#1338BE]">
-                  від 1 до 3 днів залежно від моделі
-                </strong>
-                .
+              <p className="mt-3 hidden lg:block rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] px-3.5 py-2.5 text-xs leading-relaxed text-[#475569]">
+                * Час вказано за наявності деталі в майстерні. Якщо її потрібно замовити, майстер уточнить строк.
               </p>
             </div>
           </div>
 
           {/* Right 4 cols: Sticky Live Estimate Summary & 1-Click Booking */}
-          <div className="lg:sticky lg:top-24 lg:col-span-4">
-            <div className="overflow-hidden rounded-[1.75rem] bg-[#0B1D6B] p-6 text-white shadow-xl">
+          <div id="repair-result" className="scroll-mt-24 lg:sticky lg:top-24 lg:col-span-4">
+            {!selectedEstimates.length ? <div className="hidden rounded-3xl bg-[#0B1D6B] p-6 text-white lg:block">
+              <MarketIcon name="repair" size={28} />
+              <h3 className="mt-4 font-display text-lg font-bold">Підсумок розрахунку</h3>
+              <p className="mt-2 text-sm">Оберіть роботи для розрахунку вартості ремонту.</p>
+            </div> : <div className="overflow-hidden rounded-[1.75rem] bg-[#0B1D6B] p-6 text-white shadow-xl">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-xs font-bold text-[#93C901]">
                   <span>Підсумок розрахунку</span>
                 </span>
-                <span className="text-xs text-white/70">Діагностика 0 ₴</span>
+                <span className="text-xs text-white/70">{timing.partner ? "Партнерський сервіс" : "Діагностика в нас 0 ₴"}</span>
               </div>
 
               <div className="mt-4 space-y-3 border-b border-white/12 pb-4">
@@ -890,17 +815,16 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                 <p className="text-xs text-white/75">
                   Орієнтовна вартість під ключ:
                 </p>
-                <p className="mt-1 font-display text-3xl font-extrabold tracking-tight text-[#93C901] tabular-nums">
+                <p className="mt-1 font-display text-xl sm:text-3xl font-extrabold tracking-tight text-[#bcf333] tabular-nums">
                   {totalEstimateSummary.priceLabel}
                 </p>
                 <p className="mt-2 text-[11px] leading-relaxed text-white/70">
-                  У суму вже входить деталь обраної якості, її доставка та
-                  робота майстра з гарантією. Точну цифру узгодимо після огляду.
+                  {hasQualitySensitiveWork && "Враховано обраний клас деталі. "}Точну ціну узгодимо після огляду.
                 </p>
                 <p className="mt-2 rounded-xl bg-white/8 px-3 py-2 text-[11px] leading-relaxed text-white/85">
-                  <strong className="text-[#93C901]">* Термін:</strong> 40–90 хв,
-                  якщо деталь є на місці. Якщо замовляємо її під вашу модель —
-                  від 1 до 3 днів.
+                  <strong className="text-[#bcf333]">{timing.duration}</strong>
+                  {timing.needsPart && " за наявності деталі. Строк постачання уточнить майстер."}
+                  {timing.partner && <span className="mt-2 block text-sm">Складну пайку виконує партнерський сервіс. Якщо відмовитеся від ремонту, діагностика в партнера може коштувати до 500 грн. У нас вона безкоштовна.</span>}
                 </p>
               </div>
 
@@ -915,7 +839,7 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/70">
                 <span className="inline-flex items-center gap-1">
-                  <IconTruck size={13} className="text-[#93C901]" />
+                  <MarketIcon name="delivery" size={13} className="text-[#93C901]" />
                   Візит у магазин або Нова Пошта
                 </span>
                 {phone && (
@@ -923,11 +847,11 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
                     href={`tel:${phone.replace(/[^\d+]/g, "")}`}
                     className="font-bold text-white hover:text-[#93C901] tabular-nums"
                   >
-                    {phone}
+                    {formatPhoneUk(phone)}
                   </a>
                 )}
               </div>
-            </div>
+            </div>}
           </div>
         </div>
         </div>
@@ -1010,6 +934,25 @@ export function RepairPageClient({ services, phone }: RepairPageClientProps) {
             </button>
           </div>
         )}
+      </section>
+      <section className={landing.conditions}>
+        <h2>Перед ремонтом</h2>
+        <details className={landing.faq}>
+          <summary>Як передати пристрій?</summary>
+          <p>Приносьте його в магазин у Березівці або надсилайте Новою поштою. Відправлення до нас оплачуєте ви. Якщо для накладної доступне «Легке повернення», повернемо безкоштовно. В інших випадках зворотну доставку теж оплачуєте ви.</p>
+        </details>
+        <details className={landing.faq}>
+          <summary>Коли залучаєте партнерський сервіс?</summary>
+          <p>Для складної пайки на платі можемо передати пристрій партнерам. Попередимо про це й погодимо умови. У нашій майстерні діагностика безкоштовна. У партнерів у разі відмови від ремонту вона може коштувати до 500 грн.</p>
+        </details>
+        <details className={landing.faq}>
+          <summary>Чи потрібен пароль?</summary>
+          <p>Щоб перевірити замінену деталь, зазвичай потрібно розблокувати пристрій. Фото й файли нам не потрібні. Пароль у заявці не вказуйте. Як надати доступ, домовтеся з майстром.</p>
+        </details>
+        <details className={landing.faq}>
+          <summary>Яка гарантія на ремонт?</summary>
+          <p>Зазвичай від 3 місяців. Строк залежить від деталі. Після потрапляння вологи чи попереднього ремонту в іншому сервісі він може бути коротшим. Умови погодимо до початку робіт.</p>
+        </details>
       </section>
     </main>
   );

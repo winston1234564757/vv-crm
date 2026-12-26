@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { careAmount, careKey, careLine, careLines } from "@/lib/care-sale";
 import { createMultiSaleAction } from "@/lib/actions/sales";
 import { createCustomer } from "@/lib/actions/customers";
 import { validatePromoCode } from "@/lib/actions/partners";
@@ -59,7 +60,7 @@ export function POSClient({
     setFixedDiscount,
     posTotals,
     cartSubtotal,
-    finalTotal,
+    finalTotal: merchandiseTotal,
     addToCart,
     updateQty,
     updatePrice,
@@ -68,6 +69,10 @@ export function POSClient({
 
   const catalog = usePOSCatalog(devices, accessories, parts, services, cart);
 
+  const [choices,setChoices] = useState<string[]>([]);
+  const care = (order?.care ?? []).filter(r=>choices.includes(careKey(r)));
+  const premium = careAmount(care);
+  const finalTotal = merchandiseTotal + (order?.courier?.fee ?? 0) + premium;
   const depositApplied = order?.deposit ?? 0;
   const amountDue = finalTotal - depositApplied;
 
@@ -83,7 +88,7 @@ export function POSClient({
   const [isSplit, setIsSplit] = useState<boolean>(false);
   const [cashAmount, setCashAmount] = useState<string>("");
   const [cardAmount, setCardAmount] = useState<string>("");
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "transfer">("cash");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "transfer">(order?.courier?.payment === "manager_link" ? "card" : "cash");
   const [cashlessChannel, setCashlessChannel] = useState<CashlessChannel>("terminal");
 
   const [promoCode, setPromoCode] = useState<string>(onlineDiscount.promoCode ?? "");
@@ -169,7 +174,8 @@ export function POSClient({
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cart.length === 0) return;
+    if (cart.length === 0 || pending) return;
+    if (premium && !window.confirm("Покупець погодив Care 365+ за "+premium.toLocaleString("uk-UA")+" грн? Загалом до сплати з урахуванням внеску "+amountDue.toLocaleString("uk-UA")+" грн. Підтверджуйте після отримання коштів.")) return;
     setPending(true);
     setActionError("");
 
@@ -188,11 +194,13 @@ export function POSClient({
       method: paymentMethod,
       cashless_channel: cashlessChannel,
       sale_type: "retail",
-      delivery_needed: false,
+      delivery_needed: !!order?.courier,
+      delivery_address: order?.courier?.address ?? null,
       partner_id: partnerId || null,
       promo_code_used: promoCode.trim() || null,
       link_device_to_customer: linkDeviceToCustomer,
       order_id: order?.id ?? null,
+      ...(care.length ? {care,care_confirmed:true} : {}),
       items: cart.map((c) => ({
         item_type: c.item_type,
         item_id: c.id,
@@ -216,13 +224,13 @@ export function POSClient({
         customer_phone:
           localCustomers.find((c) => c.id === selectedCustomerId)?.phone || "",
         seller_name: "Адміністратор",
-        items: cart.map((c) => ({
+        items: [...cart.map((c) => ({
           name: c.name,
           quantity: c.quantity,
           unit_price: c.unit_price,
           total_price: c.unit_price * c.quantity,
           item_type: c.item_type,
-        })),
+        })), ...careLines(care), ...(order?.courier?.fee ? [{name:"Доставка по Березівці", quantity:1,unit_price:order.courier.fee,total_price:order.courier.fee,item_type:"service" as const}] : [])],
         total_amount: finalTotal,
         discount: posTotals.effectiveDiscountPercent,
         deposit: depositApplied,
@@ -232,6 +240,7 @@ export function POSClient({
       });
       setSuccessSaleId(res.data.saleId);
       setCompletedOrderNo(order?.order_no ?? null);
+      setChoices([]);
       clearCart();
       setFixedDiscount(0);
       setNotes("");
@@ -307,6 +316,20 @@ export function POSClient({
           finalTotal={finalTotal}
           clearCart={clearCart}
           order={order}
+          careCost={premium}
+          careOptions={order?.care?.length ? <fieldset disabled={pending} className="space-y-2 rounded-xl border border-border bg-surface p-3">
+            <legend className="font-semibold">Запит Care 365+</legend>
+            <p className="text-xs">Оберіть лише захист, який покупець погодив до видачі. Ціна фіксована.</p>
+            {order.care.map(r=><label key={careKey(r)} className="flex cursor-pointer items-center gap-2 py-2 text-sm">
+              <input type="checkbox" checked={choices.includes(careKey(r))} className="size-5 shrink-0 accent-accent"
+                onChange={e=>{
+                  const checked=e.target.checked;
+                  setChoices(prev=>checked ? [...prev,careKey(r)] : prev.filter(k=>k!==careKey(r)));
+                  setCashAmount("");setCardAmount("");
+                }}/>
+              <span>{careLine(r)} · {r.price.toLocaleString("uk-UA")} грн</span>
+            </label>)}
+          </fieldset> : null}
           orderUnmatched={prefill?.unmatched ?? []}
           depositApplied={depositApplied}
           amountDue={amountDue}

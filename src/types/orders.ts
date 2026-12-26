@@ -11,15 +11,19 @@ export type OrderItemType = "device" | "accessory" | "part" | "service";
 
 export type OrderStatus =
   | "new"
+  | "confirmed"
   | "ordered"
   | "arrived"
   | "ready"
+  | "shipped"
+  | "at_pickup"
   | "completed"
   | "cancelled";
 
 export type OrderSource = "admin" | "storefront";
 
-export type OrderDeliveryMethod = "pickup" | "nova_poshta";
+export type OrderDeliveryMethod = "pickup" | "nova_poshta" | "berezivka";
+export type CourierPayment = "courier_cash" | "manager_link";
 
 export type PreferredMessenger = "telegram" | "viber" | "whatsapp" | "call";
 
@@ -42,6 +46,13 @@ export interface ClientOrderItem extends OrderItemInput {
 }
 
 export interface ClientOrder {
+  shop_care_paid?: import("@/lib/care-request").RequestedCare[] | null;
+  shop_care_requests?: import("@/lib/care-request").RequestedCare[] | null;
+  shop_reservation?: "pickup" | "extended" | "delivery" | null;
+  shop_hold_until?: string | null;
+  shop_np_free?: boolean | null;
+  shop_delivery_threshold?: number | null;
+  shop_local_fee?: number | null;
   id: string;
   order_no: string;
   public_token: string;

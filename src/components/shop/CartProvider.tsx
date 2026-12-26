@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { useCareRequests } from "./useCareRequests";
 import { useShopDraft } from "./useShopDraft";
 import { verifyPromoCodeAction } from "@/lib/actions/shop";
 import {
@@ -23,6 +24,9 @@ import {
   parseStoredCart,
   parseStoredPromo,
   removeCartItem,
+  reviewCart,
+  type StockSnapshot,
+  subtractPurchasedItems,
   updateCartItemQty,
   type CartItem,
   type CartItemType,
@@ -43,6 +47,7 @@ import type {
 } from "@/types/shop";
 
 export interface RepairBookingPreset {
+  calculator?: import("@/lib/repair-booking").RepairCalculation;
   deviceCategoryLabel?: string;
   brand?: string;
   deviceModel?: string;
@@ -58,7 +63,6 @@ export interface CartContextValue {
   totalItems: number;
   subtotal: number;
   hydrated: boolean;
-  crossSellPool: PublicShopAccessory[];
   bundles: PublicShopBundleRule[];
   freeShippingThreshold: number;
   appliedPromo: ValidatedPromoOffer | null;
@@ -69,7 +73,7 @@ export interface CartContextValue {
   pricingBreakdown: CartPricingBreakdown;
   freeShippingProgress: FreeShippingProgress;
   addDevice: (device: PublicShopDevice) => void;
-  addAccessory: (acc: PublicShopAccessory, qty?: number) => void;
+  addAccessory: (acc: PublicShopAccessory, qty?: number, expected?: number) => void;
   updateQty: (itemType: CartItemType, itemId: string, nextQty: number) => void;
   removeItem: (itemType: CartItemType, itemId: string) => void;
   clearCart: () => void;
@@ -201,16 +205,86 @@ function updateStoredCart(updater: (prev: CartItem[]) => CartItem[]): void {
 
 const emptySubscribe = () => () => {};
 
+function storeCartPromo(value: ValidatedPromoOffer | null) {
+  if (value) promoStore.writeRaw(JSON.stringify(value));
+  else promoStore.clearRaw();
+}
+
+export function acceptCatalogPrices(stock: Map<string, StockSnapshot>) {
+  updateStoredCart(current => {
+    const review = reviewCart(current, stock);
+    return review.conflicts.length ? current : review.revised;
+  });
+}
+
+export function completePurchase(purchased: CartItem[], cartPromo?: ValidatedPromoOffer | null) {
+  updateStoredCart(current => subtractPurchasedItems(current, purchased));
+  if (cartPromo && parseStoredPromo(promoStore.getSnapshot())?.code === cartPromo.code) {
+    promoStore.clearRaw();
+  }
+}
+
+export function usePromoControls(items: CartItem[], store: (promo: ValidatedPromoOffer | null) => void) {
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
+
+  const clearPromoCode = useCallback(() => {
+    store(null);
+    setPromoError(null);
+  }, [store]);
+
+  const applyPromoCode = useCallback(
+    async (rawCode: string): Promise<boolean> => {
+      const trimmed = rawCode.trim();
+      if (!trimmed) {
+        setPromoError("Введіть промокод");
+        return false;
+      }
+
+      setIsApplyingPromo(true);
+      setPromoError(null);
+
+      try {
+        const res = await verifyPromoCodeAction({
+          code: trimmed,
+          items: items.map((item) => ({
+            item_type: item.item_type,
+            item_id: item.item_id,
+            quantity: item.quantity,
+          })),
+        });
+
+        if (res.success && res.data) {
+          store(res.data);
+          setPromoError(null);
+          return true;
+        }
+
+        setPromoError(res.error ?? INVALID_PROMO_FALLBACK);
+        return false;
+      } catch {
+        setPromoError("Не вдалося перевірити промокод. Спробуйте ще раз.");
+        return false;
+      } finally {
+        setIsApplyingPromo(false);
+      }
+    },
+    [items, store],
+  );
+
+  return { promoError, isApplyingPromo, applyPromoCode, clearPromoCode };
+}
+
 interface CartProviderProps {
   children: ReactNode;
-  crossSellPool?: PublicShopAccessory[];
+  categoryLookup: Record<string, string>;
   bundles?: PublicShopBundleRule[];
   freeShippingThreshold?: number;
 }
 
 export function CartProvider({
   children,
-  crossSellPool = [],
+  categoryLookup,
   bundles = [],
   freeShippingThreshold = 0,
 }: CartProviderProps) {
@@ -239,77 +313,40 @@ export function CartProvider({
   const [externalOverlays, setExternalOverlays] = useState<Set<ShopOverlayId>>(
     () => new Set(),
   );
-  const [promoError, setPromoError] = useState<string | null>(null);
-  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
-
   const addDevice = useCallback((device: PublicShopDevice) => {
     updateStoredCart((prev) => addItemToCart(prev, deviceToCartCandidate(device), 1));
   }, []);
 
-  const addAccessory = useCallback((acc: PublicShopAccessory, qty = 1) => {
-    updateStoredCart((prev) => addItemToCart(prev, accessoryToCartCandidate(acc), qty));
+  const addAccessory = useCallback((acc: PublicShopAccessory, qty = 1, expected = 0) => {
+    updateStoredCart(prev => {
+      // The same tap may arrive twice before React paints the cart state.
+      const current = prev.find(line => line.item_type === "accessory" && line.item_id === acc.id);
+      if ((current?.quantity ?? 0) !== expected || expected + qty > acc.stock) return prev;
+      return addItemToCart(prev, accessoryToCartCandidate(acc), qty);
+    });
   }, []);
 
+  const {forget} = useCareRequests();
   const updateQty = useCallback(
     (itemType: CartItemType, itemId: string, nextQty: number) => {
+      if (nextQty <= 0) forget([{item_type:itemType,item_id:itemId}]);
       updateStoredCart((prev) => updateCartItemQty(prev, itemType, itemId, nextQty));
     },
-    [],
+    [forget],
   );
 
   const removeItem = useCallback((itemType: CartItemType, itemId: string) => {
+    forget([{item_type:itemType,item_id:itemId}]);
     updateStoredCart((prev) => removeCartItem(prev, itemType, itemId));
-  }, []);
+  }, [forget]);
 
-  const clearPromoCode = useCallback(() => {
-    promoStore.clearRaw();
-    setPromoError(null);
-  }, []);
+  const { promoError, isApplyingPromo, applyPromoCode, clearPromoCode } = usePromoControls(items, storeCartPromo);
 
   const clearCart = useCallback(() => {
+    forget(items);
     updateStoredCart(() => []);
-    promoStore.clearRaw();
-    setPromoError(null);
-  }, []);
-
-  const applyPromoCode = useCallback(
-    async (rawCode: string): Promise<boolean> => {
-      const trimmed = rawCode.trim();
-      if (!trimmed) {
-        setPromoError("Введіть промокод");
-        return false;
-      }
-
-      setIsApplyingPromo(true);
-      setPromoError(null);
-
-      try {
-        const res = await verifyPromoCodeAction({
-          code: trimmed,
-          items: items.map((item) => ({
-            item_type: item.item_type,
-            item_id: item.item_id,
-            quantity: item.quantity,
-          })),
-        });
-
-        if (res.success && res.data) {
-          promoStore.writeRaw(JSON.stringify(res.data));
-          setPromoError(null);
-          return true;
-        }
-
-        setPromoError(res.error ?? INVALID_PROMO_FALLBACK);
-        return false;
-      } catch {
-        setPromoError("Не вдалося перевірити промокод. Спробуйте ще раз.");
-        return false;
-      } finally {
-        setIsApplyingPromo(false);
-      }
-    },
-    [items],
-  );
+    clearPromoCode();
+  }, [clearPromoCode, forget, items]);
 
   const openCart = useCallback(() => router.push("/shop/cart"), [router]);
   const closeCart = useCallback(() => router.push("/shop/catalog"), [router]);
@@ -342,15 +379,6 @@ export function CartProvider({
 
   const totals = useMemo(() => getCartTotals(items), [items]);
 
-  const categoryLookup = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const acc of crossSellPool) {
-      if (acc.id && acc.type) {
-        map[acc.id] = acc.type;
-      }
-    }
-    return map;
-  }, [crossSellPool]);
 
   const pricingBreakdown = useMemo(
     () =>
@@ -376,7 +404,6 @@ export function CartProvider({
       totalItems: totals.totalItems,
       subtotal: totals.subtotal,
       hydrated,
-      crossSellPool,
       bundles,
       freeShippingThreshold,
       appliedPromo,
@@ -409,7 +436,6 @@ export function CartProvider({
       totals.totalItems,
       totals.subtotal,
       hydrated,
-      crossSellPool,
       bundles,
       freeShippingThreshold,
       appliedPromo,

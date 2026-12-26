@@ -30,7 +30,8 @@ describe("Shop public DTO projection", () => {
       id: "d1",
       type: "phone",
       brand: "Apple",
-      care_installation_id: null,
+      trade_in_enabled: false,
+      care_installation_id: "internal-installation-id",
       model: "iPhone 15 Pro",
       storage: "256GB",
       ram: "8GB",
@@ -43,6 +44,7 @@ describe("Shop public DTO projection", () => {
       battery_health: 96,
       condition_grade: "perfect",
       condition_description: "Без подряпин",
+      public_condition: [{ part: "screen", state: "intact", note: "", photos: ["https://example.com/1.jpg", "https://example.com/private.jpg"] }],
       original_box: true,
       accessories_included: "Кабель USB-C",
       warranty_months: 3,
@@ -51,7 +53,13 @@ describe("Shop public DTO projection", () => {
       promo_badge: null,
       is_featured: false,
       description: "Ідеальний стан",
-      photo_urls: ["https://example.com/1.jpg"],
+      photo_urls: [
+        "https://example.com/crm_media/devices/48025073-b1c4-4f17-854c-091d37bb2f4e.png?rev=1",
+        "https://example.com/crm_media/devices/mobimarket-diag-report.png",
+        "https://example.com/DIAG-CERT-abc123.png?download=1",
+        "https://example.com/diag%2Dcert%2Dfile.png",
+        "https://example.com/1.jpg",
+      ],
       status: "in_stock",
       created_at: "2026-11-10T10:00:00Z",
       updated_at: "2026-11-11T10:00:00Z",
@@ -77,6 +85,14 @@ describe("Shop public DTO projection", () => {
     };
 
     const dto = sanitizeShopDevice(raw);
+    expect(dto.photo_urls).toEqual(["https://example.com/1.jpg"]);
+    expect(dto.findings?.[0]?.photos).toEqual(["https://example.com/1.jpg"]);
+    expect(dto).not.toHaveProperty("public_condition");
+    const sold = sanitizeShopDevice({ ...raw, status: "sold" });
+    expect(sold.photo_urls).toEqual([]);
+    expect(sold.findings).toBeUndefined();
+    expect(sold.condition_description).toBeNull();
+    expect(sold.description).toBeNull();
 
     expect(dto).not.toHaveProperty("cost_price");
     expect(dto).not.toHaveProperty("imei");
@@ -89,12 +105,13 @@ describe("Shop public DTO projection", () => {
     expect(dto).not.toHaveProperty("warehouse_location");
     expect(dto).not.toHaveProperty("sku");
     expect(dto).not.toHaveProperty("is_visible");
+    expect(dto).not.toHaveProperty("care_installation_id");
 
     expect(dto).toEqual({
+      findings: [{ part: "screen", state: "intact", note: "", photos: ["https://example.com/1.jpg"] }],
       id: "d1",
       type: "phone",
       brand: "Apple",
-      care_installation_id: null,
       model: "iPhone 15 Pro",
       storage: "256GB",
       ram: "8GB",
@@ -251,6 +268,15 @@ describe("Shop public DTO projection", () => {
     expect(contacts).not.toHaveProperty("footer_text");
     expect(contacts).not.toHaveProperty("printer");
     expect(contacts).not.toHaveProperty("finance_reinvest_fund");
+  });
+
+  it("keeps CRM demo values out of public contact links", () => {
+    const fallback = parsePublicShopContacts([]);
+    expect(fallback).toMatchObject({shop_name:"МобіМаркет",address:"",phone:"+380 96 795 34 88"});
+    for(const phone of ["+380 99 999 9999","0999999999","invalid",""]) {
+      const card=parsePublicShopContacts([{key:"receipt_settings",value:{phone,address:"м. Київ, вул. Хрещатик 1"}}]);
+      expect(card).toEqual(fallback);
+    }
   });
 
   it("projects safe banner fields, strips is_active, and blocks unsafe URLs", () => {

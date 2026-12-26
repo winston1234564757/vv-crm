@@ -1,3 +1,5 @@
+import {publicListing} from "../shop-listing";
+import {DEFAULT_SHOP_FILTER_STATE,filterShopDevices} from "../shop-filters";
 import { describe, expect, it } from "vitest";
 import { searchPublicShopCatalog } from "@/lib/shop-search";
 import type {
@@ -325,12 +327,32 @@ describe("searchPublicShopCatalog", () => {
 
     const svcResult = searchPublicShopCatalog(SAMPLE_CATALOG, "динаміків")[0];
     expect(svcResult?.kind).toBe("service");
-    expect(svcResult?.href).toMatch(/^\/shop\?tab=services&q=/);
-    const parsedUrl = new URL(svcResult!.href, "https://example.com");
-    expect(parsedUrl.pathname).toBe("/shop");
-    expect(parsedUrl.searchParams.get("tab")).toBe("services");
-    expect(parsedUrl.searchParams.get("q")).toBe(
-      "Чистка динаміків та роз'ємів",
-    );
+    expect(svcResult?.href).toBe("/shop/repair/booking?service=svc-2");
+  });
+});
+
+describe("listing and autocomplete consistency",()=>{
+  const redmi=makeDevice({id:"redmi",brand:"Xiaomi",model:"Redmi Note 12 Pro",storage:"128 GB"});
+  const galaxy=makeDevice({id:"sam",brand:"Samsung",model:"Galaxy A54 5G"});
+  const devices=[redmi,galaxy];
+  it.each([["редмі ноут 12","redmi"],["rn12pro","redmi"],["рн 12 128гб","redmi"],
+    ["самсунг а54","sam"],["galaxy A 54","sam"],["Samsung S54",null],["редмі 13",null]])(
+    "matches %s in both places",(q,id)=>{
+      const expected=id?[id]:[];
+      expect(searchPublicShopCatalog({devices,accessories:[],services:[]},q!).map(row=>row.id)).toEqual(expected);
+      expect(filterShopDevices(devices,{...DEFAULT_SHOP_FILTER_STATE,q:q!}).map(row=>row.id)).toEqual(expected);
+    });
+  it("keeps a service in a busy category",()=>{
+    const accessories=Array.from({length:10},(_,idx)=>makeAccessory({id:"case"+idx,name:"Redmi "+idx}));
+    const services=[makeService({name:"Заміна скла Redmi"})];
+    const results=searchPublicShopCatalog({devices,accessories,services},"redmi");
+    expect(results).toHaveLength(8);
+    expect(new Set(results.map(item=>item.kind))).toEqual(new Set(["device","accessory","service"]));
+  });
+  it("only restores approved listing URLs",()=>{
+    expect(publicListing("//another.example/","q=test")).toBeNull();
+    expect(publicListing("/shop/catalog","tab=all&token=private&q=test&view=grid&sort=price_asc"))
+      .toBe("/shop/catalog?tab=all&q=test&sort=price_asc&view=grid");
+    expect(publicListing("/shop/accessories","returnTo=https://example.com&view=unknown")).toBe("/shop/accessories");
   });
 });

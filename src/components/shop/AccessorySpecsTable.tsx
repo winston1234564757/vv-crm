@@ -33,7 +33,7 @@ function buildAccessorySpecRows(accessory: PublicShopAccessory): SpecRow[] {
       value: accessory.screen_size?.trim() || null,
     },
     {
-      label: "Вхідний роз'єм / Живлення",
+      label: /bluetooth|бездротові/i.test(fullSpecs.connector_in ?? "") ? "Підключення" : "Вхідний роз'єм / Живлення",
       value: fullSpecs.connector_in,
     },
     {
@@ -56,7 +56,7 @@ function buildAccessorySpecRows(accessory: PublicShopAccessory): SpecRow[] {
       label: "Максимальна потужність",
       value:
         fullSpecs.power_watts !== null && fullSpecs.power_watts > 0
-          ? `${fullSpecs.power_watts} Вт (Fast Charge)`
+          ? `${fullSpecs.power_watts} Вт`
           : null,
     },
     {
@@ -106,34 +106,44 @@ export function AccessorySpecsTable({ accessory }: AccessorySpecsTableProps) {
   }
 
   return (
-    <section
-      aria-labelledby="accessory-specs-heading"
-      className="card overflow-hidden"
-    >
-      <div className="border-b border-border-subtle px-5 py-4 sm:px-6">
+    <section aria-labelledby="accessory-specs-heading" className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2
           id="accessory-specs-heading"
-          className="font-display text-lg font-semibold tracking-tight text-ink"
+          className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
         >
           Характеристики та сумісність
         </h2>
+        <span className="text-xs font-medium text-[#475569]">
+          Звірте модель і роз’єми перед покупкою
+        </span>
       </div>
 
-      <dl className="divide-y divide-border-subtle">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="grid grid-cols-1 gap-1 px-5 py-3 sm:grid-cols-12 sm:gap-4 sm:px-6"
-          >
-            <dt className="text-xs font-medium text-muted sm:col-span-5 sm:text-sm">
-              {row.label}
-            </dt>
-            <dd className="text-sm font-medium text-ink sm:col-span-7">
-              {row.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mm-bezel">
+        <div className="mm-bezel-core overflow-hidden">
+          <dl className="grid grid-cols-1 divide-y divide-[#DDE4F0] md:grid-cols-2 md:divide-y-0">
+            {rows.map((row, idx) => (
+              <div
+                key={row.label}
+                className={`flex items-baseline justify-between gap-4 px-5 py-3.5 sm:px-6 ${
+                  idx >= 2 ? "md:border-t md:border-[#DDE4F0]" : ""
+                } ${idx % 2 === 0 ? "md:border-r md:border-[#DDE4F0]" : ""}`}
+              >
+                <dt className="text-sm text-[#475569]">{row.label}</dt>
+                <dd className="text-right text-sm font-semibold text-[#0B1220] tabular-nums">
+                  {row.value}
+                </dd>
+              </div>
+            ))}
+            {rows.length % 2 === 1 && rows.length > 1 && (
+              <div
+                aria-hidden="true"
+                className="hidden md:block md:border-t md:border-[#DDE4F0] md:bg-[#F6F8FC]/40"
+              />
+            )}
+          </dl>
+        </div>
+      </div>
     </section>
   );
 }

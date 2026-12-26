@@ -38,6 +38,16 @@ const order = (items: CheckoutOrder["items"], deposit = 101): CheckoutOrder => (
 });
 
 describe("prefillFromOrder", () => {
+  it("видає зарезервовану позицію за ID попри перейменування і збіг назви", () => {
+    const ordered = order([{ item_type: "accessory", item_id: "acc-2", item_name: accessory().name, unit_price: 320, quantity: 1 }]);
+    const { cart } = prefillFromOrder(ordered, catalogs({
+      accessories: [accessory(), accessory({ id: "acc-2", name: "Нова назва" })],
+    }));
+    expect(cart[0].id).toBe("acc-2");
+    expect(cart[0].unit_price).toBe(320);
+    expect(prefillFromOrder(ordered, catalogs())).toEqual({ cart: [], unmatched: [accessory().name] });
+  });
+
   it("бере ціну з замовлення, а собівартість зі складу", () => {
     const { cart, unmatched } = prefillFromOrder(
       order([

@@ -1,9 +1,11 @@
 "use client";
 
+import card from "./AccessoryCard.module.css";
+import { MarketIcon } from "./MarketIcon";
 import { useId, useState } from "react";
 import { ShopImage as Image } from "@/components/shop/ShopImage";
 import Link from "next/link";
-import { IconAccessory, IconCheck, IconPurchase } from "@/components/icons";
+import { IconCheck } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { HeartGlyph } from "@/components/shop/HeartGlyph";
 import { useWishlist } from "@/components/shop/WishlistProvider";
@@ -20,9 +22,10 @@ import type { PublicShopAccessory } from "@/types/shop";
 
 interface AccessoryCardProps {
   accessory: PublicShopAccessory;
+  recommendation?: string;
 }
 
-export function AccessoryCard({ accessory }: AccessoryCardProps) {
+export function AccessoryCard({ accessory, recommendation }: AccessoryCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const outOfStockHintId = useId();
   const { items, hydrated, addAccessory, openCart } = useCart();
@@ -49,7 +52,11 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
     : undefined;
 
   const marketingName = formatMarketingAccessoryName(accessory);
+  const compactName = marketingName.replace(/^(?:Портативна батарея|Портативний ЗП(?: Power Bank)?|Power Bank)\s+/iu, "Павербанк ");
   const fullSpecs = extractFullAccessorySpecs(accessory);
+  const shortName = accessory.type === "powerbank" && fullSpecs.capacity_mah
+    ? compactName.replace(/\b\d{1,3}\s?\d{3}\s*mAh\b/i, "").replace(/\s+/g, " ").trim()
+    : compactName;
 
   const shouldSplitCompatModel =
     accessory.type === "screen_protector" || accessory.type === "case";
@@ -68,10 +75,10 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
     techSpecs.push("Блок + кабель");
   }
   if (fullSpecs.power_watts !== null && fullSpecs.power_watts > 0) {
-    techSpecs.push(`${fullSpecs.power_watts}W`);
+    techSpecs.push(`${fullSpecs.power_watts} Вт`);
   }
   if (fullSpecs.capacity_mah !== null && fullSpecs.capacity_mah > 0) {
-    techSpecs.push(`${fullSpecs.capacity_mah.toLocaleString("uk-UA")} mAh`);
+    techSpecs.unshift(`${fullSpecs.capacity_mah.toLocaleString("uk-UA")} мА·год`);
   }
   if (
     fullSpecs.connector_in &&
@@ -98,24 +105,28 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
     techSpecs.push(fullSpecs.compat_model);
   }
 
+  const facts = techSpecs.filter(value => !shortName.toLowerCase().replace(/\s/g, "").includes(
+    value.toLowerCase().replace(/\s/g, "").replace("вт", "w"),
+  )).slice(0, 2);
   return (
-    <article className="mm-bezel mm-product-card group flex h-full min-w-0 flex-col">
+    <article className={cn("mm-bezel mm-product-card group flex h-full min-w-0 flex-col", card.tile, recommendation && card.row)}>
       <div className="mm-bezel-core flex h-full flex-col overflow-hidden p-2 sm:p-3">
-        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-[#F1F3F6] sm:aspect-[4/5]">
+        <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-white ring-1 ring-[#edf1fa]">
           <Link href={href} className="relative block h-full w-full">
             {primaryPhoto && !imgFailed ? (
               <Image
                 src={primaryPhoto}
+                showLoadingMark
                 alt={marketingName}
                 fill
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                sizes={recommendation ? "(max-width: 639px) 25vw, (max-width: 1023px) 50vw, 33vw" : "(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"}
+                className="object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                 onError={() => setImgFailed(true)}
               />
             ) : (
               <div className="relative flex h-full w-full flex-col items-center justify-center gap-2.5 overflow-hidden bg-[#F1F3F6] px-3 pb-4 pt-9 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-xl text-[#64748B] sm:h-16 sm:w-16">
-                  <IconAccessory size={28} />
+                  <MarketIcon name="accessory" size={28} />
                 </span>
                 <span className="text-xs font-bold text-[#0B1220]">{typeSpec.label}</span>
               </div>
@@ -161,12 +172,12 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
         </div>
 
         <div className="flex flex-1 flex-col px-1.5 pb-1.5 pt-2.5 sm:px-1 sm:pb-1 sm:pt-3.5">
-          <div className="flex items-center justify-between gap-1.5 text-[11px] font-medium text-[#475569] sm:gap-2 sm:text-xs">
-            <span className="truncate">{typeSpec.label}</span>
+          <div className="mm-card-meta flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-medium text-[#475569] sm:gap-2 sm:text-xs">
+            {recommendation && <span className="text-[#1338BE] font-semibold">{recommendation}</span>}
             <span
               className={cn(
                 "shrink-0",
-                isInStock ? "font-semibold text-[#16A34A]" : "text-[#DC2626]",
+                isInStock ? "rounded-full bg-[#f1f8dc] px-1.5 py-0.5 font-semibold text-[#35630b]" : "text-[#DC2626]",
               )}
             >
               {isInStock ? "В наявності" : "Немає"}
@@ -179,34 +190,34 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
           >
             {titlePrefix && titleModel ? (
               <>
-                <span className="block truncate text-[11.5px] font-semibold leading-snug text-[#475569] sm:text-xs">
+                <span className="block text-[11.5px] font-semibold leading-snug text-[#475569] sm:text-xs">
                   {titlePrefix}
                 </span>
-                <span className="mt-0.5 block line-clamp-2 font-display text-[13.5px] font-bold leading-snug text-[#0B1220] transition-colors group-hover:text-[#1338BE] sm:text-[16px]">
+                <span className="mt-0.5 block font-display text-[13.5px] font-bold leading-snug text-[#0B1220] transition-colors group-hover:text-[#1338BE] sm:text-[16px]">
                   {titleModel}
                 </span>
               </>
             ) : (
-              <span className="block line-clamp-3 font-display text-[13.5px] font-bold leading-snug text-[#0B1220] transition-colors group-hover:text-[#1338BE] sm:text-[16px]">
-                {marketingName}
+              <span className="block font-display text-[13.5px] font-bold leading-snug text-[#0B1220] transition-colors group-hover:text-[#1338BE] sm:text-[16px]">
+                {shortName}
               </span>
             )}
           </Link>
 
-          {techSpecs.length > 0 ? (
-            <p className="mt-1 min-h-8 text-xs font-medium leading-relaxed text-[#475569] sm:mt-1.5 sm:text-[13px]">
-              {techSpecs.join(" · ")}
-            </p>
+          {facts.length > 0 ? (
+            <ul className="mm-specs">
+              {facts.map((value,index) => <li key={index}>{value}</li>)}
+            </ul>
           ) : null}
 
-          <div className="mt-auto flex flex-col items-stretch gap-2.5 pt-3 xl:flex-row xl:items-end xl:justify-between xl:gap-2 sm:pt-4">
+          <div className="mm-card-price mt-auto flex flex-col items-stretch gap-2.5 pt-3 xl:flex-row xl:items-end xl:justify-between xl:gap-2 sm:pt-4">
             <div className="min-w-0">
               {hasDiscount && accessory.old_price !== null ? (
                 <div className="text-[11px] font-medium text-[#64748B] line-through tabular-nums sm:text-xs">
                   {uah(accessory.old_price)}
                 </div>
               ) : null}
-              <div className="font-display text-lg font-bold tracking-tight text-[#0B1220] tabular-nums sm:text-xl">
+              <div className="font-display text-lg font-bold tracking-tight text-[#0b1d6b] tabular-nums sm:text-xl">
                 {uah(accessory.price)}
               </div>
             </div>
@@ -218,17 +229,17 @@ export function AccessoryCard({ accessory }: AccessoryCardProps) {
                 className="inline-flex h-11 min-w-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#F1F8DC] px-3.5 text-[13px] font-bold text-[#0B1220] ring-1 ring-[#93C901]/40 transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#93C901] active:scale-[0.97] cursor-pointer sm:h-11 xl:w-auto sm:px-4"
               >
                 <span className="text-[#16A34A]"><IconCheck size={15} /></span>
-                <span>У кошику ({cartItem.quantity})</span>
+                <span>У кошику · {cartItem.quantity}</span>
               </button>
             ) : isInStock ? (
               <button
                 type="button"
                 onClick={() => addAccessory(accessory)}
-                aria-label={`Купити ${accessory.name}`}
+                aria-label={`У кошик · ${accessory.name}`}
                 className="inline-flex h-11 min-w-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#1338BE] px-3.5 text-[13px] font-semibold text-white transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#0B5FFF] hover:shadow-[0_8px_20px_-6px_rgba(19,56,190,0.45)] active:scale-[0.97] cursor-pointer sm:h-11 xl:w-auto sm:px-4"
               >
-                <IconPurchase size={15} />
-                <span>Купити</span>
+                <MarketIcon name="bag" size={15} />
+                <span>У кошик</span>
               </button>
             ) : (
               <div>

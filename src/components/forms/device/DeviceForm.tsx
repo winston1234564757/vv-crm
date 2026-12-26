@@ -26,12 +26,18 @@ export function DeviceForm({ onSuccess, device, parts = [], safes = [], register
   const form = useDeviceForm({ onSuccess, device, parts });
   const formRef = useRef<HTMLFormElement>(null);
 
+  const [photos, setPhotos] = useState<string[]>(() => device.photo_urls ?? []);
+  const [uploading, setUploading] = useState(false);
   const isEdit = !!device.id;
   const [costAdjustmentModalOpen, setCostAdjustmentModalOpen] = useState(false);
   const [pendingAdjustment, setPendingAdjustment] = useState<{ oldCost: number; newCost: number } | null>(null);
   const [adjustmentData, setAdjustmentData] = useState<CostAdjustmentData | null>(null);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    if (uploading) {
+      e.preventDefault();
+      return;
+    }
     if (isEdit && adjustmentData === null) {
       const formData = new FormData(e.currentTarget);
       const newCost = Number(formData.get("cost_price")) || 0;
@@ -100,11 +106,11 @@ export function DeviceForm({ onSuccess, device, parts = [], safes = [], register
           state={form.state}
         />
 
-        <DeviceFormPhotos device={device} />
+        <DeviceFormPhotos photos={photos} setPhotos={setPhotos} isUploading={uploading} setIsUploading={setUploading} />
 
         <DeviceFormSource device={device} safes={safes} registers={registers} />
 
-        <DeviceFormCondition device={device} />
+        <DeviceFormCondition device={device} photos={photos} />
 
         <DeviceFormRepair
           device={device}
@@ -130,7 +136,7 @@ export function DeviceForm({ onSuccess, device, parts = [], safes = [], register
           parts={parts}
         />
 
-        <DeviceFormSubmit pending={form.pending} device={device} />
+        <DeviceFormSubmit pending={form.pending || uploading} device={device} />
       </form>
 
       {costAdjustmentModalOpen && pendingAdjustment && (

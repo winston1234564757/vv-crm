@@ -11,11 +11,12 @@ import {
   type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
+import { ShopImage as Image } from "./ShopImage";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { IconAccessory, IconClose, IconDevice, IconSearch, IconRepair, IconSpinner } from "@/components/icons";
+import { MarketIcon } from "./MarketIcon";
+import { IconClose, IconSpinner } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { useOverlay } from "@/components/ui/useOverlay";
 import { cn } from "@/lib/utils/cn";
@@ -150,11 +151,11 @@ function SearchResultThumbnail({
     return (
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border-subtle bg-bg text-faint">
         {kind === "device" ? (
-          <IconDevice size={18} />
+          <MarketIcon name="phone" size={18} />
         ) : kind === "accessory" ? (
-          <IconAccessory size={18} />
+          <MarketIcon name="accessory" size={18} />
         ) : (
-          <IconRepair size={18} />
+          <MarketIcon name="repair" size={18} />
         )}
       </span>
     );
@@ -176,10 +177,12 @@ function SearchResultThumbnail({
 
 function SearchResultRow({
   item,
+  optionId,
   highlighted,
   onSelect,
 }: {
   item: ShopSearchResultItem;
+  optionId: string;
   highlighted?: boolean;
   onSelect: () => void;
 }) {
@@ -193,13 +196,14 @@ function SearchResultRow({
 
   return (
     <Link
+      id={optionId}
       href={item.href}
       onClick={onSelect}
       role="option"
       aria-selected={Boolean(highlighted)}
       className={cn(
         "flex items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2 transition-colors",
-        highlighted ? "bg-hover" : "hover:bg-hover",
+        highlighted ? "bg-[#eef3ff] ring-1 ring-inset ring-[#1338be]" : "hover:bg-hover",
       )}
     >
       <SearchResultThumbnail
@@ -210,12 +214,14 @@ function SearchResultRow({
       />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-ink">{item.title}</p>
-        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-          <span className="truncate">
-            {item.subtitle || item.categoryLabel}
-          </span>
-          <span aria-hidden="true">·</span>
+        <p className="break-words text-sm font-semibold text-ink">{item.title}</p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+          {(!item.subtitle || !item.title.includes(item.subtitle)) && (
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {item.subtitle || item.categoryLabel}
+            </span>
+          )}
+
           <span
             className={cn(
               "shrink-0 font-medium",
@@ -233,7 +239,7 @@ function SearchResultRow({
 
       <div className="shrink-0 text-right">
         <p className="font-display text-sm font-bold text-ink tabular-nums">
-          {uah(item.price)}
+          {item.kind==="service" && !item.price ? "Уточнимо" : uah(item.price)}
         </p>
         {hasOldPrice && item.old_price !== null ? (
           <p className="text-[11px] text-faint line-through tabular-nums">
@@ -245,13 +251,21 @@ function SearchResultRow({
   );
 }
 
+const groups = {
+  device: {title:"Техніка",icon:"phone"},
+  accessory: {title:"Аксесуари",icon:"accessory"},
+  service: {title:"Ремонт",icon:"repair"},
+} as const;
+
 interface SearchState {
+  query?:string;
+  attempt?:number;
   items: ShopSearchResultItem[];
   isLoading: boolean;
   error: string | null;
 }
 
-function useDebouncedShopSearch(query: string): SearchState {
+function useDebouncedShopSearch(query: string, attempt:number): SearchState {
   const trimmed = query.trim();
   const [state, setState] = useState<SearchState>({
     items: [],
@@ -266,7 +280,7 @@ function useDebouncedShopSearch(query: string): SearchState {
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setState((prev) => ({ ...prev, isLoading: true, error: null }));
+
       try {
         const res = await fetch(`/api/shop/search?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
@@ -279,12 +293,13 @@ function useDebouncedShopSearch(query: string): SearchState {
           ? (payload.items as ShopSearchResultItem[])
           : [];
         if (!controller.signal.aborted) {
-          setState({ items, isLoading: false, error: null });
+          const sections = [...new Set(items.map(item=>item.kind))];
+          setState({query:trimmed,attempt,items:sections.flatMap(kind=>items.filter(item=>item.kind===kind)),isLoading:false,error:null});
         }
       } catch (err) {
         if (controller.signal.aborted) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setState({
+        setState({query:trimmed,attempt,
           items: [],
           isLoading: false,
           error: "Не вдалося виконати пошук. Спробуйте ще раз.",
@@ -296,13 +311,13 @@ function useDebouncedShopSearch(query: string): SearchState {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed]);
+  }, [trimmed,attempt]);
 
   if (trimmed.length < MIN_QUERY_LENGTH) {
     return { items: [], isLoading: false, error: null };
   }
 
-  return state;
+  return state.query===trimmed && state.attempt===attempt ? state : {items:[],isLoading:true,error:null};
 }
 
 interface QuickChip {
@@ -310,15 +325,40 @@ interface QuickChip {
   href: string;
 }
 
+const DEVICE_CHIP_LABELS: Record<string, string> = {
+  phone: "Смартфони",
+  laptop: "Ноутбуки",
+  tablet: "Планшети",
+  watch: "Смарт-годинники",
+  smartwatch: "Смарт-годинники",
+  audio: "Аудіо",
+};
+
+const ACCESSORY_CHIP_LABELS: Record<string, string> = {
+  screen_protector: "Скло та плівки",
+  charger: "Зарядні пристрої",
+  cable: "Кабелі",
+  powerbank: "Павербанки",
+  case: "Чохли",
+};
+
 function buildQuickChips(navCategories?: ShopNavigationCategories): QuickChip[] {
   const chips: QuickChip[] = [];
 
   if (navCategories) {
     for (const item of navCategories.deviceTypes.slice(0, 4)) {
-      chips.push({ label: item.label, href: item.href });
+      chips.push({
+        label: DEVICE_CHIP_LABELS[item.key] ?? item.label,
+        href: item.href,
+      });
     }
-    for (const item of navCategories.accessoryTypes.slice(0, 2)) {
-      chips.push({ label: item.label, href: item.href });
+    for (const item of navCategories.accessoryTypes
+      .filter((a) => a.key !== "other")
+      .slice(0, 2)) {
+      chips.push({
+        label: ACCESSORY_CHIP_LABELS[item.key] ?? item.label,
+        href: item.href,
+      });
     }
     if (navCategories.totals.discounted > 0) {
       chips.push({ label: "Знижки та акції", href: "/shop/catalog?sale=1#catalog" });
@@ -344,6 +384,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
 
   const desktopListboxId = useId();
   const mobileTitleId = useId();
+  const mobileListboxId = useId();
 
   const [query, setQuery] = useState("");
   const [desktopOpen, setDesktopOpen] = useState(false);
@@ -356,7 +397,8 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
 
   const trimmedQuery = query.trim();
   const canSearch = trimmedQuery.length >= MIN_QUERY_LENGTH;
-  const { items, isLoading, error } = useDebouncedShopSearch(query);
+  const [attempt,retry]=useState(0);
+  const { items, isLoading, error } = useDebouncedShopSearch(query,attempt);
 
   const rawRecent = useSyncExternalStore(
     subscribeRecentSearches,
@@ -367,6 +409,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
   const quickChips = useMemo(() => buildQuickChips(navCategories), [navCategories]);
 
   const closeMobile = useCallback(() => {
+    setActiveIndex(-1);
     setMobileOpen(false);
   }, []);
 
@@ -402,7 +445,22 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
     return () => document.removeEventListener("pointerdown", handleOutsidePointer);
   }, [desktopOpen]);
 
-  const allResultsHref = `/shop/catalog?tab=all&q=${encodeURIComponent(trimmedQuery)}#catalog`;
+  useEffect(() => {
+    function handleShortcut(event: globalThis.KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        if (window.innerWidth >= 1024) {
+          event.preventDefault();
+          desktopInputRef.current?.focus();
+          setDesktopOpen(true);
+        }
+      }
+    }
+    document.addEventListener("keydown", handleShortcut);
+    return () => document.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  const noResults = !isLoading && !error && items.length === 0;
+  const allResultsHref = noResults ? "/shop/catalog" : `/shop/catalog?tab=all&q=${encodeURIComponent(trimmedQuery)}#catalog`;
 
   const navigateToAllResults = useCallback(() => {
     if (!trimmedQuery) return;
@@ -422,11 +480,14 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
     setActiveIndex(-1);
   }, [trimmedQuery]);
 
-  const handleDesktopKeyDown = useCallback(
+  const handleSearchKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      const totalOptions = canSearch ? items.length + 1 : 0;
+      if(event.nativeEvent.isComposing)return;
+      const totalOptions = canSearch && !isLoading ? items.length + 1 : 0;
 
       if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
         setDesktopOpen(false);
         setActiveIndex(-1);
         desktopInputRef.current?.blur();
@@ -434,7 +495,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
       }
 
       if (event.key === "ArrowDown") {
-        if (!desktopOpen) setDesktopOpen(true);
+        if (!desktopOpen && !mobileOpen) setDesktopOpen(true);
         if (totalOptions === 0) return;
         event.preventDefault();
         setActiveIndex((prev) => (prev + 1 >= totalOptions ? 0 : prev + 1));
@@ -442,6 +503,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
       }
 
       if (event.key === "ArrowUp") {
+        if (!desktopOpen && !mobileOpen) setDesktopOpen(true);
         if (totalOptions === 0) return;
         event.preventDefault();
         setActiveIndex((prev) => (prev <= 0 ? totalOptions - 1 : prev - 1));
@@ -455,6 +517,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
           const picked = items[activeIndex];
           pushRecentSearch(trimmedQuery);
           setDesktopOpen(false);
+          setMobileOpen(false);
           setActiveIndex(-1);
           router.push(picked.href);
           return;
@@ -464,7 +527,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
     },
     [
       activeIndex,
-      canSearch,
+      canSearch, isLoading, mobileOpen,
       desktopOpen,
       items,
       navigateToAllResults,
@@ -473,30 +536,50 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
     ],
   );
 
-  const handleMobileKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Enter" && trimmedQuery) {
-        event.preventDefault();
-        navigateToAllResults();
-      }
-    },
-    [navigateToAllResults, trimmedQuery],
-  );
-
   const showDesktopPanel = desktopOpen && canSearch;
+  const listId = mobileOpen ? mobileListboxId : desktopListboxId;
+  const activeId = activeIndex>=0 && canSearch && !isLoading ? listId+"-"+activeIndex : undefined;
+  useEffect(()=>{
+    if(activeId)document.getElementById(activeId)?.scrollIntoView({block:"nearest"});
+  },[activeId]);
+
+  function renderResults(id:string) {
+    if(error) return <div role="status" className="p-4 text-center">
+      <p className="text-sm text-muted">{error}</p>
+      <button type="button" className="mt-2 min-h-[44px] rounded-full bg-[#eef3ff] px-5 font-semibold text-[#1338be]"
+        onClick={()=>{setActiveIndex(-1);retry(v=>v+1);(mobileOpen?mobileInputRef:desktopInputRef).current?.focus();}}>Повторити пошук</button>
+    </div>;
+    if(isLoading)return <p role="status" className="p-5 text-center text-sm text-muted">Шукаємо у каталозі…</p>;
+    if(!items.length)return <div role="status" className="p-4 text-center">
+      <p className="text-sm font-semibold text-ink">Нічого не знайшли</p>
+      <p className="mt-1 text-sm text-muted">Спробуйте назву моделі або коротший запит.</p>
+      <button type="button" className="mt-2 min-h-[44px] px-3 font-semibold text-[#1338be]"
+        onClick={()=>{setQuery("");setActiveIndex(-1);(mobileOpen?mobileInputRef:desktopInputRef).current?.focus();}}>Змінити запит</button>
+    </div>;
+    return [...new Set(items.map(item=>item.kind))].map(kind=>{
+      const group=groups[kind];
+      return <div key={kind} role="group" aria-label={group.title}>
+        <div aria-hidden="true" className="mx-1 flex items-center gap-2 border-b border-[#e0e7f7] px-1 py-2 text-xs font-bold text-[#1338be]">
+          <MarketIcon name={group.icon} size={17}/>{group.title}
+        </div>
+        {items.map((item,index)=>item.kind===kind && <SearchResultRow key={item.id} optionId={id+"-"+index}
+          item={item} highlighted={activeIndex===index} onSelect={handleResultSelect}/>)}
+      </div>;
+    });
+  }
 
   return (
     <>
       {/* Desktop inline search (lg+) */}
       <div ref={desktopContainerRef} className="relative hidden lg:block">
         <div className="relative flex items-center">
-          <IconSearch
+          <MarketIcon name="search"
             size={16}
-            className="pointer-events-none absolute left-3 text-faint"
+            className="pointer-events-none absolute left-3.5 text-[#64748B]"
           />
           <input
             ref={desktopInputRef}
-            type="search"
+            type="text" inputMode="search" enterKeyHint="search"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -504,19 +587,21 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
               setActiveIndex(-1);
             }}
             onFocus={() => setDesktopOpen(true)}
-            onKeyDown={handleDesktopKeyDown}
+            onKeyDown={handleSearchKeyDown}
             placeholder="Пошук по каталогу…"
             aria-label="Пошук по каталогу"
             aria-expanded={showDesktopPanel}
-            aria-controls={desktopListboxId}
+            aria-controls={showDesktopPanel ? desktopListboxId : undefined}
+            aria-activedescendant={showDesktopPanel?activeId:undefined}
+            maxLength={80}
             aria-autocomplete="list"
             role="combobox"
-            className="h-10 w-64 rounded-[var(--radius-md)] border border-border bg-bg pl-9 pr-9 text-sm text-ink placeholder:text-faint transition-colors focus:border-accent focus:bg-surface focus:outline-none xl:w-72"
+            className="h-11 w-64 rounded-full border border-[#DDE4F0] bg-[#F6F8FC] pl-10 pr-10 text-[14px] text-[#0B1220] placeholder:text-[#64748B] transition-colors focus:border-[#1338BE] focus:bg-white focus:outline-none xl:w-72"
           />
           {isLoading ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute right-2.5 text-muted"
+              className="pointer-events-none absolute right-3 text-[#475569]"
             >
               <IconSpinner size={15} className="animate-spin" />
             </span>
@@ -529,7 +614,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                 desktopInputRef.current?.focus();
               }}
               aria-label="Очистити пошук"
-              className="absolute right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink"
+              className="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#64748B] transition-colors hover:bg-[#EDF1FA] hover:text-[#0B1220]"
             >
               <IconClose size={14} />
             </button>
@@ -541,38 +626,17 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
             id={desktopListboxId}
             role="listbox"
             aria-label="Результати пошуку"
-            className="absolute right-0 top-[calc(100%+0.5rem)] z-[var(--z-dropdown)] w-[26rem] overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[0_14px_36px_oklch(0%_0_0/0.14)]"
+            className="absolute left-0 top-[calc(100%+0.5rem)] z-[var(--z-dropdown)] w-[26rem] overflow-hidden rounded-2xl border border-[#DDE4F0] bg-white shadow-[0_18px_44px_-12px_rgba(11,18,32,0.18)]"
           >
             <div className="max-h-[24rem] overflow-y-auto overscroll-contain p-2">
-              {error ? (
-                <p className="px-3 py-4 text-center text-xs text-danger">{error}</p>
-              ) : isLoading && items.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 px-3 py-6 text-xs text-muted">
-                  <IconSpinner size={15} className="animate-spin" />
-                  <span>Шукаємо у каталозі…</span>
-                </div>
-              ) : items.length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-muted">
-                  За запитом «{trimmedQuery}» нічого не знайдено
-                </p>
-              ) : (
-                <div className="space-y-0.5">
-                  {items.map((item, idx) => (
-                    <SearchResultRow
-                      key={`${item.kind}:${item.id}`}
-                      item={item}
-                      highlighted={activeIndex === idx}
-                      onSelect={handleResultSelect}
-                    />
-                  ))}
-                </div>
-              )}
+              {renderResults(desktopListboxId)}
             </div>
 
             <div className="border-t border-border-subtle bg-bg/70 p-2">
               <Link
                 href={allResultsHref}
                 onClick={handleResultSelect}
+                id={desktopListboxId+"-"+items.length}
                 role="option"
                 aria-selected={activeIndex === items.length}
                 className={cn(
@@ -580,7 +644,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                   activeIndex === items.length ? "bg-accent-subtle" : "hover:bg-hover",
                 )}
               >
-                <span>Показати всі результати</span>
+                <span>{noResults ? "До каталогу" : "Показати всі результати"}</span>
                 <span aria-hidden="true">→</span>
               </Link>
             </div>
@@ -594,9 +658,10 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
         onClick={() => setMobileOpen(true)}
         aria-label="Відкрити пошук по каталогу"
         aria-expanded={mobileOpen}
-        className="btn-press flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-border bg-surface text-ink transition-colors hover:bg-hover lg:hidden"
+        className="flex h-11 w-full cursor-pointer items-center gap-2.5 pl-3 text-left text-[12px] text-[#506078] min-[367px]:text-sm lg:hidden"
       >
-        <IconSearch size={19} />
+        <MarketIcon name="search" size={18} />
+        <span>Знайти техніку чи аксесуари</span>
       </button>
 
       {/* Mobile & Tablet search modal portal */}
@@ -633,17 +698,19 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
 
                     <div className="flex items-center gap-2 border-b border-border px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] sm:px-4">
                       <div className="relative flex flex-1 items-center">
-                        <IconSearch
+                        <MarketIcon name="search"
                           size={18}
                           className="pointer-events-none absolute left-3.5 text-faint"
                         />
                         <input
                           ref={mobileInputRef}
-                          type="search"
+                          type="text" inputMode="search" enterKeyHint="search"
                           value={query}
-                          onChange={(event) => setQuery(event.target.value)}
-                          onKeyDown={handleMobileKeyDown}
-                          placeholder="iPhone, MacBook, зарядка, ремонт…"
+                          maxLength={80} role="combobox" aria-expanded={canSearch}
+                          aria-controls={canSearch?mobileListboxId:undefined} aria-autocomplete="list" aria-activedescendant={activeId}
+                          onChange={(event) => {setQuery(event.target.value);setActiveIndex(-1);}}
+                          onKeyDown={handleSearchKeyDown}
+                          placeholder="Redmi, Samsung, зарядка, ремонт…"
                           aria-label="Пошук товарів і послуг"
                           className="h-12 w-full rounded-[var(--radius-md)] border border-border bg-bg pl-10 pr-11 text-base text-ink placeholder:text-faint focus:border-accent focus:bg-surface focus:outline-none"
                         />
@@ -658,7 +725,7 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                           <button
                             type="button"
                             onClick={() => {
-                              setQuery("");
+                              setQuery(""); setActiveIndex(-1);
                               mobileInputRef.current?.focus();
                             }}
                             aria-label="Очистити рядок пошуку"
@@ -673,13 +740,14 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                         type="button"
                         onClick={closeMobile}
                         aria-label="Закрити пошук"
-                        className="btn-press flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-hover text-muted transition-colors hover:bg-border hover:text-ink"
+                        className="btn-press min-h-11 shrink-0 px-1 text-sm font-bold text-[#1338BE]"
                       >
-                        <IconClose size={18} />
+                        Закрити
                       </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-4">
+                    <div role={canSearch?"listbox":undefined} id={mobileListboxId} aria-label={canSearch?"Результати пошуку":undefined}
+                      aria-owns={canSearch?mobileListboxId+"-"+items.length:undefined} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
                       {!canSearch ? (
                         <div className="space-y-5">
                           {recentSearches.length > 0 ? (
@@ -702,12 +770,12 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                                     key={term}
                                     type="button"
                                     onClick={() => {
-                                      setQuery(term);
+                                      setQuery(term);setActiveIndex(-1);
                                       mobileInputRef.current?.focus();
                                     }}
                                     className="btn-press inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border border-border bg-bg px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:border-border-strong hover:bg-hover"
                                   >
-                                    <IconSearch size={12} className="text-faint" />
+                                    <MarketIcon name="search" size={12} className="text-faint" />
                                     <span>{term}</span>
                                   </button>
                                 ))}
@@ -733,43 +801,18 @@ export function ShopSearch({ navCategories }: ShopSearchProps) {
                             </div>
                           </section>
                         </div>
-                      ) : error ? (
-                        <p className="py-6 text-center text-sm text-danger">{error}</p>
-                      ) : isLoading && items.length === 0 ? (
-                        <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted">
-                          <IconSpinner size={16} className="animate-spin" />
-                          <span>Шукаємо у каталозі…</span>
-                        </div>
-                      ) : items.length === 0 ? (
-                        <div className="py-8 text-center">
-                          <p className="text-sm font-medium text-ink">
-                            За запитом «{trimmedQuery}» нічого не знайдено
-                          </p>
-                          <p className="mt-1 text-xs text-muted">
-                            Спробуйте іншу модель або відкрийте повний каталог
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="space-y-1">
-                          {items.map((item) => (
-                            <SearchResultRow
-                              key={`${item.kind}:${item.id}`}
-                              item={item}
-                              onSelect={handleResultSelect}
-                            />
-                          ))}
-                        </div>
-                      )}
+                      ) : renderResults(mobileListboxId)}
                     </div>
 
                     {canSearch ? (
                       <div className="border-t border-border bg-bg/70 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                         <Link
+                          id={mobileListboxId+"-"+items.length} role="option" aria-selected={activeIndex===items.length}
                           href={allResultsHref}
                           onClick={handleResultSelect}
-                          className="btn-press flex h-11 w-full items-center justify-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-4 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover"
+                          className="btn-press flex min-h-[46px] w-full aria-selected:ring-4 aria-selected:ring-[#93c901] items-center justify-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-4 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover"
                         >
-                          <span>Показати всі результати</span>
+                          <span>{noResults ? "До каталогу" : "Показати всі результати"}</span>
                           <span aria-hidden="true">→</span>
                         </Link>
                       </div>

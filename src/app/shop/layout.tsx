@@ -1,8 +1,9 @@
+import {getPublishedReviews} from "@/lib/data-reviews";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AnnouncementBar } from "@/components/shop/AnnouncementBar";
 import { CartProvider } from "@/components/shop/CartProvider";
-import { MobileCartBar } from "@/components/shop/MobileCartBar";
+import { ShopMobileNav } from "@/components/shop/ShopMobileNav";
 import { ShopFooter } from "@/components/shop/ShopFooter";
 import { ShopHeader } from "@/components/shop/ShopHeader";
 import { ShopScrollReset } from "@/components/shop/ShopScrollReset";
@@ -18,7 +19,7 @@ import {
 
 const SHOP_TITLE = "МобіМаркет: перевірена техніка, аксесуари та ремонт";
 const SHOP_DESCRIPTION =
-  "Купити перевірені смартфони, iPhone, ноутбуки й аксесуари з гарантією 3 місяці. Тест 13 вузлів перед продажем, оплата частинами monobank на 6 платежів, ремонт у власній майстерні та обмін Trade-In.";
+  "Смартфони Android, ноутбуки й планшети з гарантією, аксесуари, ремонт, Trade-In та викуп у Березівці.";
 
 export const metadata: Metadata = {
   title: {
@@ -45,24 +46,23 @@ export default async function ShopLayout({
 }: Readonly<{
   children: ReactNode;
 }>) {
-  const [contacts, catalog, banners, bundles, settings] =
+  const [contacts, catalog, banners, bundles, settings, reviews] =
     await Promise.all([
       getPublicShopContacts(),
       getPublicShopCatalog(),
       getPublicShopBanners(),
       getPublicShopBundles(),
       getPublicStorefrontSettings(),
+      getPublishedReviews(),
     ]);
 
-  const crossSellPool = catalog.accessories
-    .filter((a) => a.stock > 0)
-    .slice(0, 32);
+  const accessoryTypes = Object.fromEntries(catalog.accessories.map(item => [item.id, item.type]));
   const navCategories = getPublicNavigationCategories(catalog);
   const topBarBanner = banners.find((b) => b.slot === "top_bar") ?? null;
 
   return (
     <CartProvider
-      crossSellPool={crossSellPool}
+      categoryLookup={accessoryTypes}
       bundles={bundles}
       freeShippingThreshold={settings.free_shipping_threshold}
     >
@@ -72,18 +72,23 @@ export default async function ShopLayout({
           <a href="#shop-main" className="mm-skip-link">
             Перейти до вмісту
           </a>
-          <AnnouncementBar
+          {topBarBanner && <AnnouncementBar
             banner={topBarBanner}
             freeShippingThreshold={settings.free_shipping_threshold}
-          />
+          />}
           <ShopHeader
             shopName={contacts.shop_name}
             navCategories={navCategories}
             phone={contacts.phone || undefined}
           />
+          {catalog.incomplete && (
+            <div role="status" className="bg-[#EEF3FF] px-4 py-3 text-center text-sm text-[#0B1D6B]">
+              Не всі дані каталогу завантажилися. Спробуйте оновити сторінку за хвилину.
+            </div>
+          )}
           <div id="shop-main" tabIndex={-1} className="flex-1 scroll-mt-24">{children}</div>
-          <ShopFooter contacts={contacts} />
-          <MobileCartBar />
+          <ShopFooter hasReviews={reviews.length>0} contacts={contacts} />
+          <ShopMobileNav />
         </div>
       </WishlistProvider>
     </CartProvider>

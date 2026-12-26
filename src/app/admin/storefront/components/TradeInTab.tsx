@@ -1,14 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { assessmentSummary, operationOf, operations, type Operation } from "@/lib/trade-assessment";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, ExternalLink, Image as ImageIcon, X } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Input } from "@/components/ui/Input";
+import { TradeReviewPanel } from "./TradeReviewPanel";
+import type { ExchangeOption } from "@/lib/trade-review";
 import { Select } from "@/components/ui/Select";
-import { Textarea } from "@/components/ui/Textarea";
-import { IconCheck, IconRepair, IconWarning } from "@/components/icons";
-import { updateTradeInStatusAction } from "@/lib/actions/storefront";
+import { IconRepair } from "@/components/icons";
 import type { TradeInRequestRow } from "@/lib/data-storefront-admin";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
@@ -30,34 +30,45 @@ const STATUS_FILTER_PILLS: Array<{ key: "all" | TradeInStatus; label: string }> 
   { key: "rejected", label: "Відхилено" },
 ];
 
-const STATUS_SELECT_OPTIONS = TRADE_IN_ALLOWED_STATUSES.map((status) => ({
-  value: status,
-  label: TRADE_IN_STATUS_META[status].label,
-}));
-
 interface TradeInCardProps {
+  options: ExchangeOption[];
   request: TradeInRequestRow;
   onUpdated: (updated: TradeInRequestRow) => void;
   onRefresh: () => void;
 }
 
-function TradeInCard({ request, onUpdated, onRefresh }: TradeInCardProps) {
+function TradeInCard({ request, options, onUpdated, onRefresh }: TradeInCardProps) {
   const initialStatus: TradeInStatus = TRADE_IN_ALLOWED_STATUSES.includes(
     request.status as TradeInStatus,
   )
     ? (request.status as TradeInStatus)
     : "new";
 
-  const [status, setStatus] = useState<TradeInStatus>(initialStatus);
-  const [estimatedPrice, setEstimatedPrice] = useState<string>(
-    request.estimated_price !== null ? String(request.estimated_price) : "",
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const photos = useMemo(
+    () => (Array.isArray(request.photo_urls) ? request.photo_urls : []),
+    [request.photo_urls],
   );
-  const [managerNote, setManagerNote] = useState<string>(
-    request.manager_note ?? "",
-  );
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setLightboxIndex(null);
+      } else if (event.key === "ArrowRight" && photos.length > 1) {
+        setLightboxIndex((prev) =>
+          prev === null ? 0 : (prev + 1) % photos.length,
+        );
+      } else if (event.key === "ArrowLeft" && photos.length > 1) {
+        setLightboxIndex((prev) =>
+          prev === null ? 0 : (prev - 1 + photos.length) % photos.length,
+        );
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxIndex, photos.length]);
 
   const meta = TRADE_IN_STATUS_META[initialStatus];
   const telegramHref = buildTelegramHref(
@@ -69,42 +80,8 @@ function TradeInCard({ request, onUpdated, onRefresh }: TradeInCardProps) {
       request.preferred_messenger
     : null;
 
-  const isDirty =
-    status !== initialStatus ||
-    estimatedPrice !==
-      (request.estimated_price !== null ? String(request.estimated_price) : "") ||
-    managerNote !== (request.manager_note ?? "");
-
-  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setSaveMessage(null);
-    setSaveError(null);
-    setIsSaving(true);
-
-    const result = await updateTradeInStatusAction({
-      id: request.id,
-      status,
-      estimated_price:
-        estimatedPrice.trim() === "" ? null : Number(estimatedPrice),
-      manager_note: managerNote.trim() || null,
-    });
-
-    setIsSaving(false);
-
-    if (!result.success) {
-      setSaveError(result.error ?? "Не вдалося оновити заявку Trade-In.");
-      return;
-    }
-
-    if (result.data) {
-      onUpdated(result.data);
-    }
-    setSaveMessage("Збережено");
-    onRefresh();
-  };
-
   return (
-    <article className="rounded-[var(--radius-xl)] border border-border bg-surface p-4 space-y-4">
+    <article id={"trade-request-"+request.id} className="rounded-[var(--radius-xl)] border border-border bg-surface p-4 space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -116,7 +93,7 @@ function TradeInCard({ request, onUpdated, onRefresh }: TradeInCardProps) {
             </span>
           </div>
           <h3 className="font-display text-base font-semibold text-ink">
-            {request.device_model}
+            {operations[operationOf(request)]} · {request.device_model}
             {request.storage ? ` · ${request.storage}` : ""}
           </h3>
         </div>
@@ -133,6 +110,8 @@ function TradeInCard({ request, onUpdated, onRefresh }: TradeInCardProps) {
         )}
       </div>
 
+      {request.assessment != null && <p className="text-sm leading-relaxed text-muted">{assessmentSummary(request.assessment)}</p>}
+      {request.expected_price != null && <p className="text-sm font-semibold">Бажана сума клієнта — {uah(request.expected_price)}</p>}
       {/* Customer & device specs */}
       <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-lg)] border border-border-subtle bg-elevated p-3.5 sm:grid-cols-2">
         <div className="space-y-1 text-xs">
@@ -184,83 +163,126 @@ function TradeInCard({ request, onUpdated, onRefresh }: TradeInCardProps) {
         </div>
       </div>
 
-      {/* Manager edit controls */}
-      <form onSubmit={(e) => void handleSave(e)} className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select
-            label="Статус заявки"
-            value={status}
-            onChange={(e) => {
-              setSaveMessage(null);
-              setStatus(e.target.value as TradeInStatus);
-            }}
-            options={STATUS_SELECT_OPTIONS}
-          />
-
-          <Input
-            label="Попередня оцінка (₴)"
-            type="number"
-            min={0}
-            step={1}
-            placeholder="Наприклад: 14500"
-            value={estimatedPrice}
-            onChange={(e) => {
-              setSaveMessage(null);
-              setEstimatedPrice(e.target.value);
-            }}
-          />
-        </div>
-
-        <Textarea
-          label="Нотатка менеджера"
-          rows={2}
-          maxLength={1000}
-          placeholder="Деталі оцінки, домовленості з клієнтом, причина відмови..."
-          value={managerNote}
-          onChange={(e) => {
-            setSaveMessage(null);
-            setManagerNote(e.target.value);
-          }}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="min-h-[20px]">
-            {saveError && (
-              <p className="inline-flex items-center gap-1 text-xs font-medium text-danger">
-                <IconWarning size={14} />
-                <span>{saveError}</span>
-              </p>
-            )}
-            {saveMessage && !saveError && (
-              <p className="inline-flex items-center gap-1 text-xs font-medium text-success">
-                <IconCheck size={14} />
-                <span>{saveMessage}</span>
-              </p>
-            )}
+      {/* Attached device photos */}
+      {photos.length > 0 && (
+        <div className="space-y-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span>Фото пристрою ({photos.length})</span>
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {photos.map((url, idx) => (
+              <button
+                key={url}
+                type="button"
+                onClick={() => setLightboxIndex(idx)}
+                className="group relative h-20 w-20 cursor-pointer overflow-hidden rounded-[var(--radius-md)] border border-border bg-elevated transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-accent"
+                title="Переглянути фото"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={url}
+                  alt={`Фото пристрою ${idx + 1}`}
+                  className="h-full w-full object-cover"
+                />
+              </button>
+            ))}
           </div>
-
-          <Button
-            type="submit"
-            variant={isDirty ? "primary" : "secondary"}
-            size="sm"
-            isLoading={isSaving}
-            leadingIcon={<IconCheck size={14} />}
-          >
-            Зберегти
-          </Button>
         </div>
-      </form>
+      )}
+
+      {/* Lightbox modal */}
+      {lightboxIndex !== null && photos[lightboxIndex] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Перегляд фото Trade-In"
+          onClick={() => setLightboxIndex(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90vh] max-w-4xl flex-col items-center gap-3"
+          >
+            <div className="flex w-full items-center justify-between gap-4 text-xs text-white/90">
+              <span className="font-medium tabular-nums">
+                {lightboxIndex + 1} / {photos.length}
+              </span>
+              <div className="flex items-center gap-3">
+                <a
+                  href={photos[lightboxIndex]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1 hover:bg-white/20"
+                >
+                  <span>Відкрити оригінал</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxIndex(null)}
+                  aria-label="Закрити"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex items-center justify-center">
+              {photos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIndex(
+                      (lightboxIndex - 1 + photos.length) % photos.length,
+                    )
+                  }
+                  aria-label="Попереднє фото"
+                  className="absolute left-2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photos[lightboxIndex]}
+                alt={`Фото пристрою ${lightboxIndex + 1}`}
+                className="max-h-[78vh] max-w-full rounded-lg object-contain shadow-2xl"
+              />
+
+              {photos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIndex((lightboxIndex + 1) % photos.length)
+                  }
+                  aria-label="Наступне фото"
+                  className="absolute right-2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TradeReviewPanel key={request.review_version} request={request} options={options} onUpdated={onUpdated} onRefresh={onRefresh} />
     </article>
   );
 }
 
 export interface TradeInTabProps {
+  options: ExchangeOption[];
   requests: TradeInRequestRow[];
   onRequestsChange: (next: TradeInRequestRow[]) => void;
   onRefresh: () => void;
 }
 
 export function TradeInTab({
+  options,
   requests,
   onRequestsChange,
   onRefresh,
@@ -269,31 +291,36 @@ export function TradeInTab({
     "all",
   );
 
+  const [operation, setOperation] = useState<Operation | "all">("all");
+  const scoped = useMemo(() => requests.filter(row => operation === "all" || operationOf(row) === operation), [requests, operation]);
   const counts = useMemo(() => {
     const map: Record<"all" | TradeInStatus, number> = {
-      all: requests.length,
+      all: scoped.length,
       new: 0,
       reviewed: 0,
       completed: 0,
       rejected: 0,
     };
-    for (const r of requests) {
+    for (const r of scoped) {
       if (r.status === "new") map.new += 1;
       else if (r.status === "reviewed") map.reviewed += 1;
       else if (r.status === "completed") map.completed += 1;
       else if (r.status === "rejected") map.rejected += 1;
     }
     return map;
-  }, [requests]);
+  }, [scoped]);
 
   const filteredRequests = useMemo(() => {
-    if (statusFilter === "all") return requests;
-    return requests.filter((r) => r.status === statusFilter);
-  }, [requests, statusFilter]);
+    if (statusFilter === "all") return scoped;
+    return scoped.filter((r) => r.status === statusFilter);
+  }, [scoped, statusFilter]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5">
+        <Select aria-label="Тип заявки" inline value={operation}
+          onChange={e => setOperation(e.target.value as Operation | "all")}
+          options={[{ value: "all", label: "Усі операції" }, ...Object.entries(operations).map(([value, label]) => ({ value, label }))]} />
         {STATUS_FILTER_PILLS.map((pill) => (
           <button
             key={pill.key}
@@ -332,6 +359,7 @@ export function TradeInTab({
           {filteredRequests.map((req) => (
             <TradeInCard
               key={req.id}
+              options={options}
               request={req}
               onUpdated={(updated) =>
                 onRequestsChange(

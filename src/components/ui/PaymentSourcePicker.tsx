@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FieldLabel, fieldClass, fieldTone } from "@/components/ui/Input";
 import { cn } from "@/lib/utils/cn";
 
@@ -56,20 +56,29 @@ export function PaymentSourcePicker({
   value?: ChosenSource | null;
   onChange?: (v: ChosenSource) => void;
 }) {
-  // Джерелами коштів є виключно фізичні каси та безготівковий рахунок (без рудиментних сейфів)
-  const options: ChosenSource[] = registers.map((r) => ({
-    type: "cash_register" as const,
-    id: r.id,
-    method: (r.type === "cashless" ? "cashless" : "cash") as "cash" | "cashless",
-    name: r.name,
-  }));
+  const options: ChosenSource[] = useMemo(
+    () =>
+      registers.map((r) => ({
+        type: "cash_register" as const,
+        id: r.id,
+        method: (r.type === "cashless" ? "cashless" : "cash") as "cash" | "cashless",
+        name: r.name,
+      })),
+    [registers],
+  );
 
   const balances = new Map<string, number>(
     registers.map((r) => [r.id, r.balance] as const),
   );
 
   const [internal, setInternal] = useState<ChosenSource | null>(options[0] ?? null);
-  const chosen = value !== undefined ? value : internal;
+  const chosen = value ?? internal ?? (options[0] ?? null);
+
+  useEffect(() => {
+    if (value == null && chosen !== null && onChange) {
+      onChange(chosen);
+    }
+  }, [value, chosen, onChange]);
 
   const pick = (id: string) => {
     const next = options.find((o) => o.id === id);
@@ -83,6 +92,7 @@ export function PaymentSourcePicker({
       <FieldLabel htmlFor="payment-source">{label}</FieldLabel>
       <input type="hidden" name="source_type" value={chosen?.type ?? "cash_register"} />
       <input type="hidden" name="source_id" value={chosen?.id ?? ""} />
+      <input type="hidden" name="payment_method" value={chosen?.method ?? "cash"} />
       {legacyName && (
         <input
           type="hidden"

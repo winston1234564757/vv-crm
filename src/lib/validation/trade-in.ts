@@ -1,3 +1,5 @@
+import { intakePath } from "../intake-photo";
+import { assessmentSchema } from "../trade-assessment";
 import { z } from "zod";
 import {
   formatZodParseResult,
@@ -14,7 +16,22 @@ function preprocessBlankToNull(value: unknown): unknown {
   return value;
 }
 
+export const TRADE_IN_MAX_PHOTOS = 4;
+
+function isSafeHttpUrl(raw: string): boolean {
+  if (intakePath(raw, "trade")) return true;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export const tradeInSchema = z.object({
+  operation: z.enum(["buyout", "exchange"]).optional(),
+  assessment: assessmentSchema.optional(),
+  expected_price: z.number().int().min(0).max(2147483647).nullable().optional(),
   customer_name: z
     .string({ message: "Вкажіть ваше ім'я" })
     .trim()
@@ -61,7 +78,28 @@ export const tradeInSchema = z.object({
     100,
     "Контакт для зв'язку не може перевищувати 100 символів",
   ),
+  photo_urls: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(1000, "Посилання на фото занадто довге")
+        .refine(isSafeHttpUrl, "Некоректне посилання на фото"),
+    )
+    .max(
+      TRADE_IN_MAX_PHOTOS,
+      `Можна додати максимум ${TRADE_IN_MAX_PHOTOS} фото`,
+    )
+    .optional()
+    .default([]),
   website: honeypotWebsiteSchema,
+}).superRefine((data, ctx) => {
+  if (data.operation && !data.assessment) {
+    ctx.addIssue({ code: "custom", path: ["assessment"], message: "Заповніть дані про стан пристрою" });
+  }
+  if (data.operation === "buyout" && (data.desired_device_id || data.assessment?.target)) {
+    ctx.addIssue({ code: "custom", path: ["desired_device_id"], message: "Для викупу не потрібен інший товар" });
+  }
 });
 
 export type TradeInInput = z.infer<typeof tradeInSchema>;

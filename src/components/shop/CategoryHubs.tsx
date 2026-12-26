@@ -1,8 +1,9 @@
 "use client";
 
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { IconAccessory, IconCheck, IconChevron, IconDevice, IconRocket, IconSale, IconRepair, IconTruck } from "@/components/icons";
+import { IconCheck, IconChevron } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils/cn";
@@ -55,7 +56,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
           "пристрої",
           "пристроїв",
         )}`,
-        icon: <IconDevice size={18} />,
+        icon: <MarketIcon name="phone" size={18} />,
         iconClass: "bg-accent-subtle text-accent-ink",
         href: item.href,
       });
@@ -70,7 +71,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
         "пристрої",
         "пристроїв",
       )}`,
-      icon: <IconDevice size={18} />,
+      icon: <MarketIcon name="phone" size={18} />,
       iconClass: "bg-accent-subtle text-accent-ink",
       href: "/shop?tab=devices",
     });
@@ -88,7 +89,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
             "позицій",
           )}`
         : "Каталог аксесуарів",
-    icon: <IconAccessory size={18} />,
+    icon: <MarketIcon name="accessory" size={18} />,
     iconClass: "bg-info-subtle text-info",
     href: "/shop?tab=accessories",
   });
@@ -103,7 +104,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
         "пропозиції",
         "пропозицій",
       )}`,
-      icon: <IconSale size={18} />,
+      icon: <MarketIcon name="offer" size={18} />,
       iconClass: "bg-danger-subtle text-danger",
       tileClass: "border-danger/20 hover:border-danger/45",
       href: "/shop?sale=1",
@@ -122,7 +123,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
             "послуг",
           )}`
         : "Діагностика та ремонт",
-    icon: <IconRepair size={18} />,
+    icon: <MarketIcon name="repair" size={18} />,
     iconClass: "bg-success-subtle text-success",
     href: "/shop?tab=services",
   });
@@ -131,7 +132,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
     key: "trade-in",
     label: "Trade-In оцінка",
     countText: "Обмін або викуп",
-    icon: <IconRocket size={18} />,
+    icon: <MarketIcon name="trade" size={18} />,
     iconClass: "bg-warning-subtle text-warning",
     onClick: () => openTradeIn(),
   });
@@ -202,7 +203,7 @@ export function CategoryHubs({ navCategories }: CategoryHubsProps) {
 export function TrustStrip() {
   return (
     <a
-      href="#trust-standards"
+      href="/shop#trust-standards"
       className="group flex min-h-[44px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-[var(--radius-lg)] border border-border-subtle bg-surface px-3.5 py-2 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink sm:px-4"
     >
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium">
@@ -210,7 +211,7 @@ export function TrustStrip() {
           <span className="text-success">
             <IconCheck size={14} />
           </span>
-          <span>Перевірено за 6 пунктами</span>
+          <span>Діагностика пристрою</span>
         </span>
         <span aria-hidden="true" className="text-border-strong">
           ·
@@ -220,7 +221,7 @@ export function TrustStrip() {
           ·
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <IconTruck size={14} className="text-accent-ink" />
+          <MarketIcon name="delivery" size={14} className="text-accent-ink" />
           <span>Без передоплати</span>
         </span>
       </span>
@@ -266,7 +267,7 @@ export function ShopConversionStrip() {
             href="/shop?tab=services#catalog"
             className="btn-press inline-flex h-11 items-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-surface px-4 text-xs font-medium text-ink transition-colors hover:bg-hover sm:text-sm"
           >
-            <IconRepair size={16} className="text-accent-ink" />
+            <MarketIcon name="repair" size={16} className="text-accent-ink" />
             <span>Запис на ремонт / сервіс</span>
           </Link>
 
@@ -274,7 +275,7 @@ export function ShopConversionStrip() {
             variant="primary"
             size="lg"
             onClick={() => openTradeIn()}
-            leadingIcon={<IconRocket size={16} />}
+            leadingIcon={<MarketIcon name="trade" size={16} />}
             className="text-xs sm:text-sm"
           >
             Оцінити Trade-In

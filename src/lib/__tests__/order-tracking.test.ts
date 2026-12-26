@@ -1,3 +1,4 @@
+import { customerReservation } from "@/lib/shop-reservation";
 import { describe, it, expect } from "vitest";
 import {
   ORDER_TRACKING_FLOW,
@@ -179,5 +180,56 @@ describe("sanitizePublicOrderTracking", () => {
     expect(keys).not.toContain("delivery_address");
     expect(keys).not.toContain("messenger_contact");
     expect(keys).not.toContain("notes");
+  });
+});
+
+describe("Customer reservation summary", () => {
+  const order = {
+    status: "confirmed" as const,
+    shop_reservation: "extended" as const,
+    agreed_price: 5400,
+    deposit: 1000,
+    shop_hold_until: "2026-12-15T12:00:00Z",
+  };
+  it("credits a deposit once and shows the Kyiv deadline", () => {
+    expect(customerReservation(order, 0)).toMatchObject({
+      deposit: 1000,
+      balance: 4400,
+      message: expect.stringContaining("14:00"),
+    });
+  });
+  it("does not promise a held device until confirmation and payment", () => {
+    expect(
+      customerReservation({ ...order, shop_hold_until: null, deposit: 0 }, 0)
+        ?.message,
+    ).toContain("внеску");
+    expect(
+      customerReservation({ ...order, shop_hold_until: null }, 0)?.message,
+    ).toContain("підтвердження");
+  });
+  it("leaves the decision with staff after the deadline", () => {
+    expect(
+      customerReservation(order, Date.parse(order.shop_hold_until))?.message,
+    ).toContain("Менеджер");
+    for (const status of ["completed", "cancelled"] as const)
+      expect(customerReservation({ ...order, status }, 0)).toBeNull();
+  });
+  it("does not expose free text in the payment field", () => {
+    const row = {
+      ...order,
+      payment_note: "internal reference",
+      order_no: "2",
+      public_token: "oExample01234",
+      id: "3",
+      preferred_messenger: null,
+      delivery_method: "pickup" as const,
+      created_at: "2026-12-13",
+      client_order_items: null,
+    };
+    expect(sanitizePublicOrderTracking(row, [])).toMatchObject({
+      payment_note: null,
+      deposit: 1000,
+      shop_reservation: "extended",
+    });
   });
 });

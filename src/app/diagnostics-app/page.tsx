@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import QRCode from "qrcode";
 import { Download, QrCode, CheckCircle2, ShieldCheck, Copy, Check } from "lucide-react";
 
+const emptySubscribe = () => () => {};
+
 export default function DiagnosticsAppDownloadPage() {
-  const [origin, setOrigin] = useState("");
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
   const [qrMode, setQrMode] = useState<"apk" | "page">("apk");
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const targetUrl = origin
     ? qrMode === "apk"
@@ -159,7 +161,7 @@ export default function DiagnosticsAppDownloadPage() {
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0 mt-0.5" />
-                <span>Оберіть телефон із бази (щоб уникнути дублювання) або створіть новий — фото-звіт завантажиться в базу автоматично.</span>
+                <span>Після PIN увійдіть під робочим обліковим записом CRM, щоб синхронізувати результати.</span>
               </div>
             </div>
           </div>

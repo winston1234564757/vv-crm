@@ -2,7 +2,7 @@
 
 import { useId, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { IconCheck } from "@/components/icons";
+import { MarketIcon } from "./MarketIcon";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils/cn";
@@ -157,30 +157,42 @@ export function FormErrorBanner({ message }: { message: string | null }) {
 }
 
 interface OrderConfirmationViewProps {
-  order: CreatedPublicOrder;
+  repair?: boolean;
+  order: Pick<CreatedPublicOrder, "order_no" | "total" | "public_token">;
   title: string;
   description: string;
 }
 
 /** Картка успішно створеного замовлення з номером та переходом до трекінгу. */
 export function OrderConfirmationView({
+  repair = false,
   order,
   title,
   description,
 }: OrderConfirmationViewProps) {
+  const [copy, setCopy] = useState<"idle" | "done" | "manual">("idle");
+  const trackPath = "/track/" + encodeURIComponent(order.public_token);
+  async function copyTrackingLink() {
+    try {
+      await navigator.clipboard.writeText(new URL(trackPath, window.location.origin).href);
+      setCopy("done");
+    } catch {
+      setCopy("manual");
+    }
+  }
   return (
     <div className="flex flex-col items-center py-2 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-success-subtle text-success">
-        <IconCheck size={24} />
+      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#eef3ff] text-[#1338be]">
+        <MarketIcon name="report" size={27} />
       </div>
 
       <Badge tone="success" className="mt-3 tabular-nums">
-        Замовлення #{order.order_no}
+        {repair ? "Запис" : "Замовлення"} #{order.order_no}
       </Badge>
 
-      <h3 className="mt-3 font-display text-xl font-semibold tracking-tight text-ink">
+      <h2 className="mt-3 font-display text-xl font-semibold tracking-tight text-ink">
         {title}
-      </h3>
+      </h2>
 
       <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
         {description}
@@ -188,15 +200,15 @@ export function OrderConfirmationView({
 
       <div className="mt-5 w-full rounded-[var(--radius-lg)] border border-border bg-surface p-4 text-left">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted">Номер замовлення</span>
+          <span className="text-xs text-muted">{repair ? "Номер запису" : "Номер замовлення"}</span>
           <span className="font-mono text-sm font-semibold text-ink tabular-nums">
             #{order.order_no}
           </span>
         </div>
         <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-border-subtle pt-2.5">
-          <span className="text-xs text-muted">Сума до сплати</span>
+          <span className="text-xs text-muted">{repair ? "Вартість" : "Сума до сплати"}</span>
           <span className="font-display text-base font-bold text-ink tabular-nums">
-            {uah(order.total)}
+            {repair ? "Узгодимо після огляду" : uah(order.total)}
           </span>
         </div>
         <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-border-subtle pt-2.5">
@@ -207,15 +219,21 @@ export function OrderConfirmationView({
         </div>
       </div>
 
-      <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
+      <div className="mt-5 grid w-full gap-2.5 sm:grid-cols-2">
         <Link
-          href={`/track/${order.public_token}`}
-          className="btn-press inline-flex h-11 flex-1 items-center justify-center rounded-[var(--radius-md)] bg-accent px-5 text-sm font-medium text-on-accent transition-colors duration-150 hover:bg-accent-hover active:bg-accent-active focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          prefetch={false} href={trackPath}
+          className="btn-press inline-flex min-h-[48px] items-center justify-center rounded-full bg-accent px-3 text-sm font-semibold text-on-accent transition-colors duration-150 hover:bg-accent-hover active:bg-accent-active focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
-          Відстежити замовлення
+          {repair ? "Статус ремонту" : "Відстежити замовлення"}
         </Link>
-        <Link href="/shop" className="mm-btn-pill justify-center">До магазину</Link>
+        <button type="button" onClick={copyTrackingLink} className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#eef3ff] px-3 text-sm font-semibold text-[#1338be] hover:bg-[#e0e8ff]">
+          <MarketIcon name="share" size={18}/>
+          <span aria-live="polite">{copy==="done" ? "Посилання скопійовано" : "Скопіювати посилання"}</span>
+        </button>
       </div>
+      {copy==="manual" && <input aria-label="Посилання для відстеження" readOnly onFocus={e=>e.target.select()}
+        className="mt-3 w-full rounded-lg border border-border px-3 py-2" value={new URL(trackPath,window.location.origin).href}/>}
+      <Link href="/shop" className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold text-[#1338be] hover:underline">До магазину</Link>
     </div>
   );
 }
@@ -342,7 +360,7 @@ export function PromoCodeControl({
           value={draftCode}
           onChange={(event) => setDraftCode(event.target.value.toUpperCase())}
           onKeyDown={handleKeyDown}
-          placeholder="Ввести промокод"
+          placeholder="Код"
           autoCapitalize="characters"
           autoComplete="off"
           disabled={isApplyingPromo}

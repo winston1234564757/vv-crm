@@ -165,8 +165,10 @@ export interface StorefrontOrderNotificationParams {
   orderNo: string;
   customerName: string;
   customerPhone: string;
-  deliveryMethod: "pickup" | "nova_poshta";
+  deliveryMethod: "pickup" | "nova_poshta" | "berezivka";
+  courierPayment?: "courier_cash" | "manager_link";
   deliveryAddress: string | null;
+  shippingFree?: boolean;
   preferredMessenger: string | null;
   messengerContact: string | null;
   promoCode: string | null;
@@ -190,9 +192,16 @@ export async function notifyStaffNewStorefrontOrder(
   );
 
   const deliveryLines =
-    params.deliveryMethod === "nova_poshta"
+    params.deliveryMethod === "berezivka"
+      ? [
+          "<b>Доставка по Березівці</b> · " + (params.shippingFree ? "0 грн" : "100 грн"),
+          params.courierPayment === "manager_link" ? "Надішліть платіжне посилання. Перевірте оплату перед відправленням." : "Готівка кур’єру",
+          params.deliveryAddress ? "<b>Адреса:</b> " + escHtml(params.deliveryAddress) : "",
+        ]
+      : params.deliveryMethod === "nova_poshta"
       ? [
           `<b>Доставка / Оплата:</b> Накладений платіж (Нова Пошта)`,
+          params.shippingFree === undefined ? "" : params.shippingFree ? "Пересилання оплачує магазин" : "Пересилання оплачує клієнт",
           params.deliveryAddress ? `<b>Адреса:</b> ${escHtml(params.deliveryAddress)}` : "",
           contactDetails ? `<b>Зв'язок:</b> ${contactDetails}` : "",
         ]

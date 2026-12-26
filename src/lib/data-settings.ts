@@ -70,6 +70,13 @@ export interface ReceiptSettings {
 }
 
 
+export interface OwnerAccrualFreeze {
+  frozen_owner_id: string;
+  frozen_accrued: number;
+  frozen_at_base: number;
+  frozen_at: string;
+}
+
 export interface ParsedSettings {
   shop_name: string;
   currency: string;
@@ -81,6 +88,7 @@ export interface ParsedSettings {
   finance_reinvest_fund: number;
   finance_profit_fund: number;
   finance_distribution_shares: FundDistribution;
+  owner_accrual_freeze: OwnerAccrualFreeze | null;
   /**
    * Момент, з якого рахуються гроші (ISO timestamp). До магазину справжнього
    * відкриття були тестові продажі "з рук" — вони лишаються в базі, але не
@@ -243,6 +251,7 @@ export async function getSettings(): Promise<ParsedSettings> {
     finance_reinvest_fund: 0,
     finance_profit_fund: 0,
     finance_distribution_shares: { reinvest_percent: 40, profit_percent: 60 },
+    owner_accrual_freeze: null,
     sales_targets: { daily: null, monthly: null },
     finance_epoch: null,
     capital_category_id: null,
@@ -314,6 +323,25 @@ export async function getSettings(): Promise<ParsedSettings> {
         resolved.finance_distribution_shares = {
           reinvest_percent: typeof v.reinvest_percent === "number" ? v.reinvest_percent : 40,
           profit_percent: typeof v.profit_percent === "number" ? v.profit_percent : 60,
+        };
+      }
+    } else if (s.key === "owner_accrual_freeze") {
+      const v = s.value as Partial<OwnerAccrualFreeze> | null;
+      if (
+        typeof v === "object" &&
+        v !== null &&
+        typeof v.frozen_owner_id === "string" &&
+        typeof v.frozen_accrued === "number" &&
+        Number.isFinite(v.frozen_accrued) &&
+        typeof v.frozen_at_base === "number" &&
+        Number.isFinite(v.frozen_at_base) &&
+        typeof v.frozen_at === "string"
+      ) {
+        resolved.owner_accrual_freeze = {
+          frozen_owner_id: v.frozen_owner_id,
+          frozen_accrued: v.frozen_accrued,
+          frozen_at_base: v.frozen_at_base,
+          frozen_at: v.frozen_at,
         };
       }
     }

@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import styles from "./StorefrontHome.module.css";
+import { ChevronRight } from "lucide-react";
 import { AccessoryCard } from "@/components/shop/AccessoryCard";
 import { DeviceCard } from "@/components/shop/DeviceCard";
 import { cn } from "@/lib/utils/cn";
@@ -27,7 +28,7 @@ export function EditorialCuratedShelf({
   devices,
   accessories,
 }: EditorialCuratedShelfProps) {
-  const [tab, setTab] = useState<ShelfTab>("all");
+  const [tab, setTab] = useState<ShelfTab>(devices.length ? "all" : "accessories");
 
   const inStockAccessories = useMemo(
     () => accessories.filter((a) => a.stock > 0),
@@ -58,7 +59,7 @@ export function EditorialCuratedShelf({
 
   const availableTabs = useMemo(() => {
     const base: Array<{ id: ShelfTab; label: string; count: number }> = [
-      { id: "all", label: "Усі хіти", count: counts.all },
+      { id: "all", label: "Уся техніка", count: counts.all },
       { id: "phone", label: "Смартфони", count: counts.phone },
       { id: "laptop", label: "Ноутбуки", count: counts.laptop },
       { id: "accessories", label: "Аксесуари", count: counts.accessories },
@@ -66,7 +67,7 @@ export function EditorialCuratedShelf({
     if (counts.deals > 0) {
       base.push({ id: "deals", label: "Вигода", count: counts.deals });
     }
-    return base.filter((item) => item.id === "all" || item.count > 0);
+    return base.filter((item) => item.count > 0);
   }, [counts]);
 
   const picks = useMemo(() => {
@@ -134,33 +135,19 @@ export function EditorialCuratedShelf({
   return (
     <section
       aria-labelledby="curated-shelf-heading"
-      className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16"
+      className={styles.stock}
     >
-      <div className="mb-7 flex items-start justify-between gap-4 sm:items-end">
-        <div className="max-w-xl">
-          <h2
-            id="curated-shelf-heading"
-            className="font-display text-3xl font-bold tracking-tight text-[#0B1220] sm:text-4xl"
-          >
-            Топ-вибір тижня
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-            Актуальні позиції в наявності — готові до броні або відправки
-            сьогодні.
-          </p>
-        </div>
-        <Link
-          href={picks.href}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#1338BE] transition-colors hover:bg-[#EEF3FF]"
-        >
-          <span>Усі ({picks.total})</span>
-          <ArrowUpRight size={18} aria-hidden="true" />
+      <div className={styles.titleRow}>
+        <h2 id="curated-shelf-heading">У наявності</h2>
+        <Link href={picks.href}>
+          {tab === "all" ? "Уся техніка" : `Усі (${picks.total})`}
+          <ChevronRight size={16} />
         </Link>
       </div>
       <div
         role="group"
-        aria-label="Фільтр топ-вибору"
-        className="mb-6 flex gap-5 overflow-x-auto border-b border-[#DDE4F0] [scrollbar-width:thin] sm:gap-7"
+        aria-label="Категорії товарів"
+        className="mb-6 hidden lg:flex gap-5 overflow-x-auto border-b border-[#DDE4F0] [scrollbar-width:thin] sm:gap-7"
       >
         {availableTabs.map((item) => (
           <button
@@ -169,14 +156,14 @@ export function EditorialCuratedShelf({
             aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
             className={cn(
-              "inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-1 pb-2 text-sm font-semibold transition-colors",
+              "inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-1 pb-2 text-[14px] font-semibold transition-colors sm:text-[15px]",
               tab === item.id
                 ? "border-[#1338BE] text-[#1338BE]"
                 : "border-transparent text-[#475569] hover:border-[#A5B2C9] hover:text-[#0B1220]",
             )}
           >
             {item.label}
-            <span className="text-xs font-normal tabular-nums">
+            <span className="text-[12px] font-medium tabular-nums">
               {item.count}
             </span>
           </button>
@@ -184,13 +171,13 @@ export function EditorialCuratedShelf({
       </div>
       {picks.items.length > 0 ? (
         <div
-          className="grid grid-cols-2 items-stretch gap-3 sm:gap-5 lg:grid-cols-4"
+          className={picks.kind === "devices" ? styles.list : "grid grid-cols-2 items-stretch gap-3 sm:gap-5 lg:grid-cols-4"}
           aria-live="polite"
           aria-atomic="false"
         >
           {picks.kind === "devices"
             ? picks.items.map((device) => (
-                <DeviceCard key={device.id} device={device} />
+                <DeviceCard expanded key={device.id} device={device} />
               ))
             : picks.items.map((accessory) => (
                 <AccessoryCard key={accessory.id} accessory={accessory} />

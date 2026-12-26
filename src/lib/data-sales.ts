@@ -16,7 +16,7 @@ export interface SaleWithDetails {
   /**
    * ВІДСОТОК, не гривні: `total_amount = subtotal − round(subtotal × discount/100)`.
    * Годиться показати («Знижка 10%»), але рахувати гроші з нього не можна —
-   * знижка в гривнях це `сума позицій − total_amount`, і лише вона вірна для
+   * знижка в гривнях це `сума позицій + доставка − total_amount`, і лише вона вірна для
    * обох шляхів продажу (POS кладе позиції до знижки, швидкий продаж — після).
    */
   discount: number;
@@ -24,6 +24,9 @@ export interface SaleWithDetails {
   created_by: string;
   created_at: string;
   sale_type: string | null;
+  shop_local_fee?: number | null;
+  shop_care_paid?: import("./care-request").RequestedCare[] | null;
+  shop_care_issued_on?: string | null;
   delivery_needed: boolean | null;
   delivery_address: string | null;
   delivery_tracking: string | null;
@@ -59,6 +62,7 @@ export interface SaleWithDetails {
     register_name: string;
     cashless_channel: "terminal" | "transfer" | null;
     fee_amount: number;
+    is_prepaid?: boolean;
   }>;
 }
 
@@ -80,6 +84,7 @@ interface DbPaymentSplit {
   cash_register_id: string;
   cashless_channel?: string | null;
   fee_amount?: number | null;
+  is_prepaid?: boolean | null;
   cash_registers?: { name: string } | null;
 }
 
@@ -92,6 +97,9 @@ interface DbSaleRow {
   created_by: string;
   created_at: string;
   sale_type: string | null;
+  shop_local_fee?: number | null;
+  shop_care_paid?: import("./care-request").RequestedCare[] | null;
+  shop_care_issued_on?: string | null;
   delivery_needed: boolean | null;
   delivery_address: string | null;
   delivery_tracking: string | null;
@@ -225,6 +233,7 @@ export async function getSales(limit?: number, ids?: string[]): Promise<SaleWith
           ? (p.cashless_channel as "terminal" | "transfer")
           : null,
       fee_amount: Number(p.fee_amount ?? 0),
+      is_prepaid: p.is_prepaid === true,
     }));
 
     return {
@@ -236,6 +245,9 @@ export async function getSales(limit?: number, ids?: string[]): Promise<SaleWith
       created_by: sale.created_by,
       created_at: sale.created_at,
       sale_type: sale.sale_type,
+      shop_local_fee: sale.shop_local_fee ?? null,
+      shop_care_paid: sale.shop_care_paid ?? null,
+      shop_care_issued_on: sale.shop_care_issued_on ?? null,
       delivery_needed: sale.delivery_needed,
       status: sale.status || "completed",
       delivery_address: sale.delivery_address,

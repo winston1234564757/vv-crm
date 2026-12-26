@@ -1,0 +1,117 @@
+.map {
+  container-type: inline-size;
+  --accent: #bcf328;
+  --mm-icon-accent: var(--accent);
+  border-radius: 24px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 12% 66%, #1844ae 0, transparent 58%), #091b50;
+  color: white;
+  font-family: var(--font-mm-sans), sans-serif;
+}
+.map header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 18px 5cqi 0;
+  color: var(--accent);
+}
+.map h2 {
+  font-size: clamp(15px, 4.4cqi, 20px);
+  font-weight: 750;
+  color: white;
+  letter-spacing: -0.025em;
+}
+.map header span {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: #c5d6ff;
+  font-variant-numeric: tabular-nums;
+}
+.view {
+  display: grid;
+  grid-template-columns: 52% 1fr;
+  align-items: center;
+  padding: 10px 4cqi 14px 0;
+}
+.view svg {
+  width: 100%;
+  max-height: 275px;
+  background-image: radial-gradient(#aecfff38 0.9px, transparent 1px);
+  background-size: 14px 14px;
+}
+.description {
+  min-width: 0;
+  padding: 8px 0 8px 1cqi;
+  overflow-wrap: anywhere;
+  font-size: clamp(13px, 3cqi, 16px);
+  line-height: 1.38;
+  color: #dce6ff;
+}
+.description h3 {
+  font-family: var(--font-mm-display), sans-serif;
+  margin-block: 8px;
+  color: var(--accent);
+  font-size: clamp(18px, 4.2cqi, 28px);
+  line-height: 1.14;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.description strong {
+  display: inline-block;
+  font-weight: 650;
+  margin-top: 10px;
+  color: white;
+}
+.selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 5cqi 18px;
+}
+.selector button {
+  border-radius: 12px;
+  padding: 9px 12px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+  background: #ffffff1a;
+}
+.selector button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #071a46;
+}
+.note {
+  border-top: 1px solid #ffffff36;
+  background: #00113745;
+  padding: 15px 5cqi 18px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 14px;
+  color: #dce6ff;
+}
+.note b {
+  color: white;
+  display: block;
+  margin-bottom: 4px;
+}
+@container (max-width:390px) {
+  .view {
+    grid-template-columns: 1fr;
+    padding: 8px 5cqi 16px;
+  }
+  .view svg {
+    height: 178px;
+  }
+  .description {
+    text-align: center;
+    padding: 0;
+  }
+  .description h3 {
+    font-size: 21px;
+    margin-block: 4px;
+  }
+}

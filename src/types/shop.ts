@@ -3,6 +3,7 @@ import type { Database } from "@/types/database";
 export type ShopDeviceCondition = Database["public"]["Enums"]["device_condition"];
 
 export interface PublicShopDevice {
+  diagnostic?: { passed: number; failed: number; skipped: number };
   id: string;
   type: string;
   brand: string | null;
@@ -17,6 +18,8 @@ export interface PublicShopDevice {
   color: string | null;
   battery_health: number | null;
   condition_grade: ShopDeviceCondition | null;
+  trade_in_enabled?: boolean;
+  findings?: import("@/lib/device-condition").DeviceFinding[];
   condition_description: string | null;
   original_box: boolean | null;
   accessories_included: string | null;
@@ -72,6 +75,7 @@ export interface PublicShopContacts {
 }
 
 export interface PublicShopCatalog {
+  incomplete?: boolean;
   devices: PublicShopDevice[];
   accessories: PublicShopAccessory[];
   services: PublicShopService[];
@@ -243,6 +247,5 @@ export interface PublicShopDiagnosticReport {
   bootloader_status: string | null;
   widevine_level: string | null;
   knox_status: string | null;
-  certificate_url: string | null;
   results: PublicShopDiagnosticTestItem[];
 }

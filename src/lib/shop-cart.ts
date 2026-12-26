@@ -1,4 +1,7 @@
-import { deviceCondition, labelOf } from "@/lib/domain-labels";
+import { formatCapacity } from "./shop-filters";
+import { formatMarketingAccessoryName } from "./accessories-specs";
+import { isDiagnosticExport } from "./shop-media";
+import { shopConditionLabel } from "./shop-condition-label";
 import type {
   PromoAppliesTo,
   PromoDiscountType,
@@ -257,7 +260,7 @@ function toValidCartItem(raw: unknown): CartItem | null {
     price,
     quantity: safeQty,
     max_quantity: safeMax,
-    photo_url: photo_url ?? null,
+    photo_url: isDiagnosticExport(photo_url) ? null : photo_url ?? null,
   };
 
   if (typeof category_type === "string" && category_type.trim().length > 0) {
@@ -419,11 +422,9 @@ export function hasAnyActiveOverlay(
 /** Maps a public device DTO into a cart candidate. */
 export function deviceToCartCandidate(device: PublicShopDevice): CartItemCandidate {
   const title = [device.brand, device.model].filter(Boolean).join(" ").trim() || "Пристрій";
-  const conditionLabel = device.condition_grade
-    ? labelOf(deviceCondition, device.condition_grade).label
-    : null;
+  const conditionLabel = shopConditionLabel(device.condition_grade);
   const subtitle =
-    [device.storage, device.color, conditionLabel].filter(Boolean).join(" · ") || null;
+    [formatCapacity(device.storage), device.ram && formatCapacity(device.ram) + " RAM", device.color, conditionLabel].filter(Boolean).join(" · ") || null;
 
   return {
     item_type: "device",
@@ -440,15 +441,17 @@ export function deviceToCartCandidate(device: PublicShopDevice): CartItemCandida
 
 /** Maps a public accessory DTO into a cart candidate. */
 export function accessoryToCartCandidate(acc: PublicShopAccessory): CartItemCandidate {
+  const name = formatMarketingAccessoryName(acc);
+  const [title, model] = acc.type === "screen_protector" ? name.split(/ для (.+)/) : [name];
   const subtitle =
-    [acc.compatible_model, acc.power_watts ? `${acc.power_watts} Вт` : null]
+    [model || (acc.compatible_model && !name.includes(acc.compatible_model) ? acc.compatible_model : null), acc.power_watts ? `${acc.power_watts} Вт` : null]
       .filter(Boolean)
       .join(" · ") || null;
 
   return {
     item_type: "accessory",
     item_id: acc.id,
-    title: acc.name,
+    title,
     subtitle,
     price: acc.price,
     max_quantity: acc.stock,
@@ -456,4 +459,39 @@ export function accessoryToCartCandidate(acc: PublicShopAccessory): CartItemCand
     category_type: acc.type,
     old_price: acc.old_price ?? null,
   };
+}
+
+// Only subtract the confirmed lines. Another tab may have modified the cart in flight.
+export function subtractPurchasedItems(current: CartItem[], purchased: CartItem[]): CartItem[] {
+  return purchased.reduce((items, purchase) => {
+    const item = items.find(row => row.item_type === purchase.item_type && row.item_id === purchase.item_id);
+    if (!item) return items;
+    return updateCartItemQty(items, item.item_type, item.item_id, item.quantity - purchase.quantity);
+  }, current);
+}
+
+export function quickBuyHref(type: CartItemType, id: string, quantity = 1, extras: CartItem[] = []) {
+  const params = new URLSearchParams({ buy: type, id, qty: String(quantity) });
+  for (const extra of extras) params.append("extra", extra.item_id + ":" + extra.quantity);
+  return "/shop/checkout?" + params;
+}
+
+export type StockSnapshot = { price: number; available: number };
+
+// Missing lines remain visible until the buyer removes them. Never silently change a quantity.
+export function reviewCart(items: CartItem[], stock: Map<string, StockSnapshot>) {
+  const conflicts: string[] = [];
+  const priceChanges: string[] = [];
+  const revised = items.map(item => {
+    const current = stock.get(item.item_type + ":" + item.item_id);
+    if (!current || current.available < item.quantity) {
+      conflicts.push(item.title + (current?.available ? " · доступно " + current.available + " шт." : " · немає в наявності"));
+    }
+    if (!current) return item;
+    if (item.price !== current.price) {
+      priceChanges.push(item.title + " · " + item.price + " → " + current.price + " грн");
+    }
+    return { ...item, price: current.price, max_quantity: current.available };
+  });
+  return { conflicts, priceChanges, revised };
 }

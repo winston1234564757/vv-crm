@@ -1,27 +1,11 @@
+import { storeSupportLinks } from "@/lib/shop-contact";
 import Link from "next/link";
 import { Phone, SearchX, Send } from "lucide-react";
 import { getPublicShopContacts } from "@/lib/data-shop";
 
-function buildContactHrefs(rawPhone: string): { telHref: string; tgHref: string } {
-  const cleanPhone = rawPhone.trim();
-  const sanitized = cleanPhone.replace(/[^\d+]/g, "");
-  const telHref = sanitized.length >= 6 ? `tel:${sanitized}` : "tel:+380967953488";
-
-  let tgHref = "";
-  if (cleanPhone.startsWith("@")) {
-    tgHref = `https://t.me/${cleanPhone.substring(1)}`;
-  } else if (cleanPhone.includes("t.me/")) {
-    tgHref = cleanPhone.startsWith("http") ? cleanPhone : `https://${cleanPhone}`;
-  } else {
-    tgHref = `tg://resolve?phone=${cleanPhone.replace(/[^\d]/g, "")}`;
-  }
-
-  return { telHref, tgHref };
-}
-
 export default async function TrackNotFound() {
   const contacts = await getPublicShopContacts();
-  const { telHref, tgHref } = buildContactHrefs(contacts.phone);
+  const { telHref, tgHref } = storeSupportLinks(contacts.phone);
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-col items-center justify-center px-4 py-12 sm:py-16">
@@ -38,8 +22,7 @@ export default async function TrackNotFound() {
           </h1>
           <p className="text-sm leading-relaxed text-[#475569]">
             Ми не знайшли ремонт або замовлення за вказаними даними. Перевірте
-            номер квитанції (напр. 0146), номер телефону або секретний код
-            замовлення та спробуйте ще раз.
+            номер квитанції або відкрийте останнє посилання від менеджера.
           </p>
         </div>
 
@@ -62,23 +45,29 @@ export default async function TrackNotFound() {
           <p className="mb-3 text-xs font-medium text-[#475569]">
             Потрібна допомога з пошуком заявки?
           </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div
+            className={
+              tgHref ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "grid"
+            }
+          >
             <a
               href={telHref}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
             >
               <Phone className="h-3.5 w-3.5 text-[#1338BE]" />
               <span>Зателефонувати</span>
             </a>
-            <a
-              href={tgHref}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
-            >
-              <Send className="h-3.5 w-3.5 text-[#1338BE]" />
-              <span>Написати в Telegram</span>
-            </a>
+            {tgHref && (
+              <a
+                href={tgHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DDE4F0] bg-white px-4 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-[#EDF1FA]"
+              >
+                <Send className="h-3.5 w-3.5 text-[#1338BE]" />
+                <span>Написати в Telegram</span>
+              </a>
+            )}
           </div>
         </div>
       </div>

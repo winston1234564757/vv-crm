@@ -1,9 +1,11 @@
 "use server";
 import { requireRole } from "@/lib/utils/rbac";
 import { revalidatePath } from "next/cache";
+import { parseDeviceFindings } from "@/lib/device-condition";
 import { z } from "zod";
 import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import {
   normalizeOldPriceForPrice,
@@ -75,6 +77,7 @@ export async function createDevice(prevState: ActionState | null, formData: Form
     }
 
     const data = {
+      payment_method: formData.get("payment_method") || "cash",
       type: formData.get("type"),
       brand: formData.get("brand"),
       model: formData.get("model"),
@@ -146,25 +149,50 @@ export async function createDevice(prevState: ActionState | null, formData: Form
 
     /* Джерело оплати — сейф або каса. `safe_id` лишається для сумісності зі
        старими викликами й веде перед `p_source_id`. */
-    const sourceTypeRaw = (formData.get("source_type") as string | null) ?? "safe";
+    const sourceTypeRaw = (formData.get("source_type") as string | null) ?? "cash_register";
     let chosenType: "safe" | "cash_register" =
-      sourceTypeRaw === "cash_register" ? "cash_register" : "safe";
-    let chosenSafeId =
-      (formData.get("source_id") as string | null) || (formData.get("safe_id") as string | null);
+      sourceTypeRaw === "safe" ? "safe" : "cash_register";
+    const rawSourceId =
+      (formData.get("source_id") as string | null)?.trim() ||
+      (formData.get("safe_id") as string | null)?.trim() ||
+      null;
+    let chosenSafeId = rawSourceId;
+
     if (!chosenSafeId && parsed.cost_price > 0) {
       const regType = parsed.payment_method === "cashless" ? "cashless" : "repairs";
       const { data: activeReg } = await supabase
         .from("cash_registers")
         .select("id")
         .eq("type", regType)
+        .order("created_at", { ascending: true })
+        .limit(1)
         .maybeSingle();
-      chosenSafeId = activeReg?.id ?? null;
+
+      if (activeReg?.id) {
+        chosenSafeId = activeReg.id;
+      } else if (regType !== "repairs") {
+        const { data: fallbackReg } = await supabase
+          .from("cash_registers")
+          .select("id")
+          .eq("type", "repairs")
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        chosenSafeId = fallbackReg?.id ?? null;
+      }
       chosenType = "cash_register";
     }
 
+    if (parsed.cost_price > 0 && !chosenSafeId) {
+      throw new Error("Не обрано касу або рахунок для списання собівартості пристрою");
+    }
+
     // 2. Execute ATOMIC RPC for Device Purchase
-    // @ts-expect-error - register_device_purchase is missing from database.ts types
-    const { data: insertedId, error: rpcError } = await supabase.rpc("register_device_purchase", {
+    const findings = parseDeviceFindings(formData, parsed.photo_urls);
+    const procedure = findings ? "register_inspected_device_purchase" : "register_device_purchase";
+    // @ts-expect-error The purchase procedures are absent from the generated function map.
+    const { data: insertedId, error: rpcError } = await supabase.rpc(procedure, {
+      ...(findings ? { p_public_condition: findings } : {}),
       p_type: parsed.type as string,
       p_brand: parsed.brand,
       p_model: parsed.model,
@@ -204,6 +232,9 @@ export async function createDevice(prevState: ActionState | null, formData: Form
       p_source_id: chosenSafeId,
     });
 
+    if (findings && rpcError?.code === "PGRST202") {
+      throw new Error("Спочатку застосуйте оновлення бази для стану пристроїв. Закупівлю не створено.");
+    }
     if (rpcError) throw rpcError;
 
     const newDeviceId = typeof insertedId === "string" ? insertedId : null;
@@ -543,6 +574,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
     }
 
     const data = {
+      payment_method: formData.get("payment_method") || "cash",
       type: formData.get("type"),
       brand: formData.get("brand"),
       model: formData.get("model"),
@@ -634,6 +666,20 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
     } = parsed;
     void _method;
     const updatePayload: DeviceUpdate = { ...deviceFields };
+    if (formData.has("trade_in_previous")) {
+      const allowExchange = formData.has("trade_in_enabled");
+      if (String(allowExchange) !== formData.get("trade_in_previous")) {
+        const { error } = await supabase.from("devices").select("trade_in_enabled").eq("id", id).single();
+        if (error) throw new Error("Не вдалося перевірити налаштування обміну. Перевірте оновлення бази.");
+        updatePayload.trade_in_enabled = allowExchange;
+      }
+    }
+    const findings = parseDeviceFindings(formData, parsed.photo_urls);
+    if (findings !== undefined) {
+      updatePayload.public_condition = findings;
+      const { error: schemaError } = await supabase.from("devices").select("public_condition").eq("id", id).single();
+      if (schemaError) throw new Error("Не вдалося відкрити дані стану пристрою. Перевірте доступ та оновлення бази.");
+    }
 
     // Отримуємо поточний стан пристрою для обробки списання деталей і промо-ціни
     const { data: existingDeviceData } = await supabase
@@ -722,6 +768,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
     const costDelta = Number(formData.get("cost_delta")) || 0;
 
     if (adjustmentAction === "apply" && costDelta !== 0 && adjustmentSourceId) {
+      const adminSupabase = createAdminClient();
       if (costDelta > 0) {
         // Збільшення закупівлі -> списуємо costDelta з рахунку
         const { data: accData, error: accError } = await supabase.rpc("account_apply", {
@@ -737,7 +784,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminSupabase.from("transactions").insert({
           amount: costDelta,
           from_type: adjustmentSourceType,
           from_id: adjustmentSourceId,
@@ -751,6 +798,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
           from_balance_before: bb,
           from_balance_after: ba,
         });
+        if (txError) throw txError;
       } else {
         // Зменшення закупівлі -> повертаємо abs(costDelta) у сейф/касу
         const refundAmount = Math.abs(costDelta);
@@ -767,7 +815,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminSupabase.from("transactions").insert({
           amount: refundAmount,
           from_type: "external",
           from_id: null,
@@ -781,6 +829,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
           to_balance_before: bb,
           to_balance_after: ba,
         });
+        if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
         const { deductReinvestFund } = await import("./finance");

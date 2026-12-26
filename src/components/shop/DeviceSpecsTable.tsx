@@ -1,26 +1,17 @@
-import { deviceCondition, deviceType, labelOf } from "@/lib/domain-labels";
+import { formatCapacity } from "@/lib/shop-filters";
+import { shopConditionLabel } from "@/lib/shop-condition-label";
+import { deviceType, labelOf } from "@/lib/domain-labels";
 import { pluralUk } from "@/lib/utils/plural";
 import type { PublicShopDevice } from "@/types/shop";
 
 interface DeviceSpecsTableProps {
   device: PublicShopDevice;
+  hasReport: boolean;
 }
 
 interface SpecRow {
   label: string;
   value: string;
-}
-
-function buildConditionValue(device: PublicShopDevice): string | null {
-  const gradeLabel = device.condition_grade
-    ? labelOf(deviceCondition, device.condition_grade).label
-    : null;
-  const details = device.condition_description?.trim() || null;
-
-  if (gradeLabel && details) {
-    return `${gradeLabel} — ${details}`;
-  }
-  return gradeLabel ?? details;
 }
 
 function buildSpecRows(device: PublicShopDevice): SpecRow[] {
@@ -31,12 +22,12 @@ function buildSpecRows(device: PublicShopDevice): SpecRow[] {
     },
     { label: "Бренд", value: device.brand?.trim() || null },
     { label: "Модель", value: device.model?.trim() || null },
-    { label: "Вбудована пам'ять", value: device.storage?.trim() || null },
-    { label: "Оперативна пам'ять", value: device.ram?.trim() || null },
+    { label: device.type === "laptop" ? "Накопичувач" : "Вбудована пам'ять", value: formatCapacity(device.storage) || null },
+    { label: "Оперативна пам'ять", value: formatCapacity(device.ram) || null },
     { label: "Діагональ екрана", value: device.screen_size?.trim() || null },
     { label: "Роз'єм живлення", value: device.charging_port?.trim() || null },
     {
-      label: "Швидка зарядка",
+      label: "Потужність заряджання",
       value:
         device.max_charging_watts !== null
           ? `до ${device.max_charging_watts} Вт`
@@ -45,7 +36,7 @@ function buildSpecRows(device: PublicShopDevice): SpecRow[] {
     { label: "Процесор", value: device.cpu?.trim() || null },
     { label: "Відеокарта", value: device.gpu?.trim() || null },
     { label: "Колір", value: device.color?.trim() || null },
-    { label: "Косметичний стан", value: buildConditionValue(device) },
+    { label: "Косметичний стан", value: shopConditionLabel(device.condition_grade) },
     {
       label: "Оригінальна коробка",
       value:
@@ -82,7 +73,7 @@ function getBatteryLabel(health: number): { text: string; barColor: string } {
   return { text: "Потребує уваги / заміни в майбутньому", barColor: "#D97706" };
 }
 
-export function DeviceSpecsTable({ device }: DeviceSpecsTableProps) {
+export function DeviceSpecsTable({ device, hasReport }: DeviceSpecsTableProps) {
   const rows = buildSpecRows(device);
   if (rows.length === 0 && device.battery_health === null) {
     return null;
@@ -101,7 +92,7 @@ export function DeviceSpecsTable({ device }: DeviceSpecsTableProps) {
           Технічний паспорт
         </h2>
         <span className="text-xs font-medium text-[#475569]">
-          Перевірено сервісним центром МобіМаркет
+          {hasReport ? <a href="#diagnostics" className="font-bold text-[#1338BE] underline">Відкрити звіт Diag</a> : "Звіт Diag не опубліковано"}
         </span>
       </div>
 
@@ -150,6 +141,12 @@ export function DeviceSpecsTable({ device }: DeviceSpecsTableProps) {
                 </dd>
               </div>
             ))}
+            {rows.length % 2 === 1 && rows.length > 1 && (
+              <div
+                aria-hidden="true"
+                className="hidden md:block md:border-t md:border-[#DDE4F0] md:bg-[#F6F8FC]/40"
+              />
+            )}
           </dl>
         </div>
       </div>

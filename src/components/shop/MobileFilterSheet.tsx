@@ -1,9 +1,10 @@
 "use client";
 
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import { useId, useRef, useSyncExternalStore, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { IconClose, IconSale } from "@/components/icons";
+import { IconClose } from "@/components/icons";
 import {
   ShopDropdownSelect,
   ShopPillGroup,
@@ -217,7 +218,7 @@ export function MobileFilterSheet({
                     id={titleId}
                     className="font-display text-base font-bold tracking-tight text-[#0B1220]"
                   >
-                    Фільтри та характеристики
+                    Фільтри<span className="sr-only"> та характеристики</span>
                   </h2>
                   {activeCount > 0 && (
                     <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#93C901] px-1.5 py-0.5 text-xs font-extrabold text-[#0B1220] tabular-nums">
@@ -284,7 +285,7 @@ export function MobileFilterSheet({
               {showSaleField && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#DDE4F0] bg-white p-3.5">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#0B1220]">
-                    <IconSale size={16} className="text-[#1338BE]" />
+                    <MarketIcon name="offer" size={16} className="text-[#1338BE]" />
                     <span>Лише товари зі знижкою</span>
                   </div>
                   <button
@@ -409,7 +410,7 @@ export function MobileFilterSheet({
                       value={state.compat}
                       options={compatModelOptions}
                       searchable
-                      searchPlaceholder="Напр. iPhone 15, Redmi Note 13..."
+                      searchPlaceholder="Напр. Galaxy A55, Redmi Note 13…"
                       onChange={(compat) => onChange({ compat })}
                     />
                   )}

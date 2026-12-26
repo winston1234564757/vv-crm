@@ -1,3 +1,6 @@
+import { formatCapacity } from "./shop-filters";
+import {matchesAccessoryVariant,matchesShopQuery,normalizeShopText} from "./shop-query";
+import {extractFullAccessorySpecs,formatMarketingAccessoryName} from "./accessories-specs";
 import {
   accessoryType,
   deviceType,
@@ -17,10 +20,11 @@ interface SearchCandidate {
   primaryTitle: string;
   secondaryAlias: string;
   searchableFields: string[];
+  fittedModels?: string | null;
 }
 
 function normalizeText(value: string | null | undefined): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
+  return normalizeShopText(value);
 }
 
 function joinNonEmpty(
@@ -37,7 +41,7 @@ function buildDeviceCandidate(device: PublicShopDevice): SearchCandidate {
   const categoryLabel = labelOf(deviceType, device.type).label;
   const brandModel = joinNonEmpty([device.brand, device.model], " ");
   const title = brandModel || categoryLabel;
-  const subtitleText = joinNonEmpty([device.storage, device.color], " • ");
+  const subtitleText = joinNonEmpty([formatCapacity(device.storage), device.ram && formatCapacity(device.ram) + " RAM", device.color], " • ");
 
   return {
     item: {
@@ -59,6 +63,7 @@ function buildDeviceCandidate(device: PublicShopDevice): SearchCandidate {
       title,
       device.brand ?? "",
       device.model ?? "",
+      categoryLabel, device.ram ?? "", device.description ?? "",
       device.storage ?? "",
       device.color ?? "",
     ],
@@ -68,13 +73,15 @@ function buildDeviceCandidate(device: PublicShopDevice): SearchCandidate {
 function buildAccessoryCandidate(accessory: PublicShopAccessory): SearchCandidate {
   const categoryLabel = labelOf(accessoryType, accessory.type).label;
   const title = accessory.name.trim();
+  const specs=extractFullAccessorySpecs(accessory);
+  const displayTitle=formatMarketingAccessoryName(accessory);
   const subtitleText = accessory.compatible_model?.trim() ?? "";
 
   return {
     item: {
       kind: "accessory",
       id: accessory.id,
-      title,
+      title: displayTitle,
       subtitle: subtitleText || null,
       categoryLabel,
       price: accessory.price,
@@ -86,17 +93,15 @@ function buildAccessoryCandidate(accessory: PublicShopAccessory): SearchCandidat
     },
     primaryTitle: normalizeText(title),
     secondaryAlias: "",
-    searchableFields: [title, accessory.compatible_model ?? ""],
+    fittedModels: accessory.type === "screen_protector" || accessory.type === "case" ? accessory.compatible_model || specs.compat_model : null,
+    searchableFields: [title, categoryLabel, displayTitle, specs.power_watts ? specs.power_watts + " Вт" : "", accessory.compatible_model ?? "",specs.compat_model??"",specs.brand??"",accessory.connector_in??"",accessory.connector_out??"",specs.connector_in??"",specs.connector_out??"",accessory.description??""],
   };
 }
 
 function buildServiceCandidate(service: PublicShopService): SearchCandidate {
   const categoryLabel = labelOf(serviceCategory, service.category).label;
   const title = service.name.trim();
-  const params = new URLSearchParams({
-    tab: "services",
-    q: title,
-  });
+  const params = new URLSearchParams({service: service.id});
 
   return {
     item: {
@@ -110,11 +115,11 @@ function buildServiceCandidate(service: PublicShopService): SearchCandidate {
       promo_badge: null,
       photo_url: service.photo_urls[0] ?? null,
       inStock: true,
-      href: `/shop?${params.toString()}`,
+      href: `/shop/repair/booking?${params.toString()}`,
     },
     primaryTitle: normalizeText(title),
     secondaryAlias: "",
-    searchableFields: [title, service.category, categoryLabel],
+    searchableFields: [title, service.category, categoryLabel,service.description??"", "ремонт"],
   };
 }
 
@@ -123,14 +128,8 @@ function scoreCandidate(
   normalizedQuery: string,
   tokens: ReadonlyArray<string>,
 ): number {
-  const normalizedFields = candidate.searchableFields
-    .map((field) => field.trim().toLowerCase())
-    .filter(Boolean);
-  const combinedText = normalizedFields.join(" ");
-
-  if (!tokens.every((token) => combinedText.includes(token))) {
-    return -1;
-  }
+  if (!matchesAccessoryVariant(normalizedQuery, candidate.fittedModels)) return -1;
+  if (!matchesShopQuery(normalizedQuery,candidate.searchableFields)) return -1;
 
   let score = 0;
   const { primaryTitle, secondaryAlias } = candidate;
@@ -177,7 +176,7 @@ export function searchPublicShopCatalog(
   const normalizedQuery = normalizeText(query);
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 8;
 
-  if (normalizedQuery.length < 2 || safeLimit === 0) {
+  if (query.trim().length < 2 || !normalizedQuery || safeLimit === 0) {
     return [];
   }
 
@@ -209,5 +208,19 @@ export function searchPublicShopCatalog(
     return a.item.title.localeCompare(b.item.title, "uk");
   });
 
+  // In the autocomplete panel, reserve space for matching sections even when
+  // a large accessory category would otherwise displace every other result.
+  if (safeLimit === 8 && scored.length > safeLimit) {
+    const chosen = new Set<typeof scored[number]>();
+    for (const entry of scored) {
+      if (![...chosen].some(other=>other.item.kind===entry.item.kind)) chosen.add(entry);
+      if(chosen.size===3)break;
+    }
+    for(const entry of scored) {
+      if(chosen.size>=safeLimit)break;
+      chosen.add(entry);
+    }
+    return scored.filter(entry=>chosen.has(entry)).map(entry=>entry.item);
+  }
   return scored.slice(0, safeLimit).map((entry) => entry.item);
 }

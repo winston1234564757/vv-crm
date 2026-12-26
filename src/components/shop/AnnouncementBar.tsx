@@ -1,8 +1,9 @@
 "use client";
 
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { IconClose, IconSale, IconTruck } from "@/components/icons";
+import { IconClose } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
@@ -199,7 +200,7 @@ export function AnnouncementBar({
 
   const messageText = banner
     ? banner.title
-    : `Безкоштовна доставка Новою Поштою при замовленні від ${uah(freeShippingThreshold)}`;
+    : `Безкоштовно Новою поштою й по Березівці від ${uah(freeShippingThreshold)}`;
 
   const safeCtaHref = banner
     ? getSafeHref(banner.cta_href)
@@ -229,7 +230,7 @@ export function AnnouncementBar({
             </span>
           ) : (
             <span className="inline-flex shrink-0 items-center opacity-85">
-              {banner ? <IconSale size={14} /> : <IconTruck size={14} />}
+              {banner ? <MarketIcon name="offer" size={14} /> : <MarketIcon name="delivery" size={14} />}
             </span>
           )}
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { tradeReviewSchema, type TradeCommand } from "@/lib/trade-review";
 import { z } from "zod";
 import type {
   ShopBannerRow,
@@ -18,12 +19,10 @@ import {
   shopBundleSchema,
   shopPromotionSchema,
   storefrontSettingsSchema,
-  tradeInStatusUpdateSchema,
   type ShopBannerUpsertInput,
   type ShopBundleUpsertInput,
   type ShopPromotionUpsertInput,
   type StorefrontSettingsInput,
-  type TradeInStatusUpdateInput,
 } from "@/lib/validation/storefront-promo";
 import type { PublicStorefrontSettings } from "@/types/shop";
 import type { ActionState } from "./types";
@@ -472,33 +471,30 @@ export async function updateStorefrontSettingsAction(
 /**
  * Оновлює статус, попередню оцінку та нотатку менеджера для заявки Trade-In.
  */
-export async function updateTradeInStatusAction(
-  input: TradeInStatusUpdateInput,
-): Promise<ActionState<TradeInRequestRow>> {
+export async function updateTradeInStatusAction(input: TradeCommand): Promise<ActionState<TradeInRequestRow>> {
   try {
     await requireRole(["owner", "manager"]);
-    const parsed = tradeInStatusUpdateSchema.parse(input);
+    const { id, version, ...command } = tradeReviewSchema.parse(input);
     const supabase = await createClient();
-
-    const { data: updated, error } = await supabase
-      .from("trade_in_requests")
-      .update({
-        status: parsed.status,
-        estimated_price: parsed.estimated_price,
-        manager_note: parsed.manager_note,
-      })
-      .eq("id", parsed.id)
-      .select("*")
-      .maybeSingle();
-
-    if (error) throw error;
-    if (!updated) {
-      throw new Error("Заявку Trade-In не знайдено");
+    const { data, error } = await supabase.rpc("review_shop_trade", {
+      p_id: id, p_version: version, p_input: command,
+    });
+    if (error) {
+      if (error.code === "PGRST202") return {success:false,error:"Спершу оновіть базу даних для оцінок."};
+      if (error.code === "P0001") return {success:false,error:error.message};
+      throw error;
     }
-
-    revalidateStorefrontAll(["promo"]);
-    return { success: true, data: updated };
+    if (!data || typeof data !== "object" || !("id" in data) || data.id !== id) {
+      throw new Error("Не вдалося підтвердити зміни заявки.");
+    }
+    revalidatePath("/admin/storefront");
+    revalidatePath("/admin/purchases");
+    if (command.action === "receive") {
+      revalidatePath("/admin/devices");
+      revalidatePath("/admin");
+    }
+    return {success:true,data:data as TradeInRequestRow};
   } catch (err) {
-    return { success: false, error: parseError(err) };
+    return {success:false,error:parseError(err)};
   }
 }

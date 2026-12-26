@@ -1,7 +1,8 @@
 "use client";
 
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import { useEffect, useMemo, useState } from "react";
-import { IconAccessory, IconClose, IconDevice, IconFilter, IconGrid, IconSale, IconSearch, IconRepair } from "@/components/icons";
+import { IconClose, IconFilter, IconGrid } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { MobileFilterSheet } from "@/components/shop/MobileFilterSheet";
 import {
@@ -9,20 +10,18 @@ import {
   ShopPillGroup,
   type CustomSelectOption,
 } from "@/components/shop/ShopCustomSelect";
-import { Button } from "@/components/ui/Button";
+import { shopConditionLabel } from "@/lib/shop-condition-label";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { fieldClass } from "@/components/ui/Input";
 import { Tabs, type TabItem } from "@/components/ui/Tabs";
 import {
   accessoryType,
-  deviceCondition,
   deviceType,
   labelOf,
   serviceCategory,
 } from "@/lib/domain-labels";
 import {
   countActiveSheetFilters,
-  hasActiveShopFilters,
   type DeviceSortOrder,
   type ShopFacets,
   type ShopFilterState,
@@ -99,7 +98,6 @@ export function ShopFilters({
     };
   }, [isMobileSheetOpen, setOverlayOpen]);
 
-  const filtersActive = hasActiveShopFilters(state);
   const sheetFiltersCount = countActiveSheetFilters(state);
 
   const tabs = useMemo<TabItem<ShopTab>[]>(
@@ -108,19 +106,19 @@ export function ShopFilters({
       {
         value: "devices",
         label: "Техніка",
-        icon: <IconDevice size={15} />,
+        icon: <MarketIcon name="phone" size={15} />,
         count: counts.devices,
       },
       {
         value: "accessories",
         label: "Аксесуари",
-        icon: <IconAccessory size={15} />,
+        icon: <MarketIcon name="accessory" size={15} />,
         count: counts.accessories,
       },
       {
         value: "services",
         label: "Послуги",
-        icon: <IconRepair size={15} />,
+        icon: <MarketIcon name="repair" size={15} />,
         count: counts.services,
       },
     ],
@@ -145,7 +143,7 @@ export function ShopFilters({
     () =>
       facets.conditions.map((cond) => ({
         value: cond,
-        label: labelOf(deviceCondition, cond).label,
+        label: shopConditionLabel(cond) ?? cond,
       })),
     [facets.conditions],
   );
@@ -265,7 +263,7 @@ export function ShopFilters({
     if (state.condition !== "") {
       chips.push({
         key: "condition",
-        label: `Стан: ${labelOf(deviceCondition, state.condition as ShopDeviceCondition).label}`,
+        label: `Стан: ${shopConditionLabel(state.condition as ShopDeviceCondition) ?? state.condition}`,
         onClear: () => onChange({ condition: "" }),
       });
     }
@@ -517,7 +515,7 @@ export function ShopFilters({
                 aria-selected={active}
                 onClick={() => onChange({ tab: tab.value })}
                 className={cn(
-                  "btn-press inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold whitespace-nowrap transition-colors",
+                  "btn-press inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition-colors",
                   active
                     ? "border-[#1338BE] bg-[#1338BE] text-white shadow-xs"
                     : "border-[#DDE4F0] bg-white text-[#0B1220] hover:bg-[#EEF3FF]",
@@ -528,7 +526,7 @@ export function ShopFilters({
                 {typeof tab.count === "number" && (
                   <span
                     className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums",
+                      "hidden min-[560px]:inline rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums",
                       active
                         ? "bg-[#93C901] text-[#0B1220]"
                         : "bg-[#F6F8FC] text-[#64748B]",
@@ -583,7 +581,7 @@ export function ShopFilters({
         {/* Mobile Search input */}
         <div className="relative">
           <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-faint">
-            <IconSearch size={16} />
+            <MarketIcon name="search" size={16} />
           </span>
           <input
             type="search"
@@ -627,7 +625,7 @@ export function ShopFilters({
             )}
           >
             <IconFilter size={15} />
-            <span>Характеристики</span>
+            <span>Фільтри</span>
             {sheetFiltersCount > 0 && (
               <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#93C901] px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-[#0B1220] tabular-nums">
                 {sheetFiltersCount}
@@ -644,7 +642,7 @@ export function ShopFilters({
             onChange={(val) =>
               onChange({ sort: (val || "newest") as DeviceSortOrder })
             }
-            className="flex-1"
+            className="min-w-0 flex-1"
           />
         </div>
 
@@ -662,13 +660,7 @@ export function ShopFilters({
                 <IconClose size={12} />
               </button>
             ))}
-            <button
-              type="button"
-              onClick={onReset}
-              className="btn-press inline-flex h-8 shrink-0 cursor-pointer items-center rounded-full px-3 text-xs font-semibold text-[#1338BE] hover:bg-[#EEF3FF]"
-            >
-              Скинути все
-            </button>
+
           </div>
         )}
       </section>
@@ -691,7 +683,7 @@ export function ShopFilters({
             <div className="flex w-full min-w-0 flex-col gap-2.5 sm:flex-1 sm:flex-row sm:items-center sm:min-w-[280px]">
               <div className="relative flex-1 min-w-0">
                 <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-[#64748B]">
-                  <IconSearch size={15} />
+                  <MarketIcon name="search" size={15} />
                 </span>
                 <input
                   type="search"
@@ -699,7 +691,7 @@ export function ShopFilters({
                   onChange={(e) => onChange({ q: e.target.value })}
                   aria-label="Пошук по каталогу"
                   placeholder="Пошук моделі, бренду, роз'єму, потужності або послуги..."
-                  className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] pl-9 pr-9 text-base font-medium text-[#0B1220] placeholder:text-[#64748B] outline-none transition-colors focus:border-[#1338BE] focus:bg-white sm:text-xs"
+                  className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] pl-9 pr-9 text-base font-medium text-[#0B1220] placeholder:text-[#64748B] outline-none transition-colors focus:border-[#1338BE] focus:bg-white sm:text-[13.5px]"
                 />
                 {state.q !== "" && (
                   <button
@@ -725,16 +717,7 @@ export function ShopFilters({
                 className="w-48 shrink-0"
               />
 
-              {filtersActive && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={onReset}
-                  className="shrink-0 text-xs font-semibold text-[#1338BE] hover:bg-[#EEF3FF]"
-                >
-                  Скинути все
-                </Button>
-              )}
+
             </div>
           </div>
 
@@ -786,7 +769,7 @@ export function ShopFilters({
                   value={state.minPrice}
                   onChange={(e) => onChange({ minPrice: e.target.value })}
                   placeholder="Ціна від, ₴"
-                  className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] placeholder:font-normal placeholder:text-[#64748B] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                  className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] placeholder:font-normal placeholder:text-[#64748B] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
                 />
 
                 <input
@@ -797,7 +780,7 @@ export function ShopFilters({
                   value={state.maxPrice}
                   onChange={(e) => onChange({ maxPrice: e.target.value })}
                   placeholder="Ціна до, ₴"
-                  className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] placeholder:font-normal placeholder:text-[#64748B] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                  className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] placeholder:font-normal placeholder:text-[#64748B] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
                 />
               </div>
             </div>
@@ -850,12 +833,12 @@ export function ShopFilters({
                       value={state.compat}
                       options={compatModelOptions}
                       searchable
-                      searchPlaceholder="Напр. iPhone 15, Redmi..."
+                      searchPlaceholder="Напр. Redmi Note, Galaxy…"
                       onChange={(compat) => onChange({ compat })}
                     />
                   ) : (
                     <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-[#475569]">
+                      <label className="mb-1.5 block text-[12px] font-semibold text-[#475569]">
                         Сумісна модель
                       </label>
                       <input
@@ -863,14 +846,14 @@ export function ShopFilters({
                         aria-label="Сумісна модель"
                         value={state.compat}
                         onChange={(e) => onChange({ compat: e.target.value })}
-                        placeholder="Напр. iPhone 15"
-                        className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none focus:border-[#1338BE] sm:text-xs"
+                        placeholder="Напр. Redmi Note 13"
+                        className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none focus:border-[#1338BE] sm:text-[13px]"
                       />
                     </div>
                   ))}
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#475569]">
+                  <label className="mb-1.5 block text-[12px] font-semibold text-[#475569]">
                     Ціна (від – до, ₴)
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -882,7 +865,7 @@ export function ShopFilters({
                       value={state.minPrice}
                       onChange={(e) => onChange({ minPrice: e.target.value })}
                       placeholder="Від"
-                      className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-2.5 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                      className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-2.5 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
                     />
                     <input
                       type="number"
@@ -892,7 +875,7 @@ export function ShopFilters({
                       value={state.maxPrice}
                       onChange={(e) => onChange({ maxPrice: e.target.value })}
                       placeholder="До"
-                      className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-2.5 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                      className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-white px-2.5 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
                     />
                   </div>
                 </div>
@@ -987,13 +970,13 @@ export function ShopFilters({
                   onChange({ onlyDiscounted: !state.onlyDiscounted })
                 }
                 className={cn(
-                  "btn-press inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors",
+                  "btn-press inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-semibold transition-colors",
                   state.onlyDiscounted
                     ? "border-[#1338BE] bg-[#1338BE] text-white"
                     : "border-[#DDE4F0] bg-[#F6F8FC] text-[#0B1220] hover:bg-[#EEF3FF]",
                 )}
               >
-                <IconSale size={14} />
+                <MarketIcon name="offer" size={14} />
                 <span>Лише зі знижкою</span>
               </button>
 
@@ -1028,7 +1011,7 @@ export function ShopFilters({
                 value={state.minPrice}
                 onChange={(e) => onChange({ minPrice: e.target.value })}
                 placeholder="Ціна від, ₴"
-                className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
               />
 
               <input
@@ -1039,7 +1022,7 @@ export function ShopFilters({
                 value={state.maxPrice}
                 onChange={(e) => onChange({ maxPrice: e.target.value })}
                 placeholder="Ціна до, ₴"
-                className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-xs"
+                className="h-10 rounded-xl border border-[#DDE4F0] bg-white px-3 text-base font-semibold text-[#0B1220] outline-none tabular-nums focus:border-[#1338BE] sm:text-[13px]"
               />
             </div>
           )}

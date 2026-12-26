@@ -4,6 +4,7 @@ import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { Badge } from "@/components/ui/Badge";
 import { Fragment, useMemo, useState } from "react";
 import { IconSearch, IconEdit, IconDelete, IconWarning, IconPlus, IconEye } from "@/components/icons";
+import { Camera, ImageOff } from "lucide-react";
 import { deleteAccessory } from "@/lib/actions/accessories";
 import Drawer from "@/components/ui/Drawer";
 import { AccessoryForm } from "@/components/forms/AccessoryForm";
@@ -126,6 +127,38 @@ function SortTh({
   );
 }
 
+type PhotoFilter = "all" | "with_photo" | "no_photo";
+
+function getAccessoryPhotoCount(a: AccessoryRow): number {
+  if (!Array.isArray(a.photo_urls)) return 0;
+  return a.photo_urls.filter((url) => typeof url === "string" && url.trim().length > 0).length;
+}
+
+function PhotoStatusBadge({ count }: { count: number }) {
+  if (count > 0) {
+    return (
+      <Badge
+        tone="success"
+        title={`Завантажено фото: ${count}`}
+        className="px-2 py-0 text-[11px]"
+      >
+        <Camera size={11} />
+        Фото ({count})
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      tone="warning"
+      title="Фото відсутнє"
+      className="px-2 py-0 text-[11px]"
+    >
+      <ImageOff size={11} />
+      Без фото
+    </Badge>
+  );
+}
+
 export function AccessoriesTable({
   accessories,
   sales = [],
@@ -139,6 +172,7 @@ export function AccessoriesTable({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [photoFilter, setPhotoFilter] = useState<PhotoFilter>("all");
   const [specFilter, setSpecFilter] = useState<SpecMatrixFilter | null>(null);
   const [sort, setSort] = useState<SortState>({ col: "name", dir: "asc" });
   const [selectedAccessory, setSelectedAccessory] = useState<AccessoryRow | null>(null);
@@ -210,8 +244,20 @@ export function AccessoriesTable({
     return a.type === "screen_protector" ? stat.modelSold : stat.directSold;
   };
 
+  const photoCounts = useMemo(() => {
+    let withPhoto = 0;
+    let withoutPhoto = 0;
+    for (const a of accessories) {
+      if (getAccessoryPhotoCount(a) > 0) withPhoto += 1;
+      else withoutPhoto += 1;
+    }
+    return { withPhoto, withoutPhoto };
+  }, [accessories]);
+
   const filtered = accessories.filter((a) => {
     if (filter !== "all" && a.type !== filter) return false;
+    if (photoFilter === "with_photo" && getAccessoryPhotoCount(a) === 0) return false;
+    if (photoFilter === "no_photo" && getAccessoryPhotoCount(a) > 0) return false;
     if (!matchesSpecMatrixFilter(a, specFilter, getSoldCount(a))) return false;
     if (!query) return true;
     return a.name.toLowerCase().includes(query.toLowerCase());
@@ -240,7 +286,7 @@ export function AccessoriesTable({
   });
 
   const pager = usePagination(sorted, {
-    resetKey: `${query}|${filter}|${specFilter?.label ?? ""}|${sort.col}|${sort.dir}`,
+    resetKey: `${query}|${filter}|${photoFilter}|${specFilter?.label ?? ""}|${sort.col}|${sort.dir}`,
   });
 
   /* Підсумки рахуємо по всьому відфільтрованому набору, а не по сторінці:
@@ -387,17 +433,55 @@ export function AccessoriesTable({
         />
       </div>
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-xs">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"><IconSearch /></span>
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Пошук за назвою..."
-            className="w-full rounded-xl border border-warm-border bg-warm-surface pl-9 pr-4 py-2.5 text-sm text-text-primary placeholder-iris/50 outline-none transition-colors focus:border-violet/40"
-          />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:w-72 shrink-0">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary">
+              <IconSearch />
+            </span>
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Пошук за назвою..."
+              className="w-full rounded-xl border border-warm-border bg-warm-surface pl-9 pr-4 py-2.5 text-sm text-text-primary placeholder-iris/50 outline-none transition-colors focus:border-violet/40"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-medium text-text-secondary mr-1">Фото:</span>
+            {(
+              [
+                { id: "all", label: "Усі", count: accessories.length },
+                { id: "with_photo", label: "З фото", count: photoCounts.withPhoto },
+                { id: "no_photo", label: "Без фото", count: photoCounts.withoutPhoto },
+              ] as const
+            ).map((item) => {
+              const active = photoFilter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPhotoFilter(item.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                    active
+                      ? item.id === "no_photo"
+                        ? "bg-amber-600 text-white"
+                        : "bg-violet text-white"
+                      : "bg-violet/5 text-text-secondary hover:bg-violet/10 hover:text-text-primary",
+                  )}
+                >
+                  <span>{item.label}</span>
+                  <span className={cn("tabular text-[11px]", active ? "text-white/80" : "text-text-secondary/70")}>
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
         <div className="flex gap-1.5 flex-wrap">
           {TYPE_FILTERS.map((f) => {
             const units =
@@ -451,6 +535,7 @@ export function AccessoriesTable({
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h4 className="font-bold text-sm text-text-primary">{a.name}</h4>
+                        <PhotoStatusBadge count={getAccessoryPhotoCount(a)} />
                         {a.is_visible && (
                           <Badge tone="accent" title="Опубліковано на онлайн-вітрині /shop" className="px-2 py-0 text-[11px]">
                             <IconEye size={12} />
@@ -582,6 +667,7 @@ export function AccessoriesTable({
                     <td className="py-3 pr-4 font-medium">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{a.name}</span>
+                        <PhotoStatusBadge count={getAccessoryPhotoCount(a)} />
                         {a.is_visible && (
                           <Badge tone="accent" title="Опубліковано на онлайн-вітрині /shop" className="px-2 py-0 text-[11px]">
                             <IconEye size={12} />

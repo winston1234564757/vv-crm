@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Check } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check } from "lucide-react";
 import { ShopImage } from "@/components/shop/ShopImage";
 import {
   BannerPromoButton,
@@ -10,6 +10,7 @@ import {
   shouldBypassImageOptimization,
 } from "@/components/shop/PromoBannerCard";
 import type { PublicShopBanner } from "@/types/shop";
+import home from "./StorefrontHome.module.css";
 import styles from "./HeroCampaign.module.css";
 
 export type CampaignContent = Pick<
@@ -47,6 +48,32 @@ export function HeroCampaign({
   const image =
     preview === "mobile" ? mobileImage : desktopImage || mobileImage;
   const imageSource = image || "/images/shop/bento-devices.jpg";
+
+  // Only use full-bleed art when the campaign fits the photo's text-safe area.
+  // CRM uploads, longer copy and promo codes retain the flexible campaign layout.
+  const lime = image === "/images/shop/redmi.webp";
+  const href = sanitizeBannerHref(banner.cta_href);
+  if (
+    (lime || image === "/images/shop/galaxy.webp") &&
+    (!mobileImage || mobileImage === image) &&
+    !banner.promo_code && !banner.secondary_cta_label && !banner.badge_text &&
+    banner.title.length <= 21 && (banner.subtitle?.length ?? 0) <= 40 &&
+    href && banner.cta_label && banner.cta_label.length <= 13
+  ) {
+    const content = (
+      <>
+        <ShopImage src={image} alt="" fill unoptimized fetchPriority={priority ? "high" : "auto"} loading={priority ? "eager" : "lazy"} />
+        <Heading>{banner.title === "Обери свій Android" ? <>Обери свій<br /><em>Android</em></> : banner.title}</Heading>
+        {banner.subtitle && <p>{banner.subtitle}</p>}
+        <span>{banner.cta_label}<ArrowRight size={17} aria-hidden="true" /></span>
+      </>
+    );
+    return (
+      <div className={home.photoCampaign} data-lime={lime}>
+        {preview ? <div>{content}</div> : <Link href={href}>{content}</Link>}
+      </div>
+    );
+  }
 
   const action = (
     label: string | null,

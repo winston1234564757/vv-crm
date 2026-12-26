@@ -1,5 +1,6 @@
 "use client";
 
+import { listingVisit, forgetListing } from "@/lib/shop-listing";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 
@@ -19,6 +20,8 @@ export function ShopScrollReset() {
 
     if (prevPathnameRef.current !== pathname) {
       prevPathnameRef.current = pathname;
+      const visit=listingVisit();
+      if(visit && pathname!==visit.product && !pathname.startsWith(visit.product+"/") && pathname!==visit.listing.split("?")[0])forgetListing();
       if (!window.location.hash) {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       }

@@ -1,32 +1,31 @@
 "use client";
 
+import { formatCapacity } from "@/lib/shop-filters";
+import { DeviceArtwork } from "./DeviceArtwork";
+import { MarketIcon, deviceSymbol } from "./MarketIcon";
+import { ArrowRight, Images } from "lucide-react";
+import styles from "./DeviceList.module.css";
 import { useRef, useState, type TouchEvent } from "react";
 import { ShopImage as Image } from "@/components/shop/ShopImage";
 import Link from "next/link";
-import { IconCheck, IconDevice, IconPurchase } from "@/components/icons";
+import { IconCheck } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { HeartGlyph } from "@/components/shop/HeartGlyph";
 import { useWishlist } from "@/components/shop/WishlistProvider";
-import { deviceCondition, deviceType, labelOf } from "@/lib/domain-labels";
+import { shopConditionLabel } from "@/lib/shop-condition-label";
+import { deviceType, labelOf } from "@/lib/domain-labels";
 import { computeDiscountPercent } from "@/lib/shop-pricing";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
 import { pluralUk } from "@/lib/utils/plural";
 import type { PublicShopDevice } from "@/types/shop";
 
-const SHORT_CONDITION_BADGE: Record<string, { short: string; word: string }> = {
-  perfect: { short: "Grade A", word: "Ідеальний" },
-  good: { short: "Grade B", word: "Хороший" },
-  fair: { short: "Grade C", word: "Середній" },
-  poor: { short: "Grade D", word: "Зі слідами" },
-  damaged: { short: "Під ремонт", word: "Під ремонт" },
-};
-
 interface DeviceCardProps {
   device: PublicShopDevice;
+  expanded?: boolean;
 }
 
-export function DeviceCard({ device }: DeviceCardProps) {
+export function DeviceCard({ device, expanded = false }: DeviceCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [photoIdx, setPhotoIdx] = useState(0);
   const touchStartXRef = useRef<number | null>(null);
@@ -37,7 +36,7 @@ export function DeviceCard({ device }: DeviceCardProps) {
     [device.brand, device.model].filter(Boolean).join(" ").trim() ||
     labelOf(deviceType, device.type).label;
   const href = `/shop/device/${device.id}`;
-  const photos = device.photo_urls.slice(0, 4);
+  const photos = device.photo_urls;
   const activePhoto = photos[photoIdx] ?? photos[0] ?? null;
   const saved = isSaved(device.id);
 
@@ -47,30 +46,34 @@ export function DeviceCard({ device }: DeviceCardProps) {
       (item) => item.item_type === "device" && item.item_id === device.id,
     );
 
-  const conditionSpec = device.condition_grade
-    ? labelOf(deviceCondition, device.condition_grade)
-    : null;
-  const shortCondition = device.condition_grade
-    ? SHORT_CONDITION_BADGE[device.condition_grade] ?? {
-        short: conditionSpec?.label ?? "",
-        word: conditionSpec?.label ?? "",
-      }
-    : null;
+  const condition = shopConditionLabel(device.condition_grade);
   const typeLabel = labelOf(deviceType, device.type).label;
   const discountPercent = computeDiscountPercent(device.price, device.old_price);
   const hasDiscount =
     device.old_price !== null && device.old_price > device.price;
   const promoBadge = device.promo_badge?.trim() || null;
-  const monthlyPayment = Math.ceil(device.price / 6);
 
+  const report = device.diagnostic;
+  const diagnostic = report && report.passed + report.failed + report.skipped > 0
+    ? [
+      `Diag · пройдено ${report.passed}`,
+      report.failed > 0 && `не пройдено ${report.failed}`,
+      report.skipped > 0 && `пропущено ${report.skipped}`,
+    ].filter(Boolean).join(", ")
+    : null;
   const specChips: string[] = [];
-  if (device.storage) specChips.push(device.storage);
+  const ram = formatCapacity(device.ram);
+  const memory = [formatCapacity(device.storage), ram && `${ram} RAM`]
+    .filter(Boolean).join(" · ");
+  if (memory) specChips.push(memory);
   if (device.battery_health !== null) specChips.push(`АКБ ${device.battery_health}%`);
   if (device.warranty_months > 0) {
     specChips.push(
       `${device.warranty_months} ${pluralUk(device.warranty_months, "міс.", "міс.", "міс.")} гар.`,
     );
   }
+
+  if (diagnostic) specChips.push(diagnostic);
 
   const handleToggleWishlist = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -86,6 +89,11 @@ export function DeviceCard({ device }: DeviceCardProps) {
     });
   };
 
+  function changePhoto(step: number) {
+    setImgFailed(false);
+    setPhotoIdx((prev) => (prev + step + photos.length) % photos.length);
+  }
+
   const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (photos.length <= 1) return;
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -99,13 +107,63 @@ export function DeviceCard({ device }: DeviceCardProps) {
     if (endX === null) return;
     const delta = endX - startX;
     if (Math.abs(delta) >= 36) {
-      setPhotoIdx((prev) =>
-        delta < 0
-          ? (prev + 1) % photos.length
-          : (prev - 1 + photos.length) % photos.length,
-      );
+      changePhoto(delta < 0 ? 1 : -1);
     }
   };
+
+  if (expanded) {
+    const months = device.warranty_months;
+    return (
+      <article className={styles.item}>
+        <div className={styles.photo} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+          <Link href={href} aria-label={title}>
+            {activePhoto && !imgFailed ? (
+              <Image key={activePhoto} src={activePhoto}
+                showLoadingMark alt={title} fill sizes="(max-width: 639px) 44vw, 220px"
+                onError={() => setImgFailed(true)} />
+            ) : (
+              <DeviceArtwork symbol={deviceSymbol(device.type)} failed={imgFailed} />
+            )}
+          </Link>
+          {photos.length > 1 && (
+            <button type="button" aria-label={`Наступне фото ${title}, зараз ${photoIdx + 1} з ${photos.length}`} onClick={() => changePhoto(1)}>
+              <Images size={14} /> {photoIdx + 1} / {photos.length}
+            </button>
+          )}
+          {promoBadge && <small>{promoBadge}</small>}
+        </div>
+        <div className={styles.info}>
+          <h3><Link href={href}>{title}</Link></h3>
+          <button type="button" className={styles.heart} onClick={handleToggleWishlist}
+            aria-label={`Обране · ${title}`} aria-pressed={saved}>
+            <HeartGlyph size={20} filled={saved} />
+          </button>
+          {memory && <p>{memory}</p>}
+          <ul>
+            {condition && <li><MarketIcon name={deviceSymbol(device.type)} />{condition}</li>}
+            {device.battery_health !== null && (
+              <li className={device.battery_health < 80 ? styles.worn : undefined}>
+                <MarketIcon name="battery" />АКБ {device.battery_health}%
+              </li>
+            )}
+            {months > 0 && <li><MarketIcon name="care" />Гарантія {months === 12 ? "1 рік" : `${months} міс.`}</li>}
+          </ul>
+          <div className={styles.price}>
+            {hasDiscount && device.old_price && <del>{uah(device.old_price)}</del>}
+            <strong>{uah(device.price)}</strong>
+          </div>
+          <Link href={href} className={styles.view} aria-label={`Переглянути ${title}`}>
+            Переглянути <ArrowRight size={18} />
+          </Link>
+        </div>
+        {diagnostic && (
+          <Link href={`${href}#diagnostics`} className={styles.diagnostic}>
+            <MarketIcon name="diag" size={17} /> {diagnostic} <ArrowRight size={16} />
+          </Link>
+        )}
+      </article>
+    );
+  }
 
   return (
     <article className="mm-bezel mm-product-card group flex h-full min-w-0 flex-col">
@@ -114,7 +172,7 @@ export function DeviceCard({ device }: DeviceCardProps) {
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative aspect-[4/5] w-full overflow-hidden rounded-lg bg-[#F1F3F6] sm:aspect-[4/5]"
+          className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl bg-[#eef3ff]"
         >
           <Link href={href} className="relative block h-full w-full">
             {activePhoto && !imgFailed ? (
@@ -127,19 +185,7 @@ export function DeviceCard({ device }: DeviceCardProps) {
                 onError={() => setImgFailed(true)}
               />
             ) : (
-              <div className="relative flex h-full w-full flex-col items-center justify-center gap-2.5 overflow-hidden bg-[#F1F3F6] px-3 pb-4 pt-9 text-center">
-                <span className="relative flex h-14 w-14 items-center justify-center rounded-xl text-[#64748B] sm:h-16 sm:w-16">
-                  <IconDevice size={28} />
-                </span>
-                <div className="relative space-y-0.5">
-                  <p className="text-xs font-bold text-[#0B1220]">
-                    {device.brand || typeLabel}
-                  </p>
-                  <p className="text-[11px] font-medium text-[#475569]">
-                    {device.storage ? `${typeLabel} · ${device.storage}` : typeLabel}
-                  </p>
-                </div>
-              </div>
+              <DeviceArtwork symbol={deviceSymbol(device.type)} failed={imgFailed} />
             )}
           </Link>
 
@@ -152,10 +198,9 @@ export function DeviceCard({ device }: DeviceCardProps) {
             <span className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-3.5rem)] truncate rounded-full bg-[#93C901] px-2.5 py-1 text-[11px] font-bold leading-none text-[#0B1220] shadow-xs sm:left-2.5 sm:top-2.5 sm:text-xs">
               {promoBadge}
             </span>
-          ) : shortCondition ? (
+          ) : condition ? (
             <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold leading-none text-[#0B1220] shadow-xs sm:left-2.5 sm:top-2.5 sm:text-xs">
-              <span className="sm:hidden">{shortCondition.short}</span>
-              <span className="hidden sm:inline">{conditionSpec?.label}</span>
+              {condition}
             </span>
           ) : null}
 
@@ -205,10 +250,10 @@ export function DeviceCard({ device }: DeviceCardProps) {
           <div className="flex items-center justify-between gap-1.5 text-[11px] font-medium text-[#475569] sm:text-xs">
             <span className="truncate">
               {typeLabel}
-              {shortCondition ? (
+              {condition ? (
                 <span className="text-[#1338BE] sm:hidden">
                   {" "}
-                  · {shortCondition.word}
+                  · {condition}
                 </span>
               ) : null}
             </span>
@@ -223,12 +268,12 @@ export function DeviceCard({ device }: DeviceCardProps) {
           </Link>
 
           {specChips.length > 0 ? (
-            <p className="mt-1 min-h-8 text-xs font-medium leading-relaxed text-[#475569] tabular-nums sm:mt-1.5 sm:text-[13px]">
-              {specChips.join(" · ")}
-            </p>
+            <ul className="mm-specs">
+              {specChips.map((value,index) => <li key={index}>{value}</li>)}
+            </ul>
           ) : null}
 
-          {/* Price + Monobank + Buy Action */}
+          {/* Price and purchase */}
           <div className="mt-auto flex flex-col items-stretch gap-2.5 pt-3 xl:flex-row xl:items-end xl:justify-between xl:gap-2 sm:pt-4">
             <div className="min-w-0">
               {hasDiscount && device.old_price !== null ? (
@@ -236,14 +281,8 @@ export function DeviceCard({ device }: DeviceCardProps) {
                   {uah(device.old_price)}
                 </div>
               ) : null}
-              <div className="font-display text-lg font-bold tracking-tight text-[#0B1220] tabular-nums sm:text-xl">
+              <div className="font-display text-lg font-bold tracking-tight text-[#0b1d6b] tabular-nums sm:text-xl">
                 {uah(device.price)}
-              </div>
-              <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[#475569] tabular-nums sm:text-xs">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#93C901]" />
-                <span className="truncate">
-                  mono · {uah(monthlyPayment)} × 6 міс
-                </span>
               </div>
             </div>
 
@@ -260,13 +299,13 @@ export function DeviceCard({ device }: DeviceCardProps) {
               <button
                 type="button"
                 onClick={() => addDevice(device)}
-                aria-label={`Купити ${title}`}
+                aria-label={`У кошик · ${title}`}
                 className={cn(
                   "inline-flex h-11 min-w-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#1338BE] px-3.5 text-[13px] font-semibold text-white transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#0B5FFF] hover:shadow-[0_8px_20px_-6px_rgba(19,56,190,0.45)] active:scale-[0.97] cursor-pointer sm:h-11 xl:w-auto sm:px-4",
                 )}
               >
-                <IconPurchase size={15} />
-                <span>Купити</span>
+                <MarketIcon name="bag" size={15} />
+                <span>У кошик</span>
               </button>
             )}
           </div>

@@ -1,4 +1,5 @@
 import { createClient } from "./supabase/server";
+import { ACTIVE_ORDER_STATUSES } from "./order-statuses";
 import { supabaseCast } from "@/lib/utils/supabase";
 import { daysBetween, statusSince, type AttentionRepair, type AttentionStockItem } from "./attention";
 import { isUnpaid, type RepairStatus } from "./repair-flow";
@@ -98,8 +99,8 @@ export interface OperationsData {
 /** Черга на видачу — рівно один статус: пристрій готовий, клієнт не забрав. */
 const PICKUP_STATUSES = new Set<RepairStatus>(["ready"]);
 
-/** Статуси, у яких замовлення ще чекає дії. `new` теж рахуємо активним. */
-const OPEN_ORDER_STATUSES = ["new", "ordered", "arrived", "ready"] satisfies OrderStatus[];
+/** Статуси, у яких замовлення ще чекає дії. */
+const OPEN_ORDER_STATUSES = [...ACTIVE_ORDER_STATUSES];
 
 interface RepairRow {
   id: string;

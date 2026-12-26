@@ -1,0 +1,133 @@
+.item {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 44% minmax(0,1fr);
+  column-gap: 4.4%;
+  container-type: inline-size;
+  background: white;
+  border:1px solid #dde5f3;
+  padding:clamp(8px,1.3vw,14px);
+  border-radius:22px;
+  box-shadow:0 6px 20px -14px #0b1d6b30;
+  transition:box-shadow .2s, border-color .2s;
+}
+.item:is(:hover,:focus-within) { border-color:#9fb5ef; box-shadow:0 12px 30px -18px #0b1d6b55 }
+.photo {
+  position: relative;
+  background: var(--mm-shell);
+  border-radius: 15px;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+.photo a, .photo a span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--mm-muted);
+  font-size: 13px;
+}
+.photo img { object-fit: cover }
+.photo button, .photo small {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 0 15px;
+  min-height: 44px;
+  isolation: isolate;
+  cursor: pointer;
+}
+.photo button::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 7px;
+  background: #0b1220cc;
+  z-index: -1;
+}
+.photo small {
+  inset: 8px auto auto 8px;
+  color: var(--mm-ink);
+  background: var(--mm-lime-vivid);
+  min-height: 0;
+  font-weight: 660;
+  padding: 4px 8px;
+  max-width: calc(100% - 16px);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.info {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.info h3, .price strong {
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-size: 15px;
+  line-height: 1.18;
+  letter-spacing: -.025em;
+}
+.info h3 { padding-right: 30px }
+.heart { position: absolute; right: -10px; top: -9px; display: grid; width: 44px; height: 44px; place-items: center; cursor: pointer }
+.heart[aria-pressed=true], .info h3 a:hover { color: var(--mm-blue) }
+.info p { font-size:12px; margin-top:6px; color:var(--mm-blue-deep); font-weight:650 }
+.info ul { display: grid; gap: 6px; margin-block: 12px }
+.info li { display: flex; align-items: center; gap: 7px }
+.info li svg { width: 16px; height: 16px; flex: none; color: var(--mm-blue) }
+.info .worn, .info .worn svg { color: #a5480e }
+.price { margin-top: auto; font-variant-numeric: tabular-nums }
+.price del { display: block; color: var(--mm-muted); font-size: 12px }
+.price strong { font-size:20px; color:var(--mm-blue-deep) }
+.view {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding-inline: 14px;
+  margin-top: 11px;
+  border-radius: 13px;
+  font-weight: 660;
+  font-size: 14px;
+  background: var(--mm-blue);
+  color: white;
+}
+.view:hover { background: var(--mm-blue-deep) }
+@container (width < 320px) {
+  .info { font-size: 12px }
+  .info ul { margin-block: 9px }
+  .info h3 { font-size: 13px }
+  .price strong { font-size: 17px }
+  .view { font-size: 12px; padding-inline: 9px }
+}
+
+.diagnostic {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mm-blue);
+  background: var(--mm-blue-tint);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 12px;
+  padding: 7px 11px;
+}
+.diagnostic svg { flex:none }
+.diagnostic svg:first-child { color:var(--mm-blue-deep); width:26px; height:26px; padding:4px; border-radius:50%; background:#c3f64c }
+.diagnostic svg:last-child { margin-left: auto }

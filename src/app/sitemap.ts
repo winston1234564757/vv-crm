@@ -1,21 +1,20 @@
 import type { MetadataRoute } from "next";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
-function resolveBaseUrl(): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "");
-  return appUrl || "http://localhost:3000";
-}
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = resolveBaseUrl();
+  const baseUrl = getSiteUrl().origin;
   const baseEntries: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}/shop`,
       changeFrequency: "daily",
       priority: 1,
     },
+    ...["catalog", "accessories", "repair", "trade-in", "contacts", "warranty", "delivery", "diagnostics", "care"].map(slug => ({
+      url: baseUrl + "/shop/" + slug, changeFrequency: "weekly" as const, priority: 0.7,
+    })),
     {
       url: `${baseUrl}/track`,
       changeFrequency: "weekly",

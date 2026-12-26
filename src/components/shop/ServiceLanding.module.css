@@ -1,0 +1,48 @@
+.page { max-width:1160px; margin-inline:auto; padding:8px clamp(14px,4vw,32px) 84px; color:var(--mm-ink) }
+.page button, .page summary { cursor:pointer }
+.repair { position:relative; isolation:isolate; overflow:hidden; color:white; border-radius:22px; padding:clamp(20px,4vw,54px); background:var(--mm-blue) }
+.repair h1 { font-family:var(--font-mm-display); line-height:1.08; letter-spacing:-.045em; font-weight:750; font-size:clamp(23px,6.1vw,54px) }
+.repair p { font-weight:500; font-size:clamp(14px,1.6vw,19px); max-width:440px; line-height:1.42; margin-top:14px }
+.choices, .steps ol { display:grid; gap:10px; margin-block:14px }
+.choices > * { background:white; padding:16px; display:flex; align-items:center; border:1px solid var(--mm-border); gap:14px; font-weight:750; font-size:17px; color:var(--mm-blue); text-align:left; border-radius:16px }
+.choices > *:hover { border-color:var(--mm-blue) }
+.choices svg { flex:none }
+.choices svg:last-child { margin-left:auto; width:19px }
+.choices small { display:block; font-size:13px; color:var(--mm-muted); font-weight:500; margin-top:2px }
+.conditions, .steps { margin-block:32px }
+.conditions h2, .steps h2 { font:700 clamp(19px,4.6vw,28px)/1.22 var(--font-mm-display); letter-spacing:-.035em; margin-bottom:12px }
+.conditions li { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; font-size:clamp(14px,3.5vw,17px); padding:12px 0; border-bottom:1px solid var(--mm-border); font-weight:550 }
+.conditions li svg { color:var(--mm-blue) }
+.conditions li b { margin-left:auto; color:var(--mm-blue) }
+.conditions p, .steps p, .faq p, .tracking p { color:var(--mm-muted); margin-top:12px; font-size:15px; line-height:1.5; max-width:78ch }
+.steps ol { gap:20px; margin-block:22px }
+.steps li { border-top:2px solid var(--mm-blue); padding-top:14px }
+.steps b { display:inline-grid; place-items:center; width:28px; height:28px; background:var(--mm-blue); border-radius:50%; color:white }
+.steps h3 { font-weight:750; font-size:18px; margin-top:10px; line-height:1.2 }
+.steps li p { margin-top:6px }
+.repair { background:#111c32 }
+.repair img { object-fit:cover; object-position:61% center; z-index:-2 }
+.repair::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,#0d192f 0%,#0d192fee 32%,#0d192f10 100%) }
+.repair p { width:64%; font-size:clamp(14px,1.5vw,18px) }
+.repair a { display:inline-flex; align-items:center; gap:12px; font-weight:750; color:#0b1220; background:var(--mm-lime-vivid); border-radius:13px; padding:0 14px; min-height:46px; margin-top:20px; font-size:15px }
+.repair a:hover { background:#c6f149 }
+.serviceLinks { display:flex; align-items:center; justify-content:space-around; gap:10px; padding:6px 0; border-bottom:1px solid var(--mm-border) }
+.serviceLinks button, .serviceLinks a, .tracking summary, .faq summary { display:flex; align-items:center; gap:7px; min-height:46px; font-weight:650; font-size:clamp(14px,3.6vw,16px); color:var(--mm-blue); text-align:left; list-style:none }
+.tracking summary::-webkit-details-marker, .faq summary::-webkit-details-marker { display:none }
+.tracking { position:relative }
+.tracking form { display:flex; flex-wrap:wrap; gap:10px; padding:14px 0 }
+.tracking input { flex:1; min-width:150px; min-height:44px; background:white; border:1px solid var(--mm-border); padding:8px 12px; border-radius:12px }
+.tracking button { min-height:44px; background:var(--mm-blue); color:white; padding:8px 15px; border-radius:12px; font-weight:650 }
+.faq { margin-block:14px; border-bottom:1px solid var(--mm-border) }
+.faq summary { justify-content:space-between; color:var(--mm-ink) }
+.faq summary::after { content:"+"; color:var(--mm-blue); font-size:20px }
+.faq[open] summary::after { content:"−" }
+.faq p { margin:0 0 16px }
+@media(min-width:700px) {
+  .page { padding-top:20px }
+  .choices { grid-template-columns:1fr 1fr; gap:18px }
+  .choices > * { padding:22px }
+  .steps ol { grid-template-columns:repeat(3,1fr) }
+  .conditions ul { display:grid; grid-template-columns:1fr 1fr; gap:36px }
+  .serviceLinks { justify-content:flex-start; gap:40px }
+}

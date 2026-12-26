@@ -86,6 +86,7 @@ export function CareClientShell({ initialToken }: { initialToken?: string | null
   const isStandalone = platformSnapshot.startsWith("1:");
   const isAndroid = platformSnapshot.endsWith(":1");
   const initialHandledRef = useRef(false);
+  const [canResume, setCanResume] = useState(false);
 
   const loadPassportBySession = useCallback(async (token: string) => {
     setIsRefreshing(true);
@@ -96,6 +97,7 @@ export function CareClientShell({ initialToken }: { initialToken?: string | null
       });
       if (res.status === 401) {
         safeStorageRemove(STORAGE_SESSION_TOKEN);
+        setCanResume(false);
         setSessionToken(null);
         setPassport(null);
         setErrorMessage("Сесію завершено або відкликано. Пройдіть активацію повторно.");
@@ -249,13 +251,8 @@ export function CareClientShell({ initialToken }: { initialToken?: string | null
         const activationError = await handleActivateCode(initialToken);
         if (!activationError) return;
 
-        // If user already has a valid saved session, keep it accessible instead of stranding them
-        const existingToken = safeStorageGet(STORAGE_SESSION_TOKEN);
-        if (existingToken) {
-          setRefreshError(activationError);
-          await loadPassportBySession(existingToken);
-          return;
-        }
+        // Opening another passport requires an explicit choice after a rejected QR.
+        setCanResume(Boolean(safeStorageGet(STORAGE_SESSION_TOKEN)));
         setErrorMessage(activationError);
         setPhase("entry");
         return;
@@ -323,6 +320,7 @@ export function CareClientShell({ initialToken }: { initialToken?: string | null
   }
 
   function handleResetSession() {
+    setCanResume(false);
     safeStorageRemove(STORAGE_SESSION_TOKEN);
     if (phase === "in_stock") {
       rotateInstallationId();
@@ -379,6 +377,18 @@ export function CareClientShell({ initialToken }: { initialToken?: string | null
             </div>
           )}
 
+          {canResume && (
+            <button type="button" disabled={isRefreshing}
+              className="min-h-11 w-full rounded-xl border border-[#1338BE] px-3 text-sm font-semibold text-[#1338BE] disabled:opacity-60"
+              onClick={() => {
+                const saved = safeStorageGet(STORAGE_SESSION_TOKEN);
+                if (!saved) { setCanResume(false); return; }
+                setErrorMessage(null);
+                void loadPassportBySession(saved);
+              }}>
+              {isRefreshing ? "Перевіряємо…" : "Відкрити збережений паспорт"}
+            </button>
+          )}
           {phase === "in_stock" && stockDevice ? (
             <div className="space-y-3 rounded-2xl border border-[#1338BE]/25 bg-[#EEF3FF]/60 p-4">
               <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#1338BE]">

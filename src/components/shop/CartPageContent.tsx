@@ -1,30 +1,32 @@
 "use client";
 
+import { careForItems } from "@/lib/care-request";
+import { careAmount } from "@/lib/care-sale";
+import { useCareRequests } from "./useCareRequests";
+import { CartCareNote } from "./CareOptions";
+
+import { MarketIcon } from "./MarketIcon";
 import { useMemo, useState } from "react";
-import Image from "next/image";
+import { ShopImage as Image } from "./ShopImage";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight } from "lucide-react";
 import {
-  IconAccessory,
   IconCheck,
   IconDelete,
-  IconDevice,
   IconPlus,
-  IconPurchase,
-  IconTruck,
 } from "@/components/icons";
-import { useCart } from "@/components/shop/CartProvider";
+import { accessoryToCartCandidate, reviewCart, type StockSnapshot } from "@/lib/shop-cart";
+import { acceptCatalogPrices, useCart } from "@/components/shop/CartProvider";
 import {
   PricingBreakdownRows,
   PromoCodeControl,
   useIsClient,
 } from "@/components/shop/StorefrontFormShared";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { StorefrontTaskPage } from "./StorefrontTaskPage";
 import type { CartItem } from "@/lib/shop-cart";
-import { selectCartCrossSell } from "@/lib/shop-cross-sell";
+import { diversePicks, recommendationLabel, selectCartCrossSell, type CompatibilityProfile } from "@/lib/shop-cross-sell";
 import { isWithinScheduleWindow, pickBestBundleRule } from "@/lib/shop-pricing";
 import { cn } from "@/lib/utils/cn";
 import { uah } from "@/lib/utils/money";
@@ -80,9 +82,9 @@ function findBestBundleRuleForAccessory(
 function formatBundleBadgeLabel(rule: PublicShopBundleRule): string {
   const valueLabel =
     rule.discount_type === "percent"
-      ? `-${rule.discount_value}%`
-      : `-${uah(rule.discount_value)}`;
-  return `${valueLabel} у комплекті з пристроєм`;
+      ? `−${rule.discount_value}%`
+      : `−${uah(rule.discount_value)}`;
+  return `${valueLabel} у комплекті`;
 }
 
 function FreeShippingBanner({
@@ -94,34 +96,36 @@ function FreeShippingBanner({
 
   if (progress.unlocked) {
     return (
-      <div className="rounded-[var(--radius-lg)] border border-success/30 bg-success-subtle p-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-success">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-on-accent">
+      <div className="rounded-2xl border border-[#16A34A]/25 bg-[#F1F8DC] px-4 py-3.5">
+        <div className="flex items-center gap-2.5 text-[13px] font-bold text-[#0B1220]">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#16A34A] text-white">
             <IconCheck size={12} />
           </span>
-          <span>Безкоштовна доставка Новою Поштою розблокована</span>
+          <span>Доставку Новою поштою або по Березівці оплачує магазин</span>
         </div>
         <div
           role="progressbar"
           aria-valuenow={100}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Прогрес до безкоштовної доставки Новою Поштою"
-          className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-success/20"
+          aria-label="Прогрес до безкоштовної доставки Новою поштою або по Березівці"
+          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#16A34A]/20"
         >
-          <div className="h-full w-full rounded-full bg-success" />
+          <div className="h-full w-full rounded-full bg-[#16A34A]" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-3">
-      <div className="flex items-center gap-2 text-xs text-ink">
-        <IconTruck size={15} className="shrink-0 text-accent-ink" />
+    <div className="rounded-2xl border border-[#DDE4F0] bg-white px-4 py-3.5 shadow-[0_2px_10px_-6px_rgba(11,29,107,0.08)]">
+      <div className="flex items-center gap-2.5 text-[13px] text-[#0B1220]">
+        <span className="text-[#1338BE]">
+          <MarketIcon name="delivery" size={16} />
+        </span>
         <span>
-          До безкоштовної доставки НП залишилось{" "}
-          <strong className="font-semibold tabular-nums">
+          До безкоштовної доставки Новою поштою або по Березівці залишилось{" "}
+          <strong className="font-bold text-[#1338BE] tabular-nums">
             {uah(progress.remaining)}
           </strong>
         </span>
@@ -131,11 +135,11 @@ function FreeShippingBanner({
         aria-valuenow={clampedPercent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Прогрес до безкоштовної доставки Новою Поштою"
-        className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-hover"
+        aria-label="Прогрес до безкоштовної доставки Новою поштою або по Березівці"
+        className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EDF1FA]"
       >
         <div
-          className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+          className="h-full rounded-full bg-[#1338BE] transition-[width] duration-300 ease-out"
           style={{ width: `${clampedPercent}%` }}
         />
       </div>
@@ -148,31 +152,31 @@ function CartItemThumbnail({ item }: { item: CartItem }) {
 
   if (!item.photo_url || failed) {
     return (
-      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-border-subtle bg-bg text-faint sm:h-18 sm:w-18">
+      <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-[#F6F8FC] text-[#64748B] ring-1 ring-[#0B1220]/6 sm:h-24 sm:w-24">
         {item.item_type === "device" ? (
-          <IconDevice size={22} />
+          <MarketIcon name="phone" size={26} />
         ) : (
-          <IconAccessory size={22} />
+          <MarketIcon name="accessory" size={26} />
         )}
       </div>
     );
   }
 
   return (
-    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[var(--radius-md)] border border-border-subtle bg-bg sm:h-18 sm:w-18">
+    <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#F6F8FC] ring-1 ring-[#0B1220]/6 sm:h-24 sm:w-24">
       <Image
         src={item.photo_url}
         alt={item.title}
         fill
-        sizes="72px"
-        className="object-cover"
+        sizes="96px"
+        className="object-contain"
         onError={() => setFailed(true)}
       />
     </div>
   );
 }
 
-function CrossSellRow({
+function CrossSellCard({
   accessory,
   bundleRule,
   onAdd,
@@ -185,64 +189,63 @@ function CrossSellRow({
 }) {
   const [failed, setFailed] = useState(false);
   const photo = accessory.photo_urls[0] ?? null;
+  const publicItem = accessoryToCartCandidate(accessory);
 
   return (
-    <li className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border-subtle bg-surface p-2.5">
-      <Link
-        href={`/shop/accessory/${accessory.id}`}
-        onClick={onNavigate}
-        className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] border border-border-subtle bg-bg text-faint"
-      >
-        {photo && !failed ? (
-          <Image
-            src={photo}
-            alt={accessory.name}
-            fill
-            sizes="48px"
-            className="object-cover"
-            onError={() => setFailed(true)}
-          />
-        ) : (
-          <IconAccessory size={18} />
-        )}
-      </Link>
-
-      <div className="min-w-0 flex-1">
+    <li className="flex flex-col justify-between rounded-2xl border border-[#DDE4F0] bg-white p-3.5 shadow-[0_2px_10px_-6px_rgba(11,29,107,0.06)] transition-colors hover:border-[#1338BE]/35">
+      <div className="flex items-start gap-3">
         <Link
           href={`/shop/accessory/${accessory.id}`}
           onClick={onNavigate}
-          className="line-clamp-1 text-xs font-semibold text-ink transition-colors hover:text-accent-ink"
+          className="relative flex h-20 w-20 sm:h-16 sm:w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#F6F8FC] text-[#64748B] ring-1 ring-[#0B1220]/6"
         >
-          {accessory.name}
+          {photo && !failed ? (
+            <Image
+              src={photo}
+              alt={accessory.name}
+              fill
+              sizes="80px"
+              className="object-contain"
+              onError={() => setFailed(true)}
+            />
+          ) : (
+            <MarketIcon name="accessory" size={20} />
+          )}
         </Link>
 
-        {bundleRule && (
-          <div className="mt-1">
-            <Badge tone="success" className="px-2 py-0.5 text-[11px] font-semibold">
+        <div className="min-w-0 flex-1">
+          <Link
+            href={`/shop/accessory/${accessory.id}`}
+            onClick={onNavigate}
+            className="[overflow-wrap:anywhere] text-sm font-bold leading-snug text-[#0B1220] transition-colors hover:text-[#1338BE]"
+          >
+            {publicItem.title}
+          </Link>
+          <p className="mt-1 text-xs text-[#475569]">
+            {["case", "screen_protector"].includes(accessory.type) ? publicItem.subtitle : recommendationLabel(accessory)}
+          </p>
+          {bundleRule ? (
+            <span className="mt-1 inline-flex rounded-full bg-[#F1F8DC] px-2 py-0.5 text-[11px] font-bold text-[#0B1220] ring-1 ring-[#93C901]/40">
               {formatBundleBadgeLabel(bundleRule)}
-            </Badge>
-          </div>
-        )}
-
-        <p className="mt-1 text-xs font-bold text-ink tabular-nums">
-          {uah(accessory.price)}
-          {accessory.compatible_model ? (
-            <span className="ml-1.5 font-normal text-muted">
-              · {accessory.compatible_model}
             </span>
           ) : null}
-        </p>
+        </div>
       </div>
 
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => onAdd(accessory)}
-        leadingIcon={<IconPlus size={13} />}
-        className="h-10 shrink-0 px-3.5"
-      >
-        Додати
-      </Button>
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E6ECF5] pt-2.5">
+        <span className="font-display text-[15px] font-extrabold text-[#0B1220] tabular-nums">
+          {uah(accessory.price)}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => onAdd(accessory)}
+          className="btn-press inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full bg-[#EEF3FF] px-3 py-1.5 text-[12px] font-bold text-[#1338BE] transition-colors hover:bg-[#1338BE] hover:text-white"
+        >
+          <IconPlus size={12} />
+          <span>Додати</span>
+        </button>
+      </div>
     </li>
   );
 }
@@ -286,14 +289,15 @@ function CartItemRow({
 
     bundleAdjustmentLabel =
       discountedQty < item.quantity
-        ? `${discountedQty} шт. по ${uah(effectiveUnitPrice)} замість ${uah(item.price)} · Комплект −${uah(lineDiscountAmount)} на аксесуар`
-        : `${uah(effectiveUnitPrice)} замість ${uah(item.price)} · Комплект −${uah(unitSavings)} на аксесуар`;
+        ? `${discountedQty} шт. по ${uah(effectiveUnitPrice)} замість ${uah(item.price)} · Комплект −${uah(lineDiscountAmount)}`
+        : `${uah(effectiveUnitPrice)} замість ${uah(item.price)} · Комплект −${uah(unitSavings)}`;
   }
 
   const itemHref =
     item.item_type === "device"
       ? `/shop/device/${item.item_id}`
       : `/shop/accessory/${item.item_id}`;
+
 
   return (
     <motion.li
@@ -302,129 +306,141 @@ function CartItemRow({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: 24 }}
       transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-      className="flex gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[0_1px_2px_oklch(0%_0_0/0.03)] sm:gap-3.5 sm:p-3.5"
+      className="mm-bezel transition-shadow duration-200 hover:shadow-[0_10px_28px_-14px_rgba(11,29,107,0.18)]"
     >
-      <Link href={itemHref} onClick={onNavigate} className="shrink-0">
-        <CartItemThumbnail item={item} />
-      </Link>
+      <div className="mm-bezel-core flex gap-3.5 p-3.5 sm:gap-5 sm:p-5">
+        <Link href={itemHref} onClick={onNavigate} className="shrink-0">
+          <CartItemThumbnail item={item} />
+        </Link>
 
-      <div className="flex min-w-0 flex-1 flex-col justify-between">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <Link
-              href={itemHref}
-              onClick={onNavigate}
-              className="line-clamp-2 text-sm font-semibold leading-snug text-ink transition-colors hover:text-accent-ink"
+        <div className="flex min-w-0 flex-1 flex-col justify-between">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+
+
+              <Link
+                href={itemHref}
+                onClick={onNavigate}
+                className="[overflow-wrap:anywhere] font-display text-[15px] font-bold leading-snug text-[#0B1220] transition-colors hover:text-[#1338BE] sm:text-[17px]"
+              >
+                {item.title}
+              </Link>
+              {item.subtitle && (
+                <p className="mt-1 [overflow-wrap:anywhere] text-xs font-medium text-[#475569] sm:text-[13px]">
+                  {item.subtitle.replace(/Grade [A-D] \(([^)]+)\)/, "$1")}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onRemove(item.item_type, item.item_id)}
+              aria-label={`Видалити ${item.title}`}
+              className="btn-press flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#64748B] transition-colors hover:bg-[#FEE2E2] hover:text-[#DC2626]"
             >
-              {item.title}
-            </Link>
-            {item.subtitle && (
-              <p className="mt-0.5 line-clamp-1 text-xs text-muted">
-                {item.subtitle}
-              </p>
-            )}
+              <IconDelete size={16} />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onRemove(item.item_type, item.item_id)}
-            aria-label={`Видалити ${item.title}`}
-            className="btn-press flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] text-faint transition-colors hover:bg-danger-subtle hover:text-danger sm:h-8 sm:w-8"
-          >
-            <IconDelete size={15} />
-          </button>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          {item.item_type === "device" ? (
-            <Badge tone="accent">1 шт. (унікальний)</Badge>
-          ) : (
-            <div className="flex items-center gap-2">
-              <div
-                className="inline-flex items-center rounded-[var(--radius-sm)] border border-border bg-bg p-0.5"
-                role="group"
-                aria-label={`Кількість: ${item.title}`}
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateQty(item.item_type, item.item_id, item.quantity - 1)
-                  }
-                  aria-label={`Зменшити кількість ${item.title}`}
-                  className="btn-press flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--radius-xs)] text-ink transition-colors hover:bg-hover sm:h-8 sm:w-8"
+          {item.item_type === "device" && <CartCareNote id={item.item_id} />}
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-[#E6ECF5] pt-3">
+            {item.max_quantity <= 0 ? (
+              <span className="text-xs font-semibold text-red-700">Недоступно</span>
+            ) : item.item_type === "device" ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#16A34A]">
+                <IconCheck size={14} />
+                <span>У наявності</span>
+              </span>
+            ) : (
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="inline-flex items-center rounded-full border border-[#DDE4F0] bg-[#F6F8FC] p-0.5"
+                  role="group"
+                  aria-label={`Кількість: ${item.title}`}
                 >
-                  <IconMinus size={13} />
-                </button>
-                <span className="min-w-11 px-1.5 text-center text-xs font-medium text-ink tabular-nums">
-                  {item.quantity} {pluralUk(item.quantity, "шт", "шт", "шт")}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateQty(item.item_type, item.item_id, item.quantity + 1)
-                  }
-                  disabled={isAtStockLimit}
-                  aria-label={`Збільшити кількість ${item.title}`}
-                  title={
-                    isAtStockLimit
-                      ? `Максимально доступно: ${item.max_quantity} ${pluralUk(item.max_quantity, "шт", "шт", "шт")}`
-                      : undefined
-                  }
-                  className="btn-press flex h-10 w-10 cursor-pointer items-center justify-center rounded-[var(--radius-xs)] text-ink transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent sm:h-8 sm:w-8"
-                >
-                  <IconPlus size={13} />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateQty(item.item_type, item.item_id, item.quantity - 1)
+                    }
+                    aria-label={`Зменшити кількість ${item.title}`}
+                    className="btn-press flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#0B1220] transition-colors hover:bg-white"
+                  >
+                    <IconMinus size={13} />
+                  </button>
+                  <span className="min-w-11 px-1.5 text-center text-[13px] font-bold text-[#0B1220] tabular-nums">
+                    {item.quantity} {pluralUk(item.quantity, "шт", "шт", "шт")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateQty(item.item_type, item.item_id, item.quantity + 1)
+                    }
+                    disabled={isAtStockLimit}
+                    aria-label={`Збільшити кількість ${item.title}`}
+                    title={
+                      isAtStockLimit
+                        ? `Максимально доступно: ${item.max_quantity} ${pluralUk(item.max_quantity, "шт", "шт", "шт")}`
+                        : undefined
+                    }
+                    className="btn-press flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#0B1220] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                  >
+                    <IconPlus size={13} />
+                  </button>
+                </div>
 
-              {isAtStockLimit && (
-                <span className="text-[11px] text-muted tabular-nums">
-                  макс. {item.max_quantity}{" "}
-                  {pluralUk(item.max_quantity, "шт", "шт", "шт")}
-                </span>
-              )}
-            </div>
-          )}
-
-          <div className="text-right">
-            <div className="flex items-baseline justify-end gap-1.5">
-              {hasBundleDiscount && (
-                <span className="text-xs text-faint line-through tabular-nums">
-                  {uah(rawLineTotal)}
-                </span>
-              )}
-              <p
-                className={cn(
-                  "text-sm font-semibold tabular-nums",
-                  hasBundleDiscount ? "text-success" : "text-ink",
+                {isAtStockLimit && (
+                  <span className="text-[11px] font-medium text-[#64748B] tabular-nums">
+                    макс. {item.max_quantity} шт
+                  </span>
                 )}
-              >
-                {uah(netLineTotal)}
-              </p>
-            </div>
-            {item.item_type === "accessory" && item.quantity > 1 && (
-              <p className="text-[11px] text-muted tabular-nums">
-                {uah(item.price)} / шт.
-              </p>
+              </div>
             )}
-          </div>
-        </div>
 
-        {bundleAdjustmentLabel && (
-          <p className="mt-2 rounded-[var(--radius-sm)] bg-success-subtle px-2.5 py-1 text-[11px] font-medium text-success tabular-nums">
-            {bundleAdjustmentLabel}
-          </p>
-        )}
+            <div className="text-right">
+              <div className="flex items-baseline justify-end gap-2">
+                {hasBundleDiscount && (
+                  <span className="text-xs font-medium text-[#64748B] line-through tabular-nums">
+                    {uah(rawLineTotal)}
+                  </span>
+                )}
+                <p
+                  className={cn(
+                    "font-display text-[19px] font-extrabold tracking-tight tabular-nums sm:text-[21px]",
+                    hasBundleDiscount ? "text-[#16A34A]" : "text-[#0B1220]",
+                  )}
+                >
+                  {uah(netLineTotal)}
+                </p>
+              </div>
+              {item.quantity > 1 ? (
+                <p className="mt-0.5 text-[11px] text-[#64748B] tabular-nums">
+                  {uah(item.price)} / шт.
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {bundleAdjustmentLabel && (
+            <p className="mt-2.5 rounded-xl bg-[#F1F8DC] px-3 py-1.5 text-xs font-semibold text-[#0B1220] ring-1 ring-[#93C901]/40 tabular-nums">
+              {bundleAdjustmentLabel}
+            </p>
+          )}
+        </div>
       </div>
     </motion.li>
   );
 }
 
-export function CartPageContent() {
+export function CartPageContent({ crossSellPool, profiles, incomplete }: {
+  incomplete?: boolean;
+  crossSellPool: PublicShopAccessory[];
+  profiles: (CompatibilityProfile & { price: number })[];
+}) {
   const isClient = useIsClient();
   const {
     items,
     totalItems,
-    crossSellPool,
     bundles,
     freeShippingThreshold,
     appliedPromo,
@@ -434,7 +450,6 @@ export function CartPageContent() {
     clearPromoCode,
     pricingBreakdown,
     freeShippingProgress,
-    closeCart,
     addAccessory,
     updateQty,
     removeItem,
@@ -442,6 +457,16 @@ export function CartPageContent() {
     openCheckout,
   } = useCart();
 
+  const {rows} = useCareRequests();
+  const careTotal = careAmount(careForItems(rows, items));
+  const stock = useMemo(() => {
+    const map = new Map<string, StockSnapshot>();
+    for (const device of profiles) map.set("device:" + device.id, { price: device.price, available: 1 });
+    for (const acc of crossSellPool) map.set("accessory:" + acc.id, { price: acc.price, available: acc.stock });
+    return map;
+  }, [profiles, crossSellPool]);
+  const { conflicts, priceChanges } = reviewCart(items, stock);
+  const blocked = incomplete || conflicts.length > 0 || priceChanges.length > 0 || isApplyingPromo;
 
   const bundleDiscountByItemId = useMemo(() => {
     const map = new Map<string, CartBundleLineDiscount>();
@@ -460,43 +485,16 @@ export function CartPageContent() {
     );
 
     if (deviceItems.length === 0 || activeBundles.length === 0) {
-      return selectCartCrossSell(items, crossSellPool, 3).map((accessory) => ({
+      return selectCartCrossSell(items, crossSellPool, 3, profiles).map((accessory) => ({
         accessory,
         bundleRule: null,
       }));
     }
 
-    const cartAccessoryIds = new Set(
-      items
-        .filter((item) => item.item_type === "accessory")
-        .map((item) => item.item_id),
-    );
-
-    const bundleEligiblePool = crossSellPool.filter(
-      (acc) =>
-        acc.stock > 0 &&
-        acc.status === "active" &&
-        !cartAccessoryIds.has(acc.id) &&
-        findBestBundleRuleForAccessory(acc, deviceItems, activeBundles) !== null,
-    );
-
-    const prioritizedBundlePicks =
-      bundleEligiblePool.length > 0
-        ? selectCartCrossSell(items, bundleEligiblePool, 3)
-        : [];
-    const fallbackPicks = selectCartCrossSell(items, crossSellPool, 6);
-
-    const merged: PublicShopAccessory[] = [];
-    const seen = new Set<string>();
-
-    for (const acc of [...prioritizedBundlePicks, ...fallbackPicks]) {
-      if (seen.has(acc.id)) continue;
-      seen.add(acc.id);
-      merged.push(acc);
-      if (merged.length >= 3) break;
-    }
-
-    return merged.map((accessory) => ({
+    // Eligibility for a discount never overrides the compatibility checks.
+    const picks = selectCartCrossSell(items, crossSellPool, 6, profiles);
+    const eligible = picks.filter(item => findBestBundleRuleForAccessory(item, deviceItems, activeBundles));
+    return diversePicks([...eligible, ...picks], 3).map((accessory) => ({
       accessory,
       bundleRule: findBestBundleRuleForAccessory(
         accessory,
@@ -504,9 +502,22 @@ export function CartPageContent() {
         activeBundles,
       ),
     }));
-  }, [bundles, crossSellPool, items]);
+  }, [bundles, crossSellPool, items, profiles]);
 
-  if (!isClient) return <StorefrontTaskPage title="Кошик" backHref="/shop/catalog" backLabel="Продовжити покупки" wide><p role="status">Завантажуємо кошик…</p></StorefrontTaskPage>;
+  if (!isClient) {
+    return (
+      <StorefrontTaskPage
+        title="Кошик"
+        backHref="/shop/catalog"
+        backLabel="Продовжити покупки"
+        containerSize="xl"
+      >
+        <p role="status" className="text-sm text-[#475569]">
+          Завантажуємо кошик…
+        </p>
+      </StorefrontTaskPage>
+    );
+  }
 
   const itemsCountLabel = `${totalItems} ${pluralUk(
     totalItems,
@@ -520,129 +531,222 @@ export function CartPageContent() {
     freeShippingProgress.enabled;
 
   return (
-    <StorefrontTaskPage title="Кошик" backHref="/shop/catalog" backLabel="Продовжити покупки" wide headerBadge={totalItems > 0 ? <Badge tone="neutral">{itemsCountLabel}</Badge> : undefined}>
-      {items.length > 0 && <div className="mb-3 flex justify-end"><Button variant="ghost" size="sm" onClick={clearCart}>Очистити кошик</Button></div>}
-            {/* Body */}
-            <div className="py-2">
-              {items.length === 0 ? (
-                <div className="flex h-full items-center justify-center">
-                  <EmptyState
-                    icon={<IconPurchase size={22} />}
-                    title="Кошик порожній"
-                    description="Додайте перевірений пристрій або аксесуари з каталогу, щоб оформити замовлення без передоплати."
-                    action={
-                      <Button variant="secondary" size="md" onClick={closeCart}>
-                        Повернутися до каталогу
-                      </Button>
-                    }
-                  />
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  {showFreeShippingBar && (
-                    <FreeShippingBanner progress={freeShippingProgress} />
-                  )}
+    <StorefrontTaskPage
+      title="Кошик"
+      backHref="/shop/catalog"
+      backLabel="Продовжити покупки"
+      containerSize="xl"
+      headerBadge={
+        totalItems > 0 ? (
+          <Badge tone="info" className="tabular-nums">
+            {itemsCountLabel}
+          </Badge>
+        ) : undefined
+      }
+    >
+      {items.length === 0 ? (
+        <div className="mm-bezel">
+          <div className="mm-bezel-core flex flex-col items-center justify-center p-8 text-center sm:p-14">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EEF3FF] text-[#1338BE] ring-1 ring-[#1338BE]/15">
+              <MarketIcon name="bag" size={26} />
+            </span>
+            <h2 className="mt-4 font-display text-xl font-bold text-[#0B1220]">
+              Кошик поки порожній
+            </h2>
+            <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#475569]">
+              Додайте пристрій або аксесуари з каталогу, щоб оформити
+              замовлення Новою Поштою без передоплати чи забрати в магазині.
+            </p>
+            <Link href="/shop/catalog" className="mm-btn-pill mt-6 text-sm">
+              <span>Перейти до каталогу</span>
+              <span className="mm-btn-pill-arrow" aria-hidden="true">
+                ↗
+              </span>
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start lg:gap-8">
+          {/* LEFT COLUMN (7/12): Items + Cross-sell */}
+          <div className="space-y-3 lg:col-span-7 xl:col-span-8">
+            <div className="flex flex-wrap items-center justify-end gap-3 empty:hidden">
 
-                  <ul className="flex flex-col gap-3">
-                    <AnimatePresence mode="popLayout" initial={false}>
-                      {items.map((item) => (
-                        <CartItemRow
-                          key={`${item.item_type}:${item.item_id}`}
-                          item={item}
-                          bundleLineDiscount={
-                            item.item_type === "accessory"
-                              ? bundleDiscountByItemId.get(item.item_id)
-                              : undefined
-                          }
-                          onUpdateQty={updateQty}
-                          onRemove={removeItem}
-                          onNavigate={() => {}}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </ul>
-
-                  {crossSellSuggestions.length > 0 && (
-                    <section
-                      aria-label="Рекомендовані аксесуари до замовлення"
-                      className="border-t border-border-subtle pt-4"
-                    >
-                      <h3 className="mb-2.5 font-display text-sm font-bold text-[#0B1220]">
-                        Доповніть замовлення
-                      </h3>
-                      <ul className="space-y-2">
-                        {crossSellSuggestions.map(({ accessory, bundleRule }) => (
-                          <CrossSellRow
-                            key={accessory.id}
-                            accessory={accessory}
-                            bundleRule={bundleRule}
-                            onAdd={(picked) => addAccessory(picked, 1)}
-                            onNavigate={() => {}}
-                          />
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-
-                  {/* Promo code & pricing breakdown inside scroll area */}
-                  <section
-                    aria-label="Промокод та підрахунок вартості"
-                    className="space-y-4 border-t border-border-subtle pt-4"
-                  >
-                    <PromoCodeControl
-                      appliedPromo={appliedPromo}
-                      promoError={promoError}
-                      isApplyingPromo={isApplyingPromo}
-                      promoDiscount={pricingBreakdown.promoDiscount}
-                      promoEligible={pricingBreakdown.promoEligible}
-                      promoReason={pricingBreakdown.promoReason}
-                      onApply={applyPromoCode}
-                      onClear={clearPromoCode}
-                    />
-
-                    <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-3.5">
-                      <PricingBreakdownRows
-                        pricingBreakdown={pricingBreakdown}
-                        appliedPromo={appliedPromo}
-                        showTotalRow
-                      />
-                    </div>
-                  </section>
-                </div>
-              )}
+              {items.length > 1 && <button
+                type="button"
+                onClick={() => { if (window.confirm("Видалити всі товари з кошика?")) clearCart(); }}
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[#64748B] transition-colors hover:bg-[#FEE2E2]/60 hover:text-[#DC2626]"
+              >
+                <IconDelete size={13} />
+                <span>Очистити кошик</span>
+              </button>}
             </div>
 
-            {/* Order total and checkout action in document flow */}
-            {items.length > 0 && (
-              <div className="shrink-0 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
-                <div className="mb-2.5 flex items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-ink">Разом</span>
-                    {pricingBreakdown.totalDiscount > 0 && (
-                      <Badge
-                        tone="success"
-                        className="px-2 py-0.5 text-[11px] font-semibold tabular-nums"
-                      >
-                        Ви заощадили {uah(pricingBreakdown.totalDiscount)}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="font-display text-lg font-bold tracking-tight text-ink tabular-nums">
-                    {uah(pricingBreakdown.finalTotal)}
-                  </p>
+            {showFreeShippingBar && (
+              <FreeShippingBanner progress={freeShippingProgress} />
+            )}
+
+            <ul className="flex flex-col gap-3.5">
+              <AnimatePresence mode="popLayout" initial={false}>
+                {items.map((item) => (
+                  <CartItemRow
+                    key={`${item.item_type}:${item.item_id}`}
+                    item={{ ...item, max_quantity: incomplete ? item.max_quantity : Math.min(
+                      item.max_quantity, stock.get(item.item_type + ":" + item.item_id)?.available ?? 0,
+                    ) }}
+                    bundleLineDiscount={
+                      item.item_type === "accessory"
+                        ? bundleDiscountByItemId.get(item.item_id)
+                        : undefined
+                    }
+                    onUpdateQty={updateQty}
+                    onRemove={removeItem}
+                    onNavigate={() => {}}
+                  />
+                ))}
+              </AnimatePresence>
+            </ul>
+
+
+          </div>
+
+          {/* RIGHT COLUMN (5/12): Sticky Summary, Promo & Primary Checkout */}
+          <aside
+            aria-label="Підсумок замовлення"
+            className="lg:sticky lg:top-6 lg:row-span-2 lg:col-span-5 xl:col-span-4"
+          >
+            <div className="mm-bezel">
+              <div className="mm-bezel-core space-y-3 p-4 sm:p-6">
+                <div className="flex items-center justify-between gap-2 border-b border-[#E6ECF5] pb-3.5">
+                  <h2 className="font-display text-lg font-bold text-[#0B1220]">
+                    Ваше замовлення
+                  </h2>
+                  <span className="rounded-full bg-[#EDF1FA] px-2.5 py-0.5 text-xs font-bold text-[#0B1220] tabular-nums">
+                    {itemsCountLabel}
+                  </span>
                 </div>
 
-                <Button
-                  variant="primary"
-                  size="lg"
-                  fullWidth
+                <PromoCodeControl
+                  appliedPromo={appliedPromo}
+                  promoError={promoError}
+                  isApplyingPromo={isApplyingPromo}
+                  promoDiscount={pricingBreakdown.promoDiscount}
+                  promoEligible={pricingBreakdown.promoEligible}
+                  promoReason={pricingBreakdown.promoReason}
+                  onApply={applyPromoCode}
+                  onClear={clearPromoCode}
+                />
+
+                <div className="rounded-xl border border-[#E6ECF5] bg-[#F6F8FC] p-3.5">
+                  <PricingBreakdownRows
+                    pricingBreakdown={pricingBreakdown}
+                    appliedPromo={appliedPromo}
+                    showTotalRow={false}
+                  />
+                  {careTotal > 0 && (
+                    <p className="mt-2 flex justify-between gap-2 text-sm text-[#1338be]">
+                      <span>Care 365+</span><strong>{uah(careTotal)}</strong>
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-t border-[#E6ECF5] pt-4">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-bold text-[#0B1220]">
+                      Разом до сплати
+                    </span>
+                    <span className="font-display text-3xl font-extrabold tracking-tight text-[#1338BE] tabular-nums">
+                      {uah(pricingBreakdown.finalTotal + careTotal)}
+                    </span>
+                  </div>
+
+                  {pricingBreakdown.totalDiscount > 0 && (
+                    <div className="mt-2 flex justify-end">
+                      <span className="inline-flex items-center rounded-full bg-[#F1F8DC] px-2.5 py-0.5 text-xs font-bold text-[#0B1220] ring-1 ring-[#93C901]/40 tabular-nums">
+                        Економія {uah(pricingBreakdown.totalDiscount)}
+                      </span>
+                    </div>
+                  )}
+
+                </div>
+
+                {incomplete ? (
+                  <p role="alert">Не вдалося звірити залишки. <a className="underline" href="/shop/cart">Перевірити ще раз</a></p>
+                ) : conflicts.length || priceChanges.length ? (
+                  <div role="alert" className="space-y-2 rounded-2xl bg-amber-50 p-4 text-sm text-amber-950">
+                    <strong>Перевірте зміни у кошику</strong>
+                    {[...conflicts, ...priceChanges].map((message, index) => <p key={index}>{message}</p>)}
+                    {conflicts.length ? <p>Зменште кількість або приберіть недоступні позиції.</p> :
+                      <button type="button" className="min-h-11 font-semibold underline"
+                        onClick={() => acceptCatalogPrices(stock)}>Оновити ціни</button>}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={blocked}
                   onClick={openCheckout}
-                  className="h-11"
+                  className="disabled:opacity-50 mm-btn-pill w-full justify-between px-5 text-sm sm:text-[15px] cursor-pointer"
                 >
-                  Оформити замовлення
-                </Button>
+                  <span>Оформити замовлення</span>
+                  <span className="mm-btn-pill-arrow" aria-hidden="true">
+                    ↗
+                  </span>
+                </button>
+
+                <ul className="space-y-2 border-t border-[#E6ECF5] pt-4 text-xs text-[#475569]">
+                  <li className="flex items-center gap-2">
+                    <span className="shrink-0 text-[#16A34A]">
+                      <MarketIcon name="delivery" size={14} />
+                    </span>
+                    <span>Огляд у відділенні Нової пошти перед оплатою</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <span className="shrink-0 text-[#1338BE]">
+                      <MarketIcon name="pickup" size={14} />
+                    </span>
+                    <span>Для самовивозу менеджер підтвердить бронювання</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <span className="shrink-0 text-[#16A34A]">
+                      <IconCheck size={14} />
+                    </span>
+                    <span>Гарантія магазину та чек у комплекті</span>
+                  </li>
+                </ul>
               </div>
+            </div>
+          </aside>
+            {crossSellSuggestions.length > 0 && (
+              <section
+                aria-label="Рекомендовані аксесуари до замовлення"
+                className="rounded-3xl bg-[#edf2ff] p-3 lg:col-span-7 xl:col-span-8 sm:p-5"
+              >
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-display text-base font-bold text-[#0B1220] sm:text-lg">
+                    До вашого замовлення
+                  </h2>
+                  <Link
+                    href="/shop/accessories"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#1338BE] hover:underline"
+                  >
+                    <span>Усі аксесуари</span>
+                    <ArrowUpRight size={13} />
+                  </Link>
+                </div>
+                <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {crossSellSuggestions.map(({ accessory, bundleRule }) => (
+                    <CrossSellCard
+                      key={accessory.id}
+                      accessory={accessory}
+                      bundleRule={bundleRule}
+                      onAdd={(picked) => addAccessory(picked, 1)}
+                      onNavigate={() => {}}
+                    />
+                  ))}
+                </ul>
+              </section>
             )}
+        </div>
+      )}
     </StorefrontTaskPage>
   );
 }

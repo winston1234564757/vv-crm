@@ -1,7 +1,8 @@
 "use client";
 
+import { MarketIcon } from "./MarketIcon";
 import { useState } from "react";
-import { IconRepair } from "@/components/icons";
+
 import { useCart } from "@/components/shop/CartProvider";
 import { Badge } from "@/components/ui/Badge";
 import { labelOf, serviceCategory } from "@/lib/domain-labels";
@@ -79,7 +80,7 @@ export function ServiceCard({ service }: ServiceCardProps) {
               onClick={() => openServiceBooking(service)}
               className="inline-flex h-10 min-w-[44px] items-center justify-center gap-1.5 rounded-full bg-[#1338BE] px-4 text-xs font-semibold text-white transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] hover:bg-[#0B5FFF] cursor-pointer"
             >
-              <IconRepair size={14} />
+              <MarketIcon name="repair" size={14} />
               <span>Записатися</span>
             </button>
           </div>

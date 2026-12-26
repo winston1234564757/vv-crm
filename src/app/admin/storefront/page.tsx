@@ -17,6 +17,8 @@ const VALID_TABS: ReadonlySet<StorefrontTabKey> = new Set([
   "promos",
   "bundles",
   "trade-in",
+  "reviews",
+  "care",
 ]);
 
 function resolveInitialTab(rawTab: string | string[] | undefined): StorefrontTabKey {

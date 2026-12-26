@@ -142,4 +142,58 @@ describe("Trade-In request validation", () => {
       expect(decimalBattery.fieldErrors.battery_health).toBeDefined();
     }
   });
+
+  it("defaults omitted photo_urls to [] and validates up to 4 safe http(s) URLs", () => {
+    const omitted = parseTradeInInput({
+      customer_name: "Олег",
+      customer_phone: "0991234567",
+      device_model: "iPhone 13",
+    });
+    expect(omitted.success).toBe(true);
+    if (omitted.success) {
+      expect(omitted.data.photo_urls).toEqual([]);
+    }
+
+    const valid = parseTradeInInput({
+      customer_name: "Олег",
+      customer_phone: "0991234567",
+      device_model: "iPhone 13",
+      photo_urls: [
+        "https://example.supabase.co/storage/v1/object/public/crm_media/trade-in/1.jpg",
+        "https://example.supabase.co/storage/v1/object/public/crm_media/trade-in/2.webp",
+      ],
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data.photo_urls).toHaveLength(2);
+    }
+
+    const tooMany = parseTradeInInput({
+      customer_name: "Олег",
+      customer_phone: "0991234567",
+      device_model: "iPhone 13",
+      photo_urls: [
+        "https://example.com/1.jpg",
+        "https://example.com/2.jpg",
+        "https://example.com/3.jpg",
+        "https://example.com/4.jpg",
+        "https://example.com/5.jpg",
+      ],
+    });
+    expect(tooMany.success).toBe(false);
+    if (!tooMany.success) {
+      expect(tooMany.fieldErrors.photo_urls).toBeDefined();
+    }
+
+    const unsafeUrl = parseTradeInInput({
+      customer_name: "Олег",
+      customer_phone: "0991234567",
+      device_model: "iPhone 13",
+      photo_urls: ["javascript:alert(1)"],
+    });
+    expect(unsafeUrl.success).toBe(false);
+    if (!unsafeUrl.success) {
+      expect(unsafeUrl.fieldErrors.photo_urls).toBeDefined();
+    }
+  });
 });

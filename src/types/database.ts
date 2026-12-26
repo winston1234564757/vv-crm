@@ -287,6 +287,8 @@ export type Database = {
           charging_port: string | null
           color: string | null
           condition_description: string | null
+          trade_in_enabled: boolean
+          public_condition: Json | null
           condition_grade:
             | Database["public"]["Enums"]["device_condition"]
             | null
@@ -337,6 +339,8 @@ export type Database = {
           charging_port?: string | null
           color?: string | null
           condition_description?: string | null
+          trade_in_enabled?: boolean
+          public_condition?: Json | null
           condition_grade?:
             | Database["public"]["Enums"]["device_condition"]
             | null
@@ -387,6 +391,8 @@ export type Database = {
           charging_port?: string | null
           color?: string | null
           condition_description?: string | null
+          trade_in_enabled?: boolean
+          public_condition?: Json | null
           condition_grade?:
             | Database["public"]["Enums"]["device_condition"]
             | null
@@ -1022,10 +1028,29 @@ export type Database = {
           },
         ]
       }
+      repair_followups: {
+        Row: {
+          repair_id: string
+          revision: number
+          next_contact_at: string | null
+          waiting_part: string | null
+          approval_channel: "phone" | "messenger" | null
+          approved_price: number | null
+          approved_at: string | null
+          received_at: string | null
+          updated_by: string
+          updated_at: string
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       repairs: {
         Row: {
+          site_booking?: Json | null
           ai_diagnostic: Json | null
           assigned_to: string | null
+          care_installation_id: string | null
           completed_at: string | null
           cost: number
           created_at: string
@@ -1071,8 +1096,10 @@ export type Database = {
           warranty_months: number
         }
         Insert: {
+          site_booking?: Json | null
           ai_diagnostic?: Json | null
           assigned_to?: string | null
+          care_installation_id?: string | null
           completed_at?: string | null
           cost?: number
           created_at?: string
@@ -1118,8 +1145,10 @@ export type Database = {
           warranty_months?: number
         }
         Update: {
+          site_booking?: Json | null
           ai_diagnostic?: Json | null
           assigned_to?: string | null
+          care_installation_id?: string | null
           completed_at?: string | null
           cost?: number
           created_at?: string
@@ -1278,6 +1307,10 @@ export type Database = {
       }
       sales: {
         Row: {
+          shop_local_fee: number | null
+          shop_care_paid: Json | null
+          shop_care_issued_on: string | null
+          shop_care_issued_by: string | null
           created_at: string
           created_by: string
           customer_id: string | null
@@ -1427,6 +1460,50 @@ export type Database = {
           id?: string
           key?: string
           value?: Json
+        }
+        Relationships: []
+      }
+      shop_review_stories: {
+        Row: {
+          id: string
+          category: string
+          alt: string
+          source: string | null
+          position: number
+          consent: boolean
+          redacted: boolean
+          visible: boolean
+          version: number
+          created_at: string
+          created_by: string
+          updated_at: string
+          updated_by: string
+          revoked_at: string | null
+        }
+        Insert: {
+          id: string
+          category: string
+          alt: string
+          source?: string | null
+          position?: number
+          consent?: boolean
+          redacted?: boolean
+          visible?: boolean
+          created_by: string
+          updated_by: string
+        }
+        Update: {
+          category?: string
+          alt?: string
+          source?: string | null
+          position?: number
+          consent?: boolean
+          redacted?: boolean
+          visible?: boolean
+          version?: number
+          updated_at?: string
+          updated_by?: string
+          revoked_at?: string | null
         }
         Relationships: []
       }
@@ -1785,8 +1862,78 @@ export type Database = {
         }
         Relationships: []
       }
+      staff_notifications: {
+        Row: {
+          body: string
+          created_at: string
+          entity_id: string | null
+          entity_type: string | null
+          href: string
+          id: string
+          metadata: Json
+          title: string
+          type: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          href: string
+          id?: string
+          metadata?: Json
+          title: string
+          type: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          entity_id?: string | null
+          entity_type?: string | null
+          href?: string
+          id?: string
+          metadata?: Json
+          title?: string
+          type?: string
+        }
+        Relationships: []
+      }
+      staff_notification_reads: {
+        Row: {
+          notification_id: string
+          read_at: string
+          user_id: string
+        }
+        Insert: {
+          notification_id: string
+          read_at?: string
+          user_id: string
+        }
+        Update: {
+          notification_id?: string
+          read_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_notification_reads_notification_id_fkey"
+            columns: ["notification_id"]
+            isOneToOne: false
+            referencedRelation: "staff_notifications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trade_in_requests: {
         Row: {
+          operation?: string | null
+          intake_hash?: string | null
+          review_version?: number
+          review_history?: Json
+          draft_id?: string | null
+          purchase_id?: string | null
+          assessment?: Json | null
+          expected_price?: number | null
           battery_health: number | null
           condition_note: string | null
           created_at: string
@@ -1799,12 +1946,21 @@ export type Database = {
           manager_note: string | null
           messenger_contact: string | null
           phone_key: string
+          photo_urls: string[]
           preferred_messenger: string | null
           status: string
           storage: string | null
           updated_at: string
         }
         Insert: {
+          operation?: string | null
+          intake_hash?: string | null
+          review_version?: number
+          review_history?: Json
+          draft_id?: string | null
+          purchase_id?: string | null
+          assessment?: Json | null
+          expected_price?: number | null
           battery_health?: number | null
           condition_note?: string | null
           created_at?: string
@@ -1817,12 +1973,21 @@ export type Database = {
           manager_note?: string | null
           messenger_contact?: string | null
           phone_key: string
+          photo_urls?: string[]
           preferred_messenger?: string | null
           status?: string
           storage?: string | null
           updated_at?: string
         }
         Update: {
+          operation?: string | null
+          intake_hash?: string | null
+          review_version?: number
+          review_history?: Json
+          draft_id?: string | null
+          purchase_id?: string | null
+          assessment?: Json | null
+          expected_price?: number | null
           battery_health?: number | null
           condition_note?: string | null
           created_at?: string
@@ -1835,6 +2000,7 @@ export type Database = {
           manager_note?: string | null
           messenger_contact?: string | null
           phone_key?: string
+          photo_urls?: string[]
           preferred_messenger?: string | null
           status?: string
           storage?: string | null
@@ -2045,9 +2211,11 @@ export type Database = {
           installation_id: string | null
           last_seen_at: string | null
           max_activations: number
+          passport_type: string
           purchase_price: number | null
+          repair_id: string | null
           revoked_reason: string | null
-          sale_id: string
+          sale_id: string | null
           sale_item_id: string | null
           status: string
           token_version: number
@@ -2069,9 +2237,11 @@ export type Database = {
           installation_id?: string | null
           last_seen_at?: string | null
           max_activations?: number
+          passport_type?: string
           purchase_price?: number | null
+          repair_id?: string | null
           revoked_reason?: string | null
-          sale_id: string
+          sale_id?: string | null
           sale_item_id?: string | null
           status?: string
           token_version?: number
@@ -2093,9 +2263,11 @@ export type Database = {
           installation_id?: string | null
           last_seen_at?: string | null
           max_activations?: number
+          passport_type?: string
           purchase_price?: number | null
+          repair_id?: string | null
           revoked_reason?: string | null
-          sale_id?: string
+          sale_id?: string | null
           sale_item_id?: string | null
           status?: string
           token_version?: number
@@ -2132,6 +2304,27 @@ export type Database = {
             columns: ["sale_item_id"]
             isOneToOne: false
             referencedRelation: "sale_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      passport_repairs: {
+        Row: { passport_id: string; repair_id: string; created_at: string }
+        Insert: { passport_id: string; repair_id: string; created_at?: string }
+        Update: { passport_id?: string; repair_id?: string; created_at?: string }
+        Relationships: [
+          {
+            foreignKeyName: "passport_repairs_passport_id_fkey"
+            columns: ["passport_id"]
+            isOneToOne: false
+            referencedRelation: "device_passports"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "passport_repairs_repair_id_fkey"
+            columns: ["repair_id"]
+            isOneToOne: false
+            referencedRelation: "repairs"
             referencedColumns: ["id"]
           },
         ]
@@ -2213,6 +2406,38 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      mark_all_staff_notifications_read: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      checkout_care_sale: { Args: {p_actor: string; p_sale: Json; p_care: Json}; Returns: string }
+      issue_shop_care: { Args: {p_actor:string; p_sale:string; p_day:string}; Returns:string }
+      shop_repair_models: {Args: Record<never, never>; Returns: Json}
+      save_shop_repair_model: {
+        Args: {p_actor:string; p_id:string | null; p_revision:number; p_category:string; p_brand:string; p_label:string; p_costs:Json}
+        Returns: string
+      }
+      set_shop_care_price: {
+        Args: { p_actor: string; p_device: string; p_kind: string; p_revision: number; p_offer: Json }
+        Returns: number
+      }
+      shop_care_prices: {
+        Args: { p_device: string | null; p_history?: boolean }
+        Returns: Json
+      }
+      save_repair_followup: {
+        Args: {
+          p_id: string
+          p_revision: number
+          p_status: string
+          p_price: number
+          p_contact: string
+          p_part: string
+          p_channel: string
+          p_received: boolean
+        }
+        Returns: number
+      }
       check_rate_limit: {
         Args: {
           p_key: string
@@ -2311,6 +2536,10 @@ export type Database = {
           total_revenue: number
           tx_count: number
         }[]
+      }
+      review_shop_trade: {
+        Args: { p_id: string; p_version: number; p_input: Json }
+        Returns: Json
       }
       pay_purchase_atomic: {
         Args: { p_id: string; p_safe_id: string; user_id: string }

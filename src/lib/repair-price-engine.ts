@@ -47,7 +47,10 @@ export interface RepairWorkTypeSpec {
   defaultBasePrice: number;
 }
 
+type CostKey = `${"battery"|"display"}_${PartQualityTier}`;
 export interface RepairExactModel {
+  manual?: Partial<Record<CostKey, number>>;
+  ranges?: Partial<Record<CostKey, {minPrice:number;maxPrice:number}>>;
   id: string;
   deviceCategory: RepairDeviceCategory;
   brand: string;
@@ -143,7 +146,7 @@ export const REPAIR_WORK_TYPES: ReadonlyArray<RepairWorkTypeSpec> = [
       "Забули Google-акаунт (FRP) після скидання, зависає на логотипі, програмний збій або MDM",
     durationLabel: "40–120 хв",
     requiresPartOrder: false,
-    warrantyLabel: "Гарантія результату",
+    warrantyLabel: "Гарантія 3 міс",
     deviceCategories: ["phone", "tablet"],
     serviceCategoryKey: "software",
     usesPartQualityTiers: false,
@@ -171,7 +174,7 @@ export const REPAIR_WORK_TYPES: ReadonlyArray<RepairWorkTypeSpec> = [
       "Потрапила рідина, окислення коннекторів, сильний нагрів під час роботи або зарядки",
     durationLabel: "2–4 год",
     requiresPartOrder: false,
-    warrantyLabel: "Гарантія 1 міс",
+    warrantyLabel: "Після вологи — за результатом огляду",
     deviceCategories: ["phone", "tablet", "laptop"],
     serviceCategoryKey: "cleaning",
     usesPartQualityTiers: false,
@@ -213,7 +216,7 @@ export const REPAIR_WORK_TYPES: ReadonlyArray<RepairWorkTypeSpec> = [
       "Встановлення Windows 10/11, офіційних драйверів, програм та оптимізація системи",
     durationLabel: "60–90 хв",
     requiresPartOrder: false,
-    warrantyLabel: "Гарантія 1 міс",
+    warrantyLabel: "Гарантія 3 міс",
     deviceCategories: ["laptop"],
     serviceCategoryKey: "software",
     usesPartQualityTiers: false,
@@ -241,7 +244,7 @@ export const REPAIR_WORK_TYPES: ReadonlyArray<RepairWorkTypeSpec> = [
       "Друкує смугами, не захоплює папір, відсутній колір, прокачка СНПЧ та профілактика",
     durationLabel: "1–2 год",
     requiresPartOrder: false,
-    warrantyLabel: "Гарантія 1 міс",
+    warrantyLabel: "Гарантія 3 міс",
     deviceCategories: ["printer"],
     serviceCategoryKey: "cleaning",
     usesPartQualityTiers: false,
@@ -281,6 +284,15 @@ export function buildAdaptivePriceRange(baseTotal: number): {
   }
 
   return { minPrice, maxPrice };
+}
+
+export function repairTiming(keys: readonly string[]) {
+  const label = keys.length === 1 ? REPAIR_WORK_TYPES.find(work => work.key === keys[0])?.durationLabel : null;
+  return {
+    duration: label?.replace(/\*$/, "") || "Строк уточнить майстер",
+    needsPart: Boolean(label?.endsWith("*")),
+    partner: keys.includes("board_repair"),
+  };
 }
 
 export function getWorkTypeSpec(key: RepairWorkTypeKey): RepairWorkTypeSpec {
@@ -450,8 +462,9 @@ function scoreModelMatch(
 export function searchRepairModels(
   query: string,
   deviceCategory: RepairDeviceCategory,
+  models = REPAIR_MODELS,
 ): ReadonlyArray<RepairExactModel> {
-  const pool = REPAIR_MODELS.filter((m) => m.deviceCategory === deviceCategory);
+  const pool = models.filter((m) => m.deviceCategory === deviceCategory);
   const normalized = normalizeRepairQuery(query);
   if (normalized.length === 0) return pool;
 
@@ -469,13 +482,14 @@ export function searchRepairModels(
  * Знаходить найбільш підходящу модель (за ID, рядком пошуку або брендом).
  */
 export function resolveExactModel(options: {
+  models?: readonly RepairExactModel[];
   deviceCategory: RepairDeviceCategory;
   brand?: string;
   series?: string;
   modelQuery?: string;
   modelId?: string;
 }): RepairExactModel | null {
-  const pool = REPAIR_MODELS.filter(
+  const pool = (options.models ?? REPAIR_MODELS).filter(
     (m) => m.deviceCategory === options.deviceCategory,
   );
   if (pool.length === 0) return null;
@@ -487,7 +501,7 @@ export function resolveExactModel(options: {
 
   const normalized = normalizeRepairQuery(options.modelQuery ?? "");
   if (normalized.length >= 2) {
-    const matches = searchRepairModels(normalized, options.deviceCategory);
+    const matches = searchRepairModels(normalized, options.deviceCategory, options.models);
     return matches[0] ?? null;
   }
 
@@ -509,6 +523,23 @@ interface FallbackClassProfile {
   batteryPartCost: readonly [number, number];
   chargingBaseTotal: number;
   softwareBaseTotal: number;
+}
+
+/** Unrounded components of the workshop estimate. Delivery is always separate. */
+export function repairPartCosts(
+  profile: Pick<RepairExactModel, "displayPartCost" | "batteryPartCost" | "manual">,
+  kind: "display" | "battery",
+  quality: PartQualityTier,
+) {
+  const [standard, enhanced] = profile.batteryPartCost;
+  const tiers = kind === "display" ? profile.displayPartCost :
+    [standard, Math.round((standard + enhanced) / 2), enhanced];
+  const part = profile.manual ? profile.manual[`${kind}_${quality}`] : tiers[quality === "standard" ? 0 : quality === "optimal" ? 1 : 2];
+  if (!part || part<=0 || (!profile.manual && tiers[0]<=0)) return null;
+  const work = kind === "display"
+    ? INTERNAL_WORK_FEE + (part >= 4500 ? 450 : part >= 2500 ? 200 : 0)
+    : INTERNAL_BATTERY_WORK_FEE;
+  return {part, work};
 }
 
 function resolveFallbackProfile(
@@ -604,6 +635,7 @@ export function estimateRepairWorkPrice(
     modelQuery?: string;
     modelId?: string;
     partQuality?: PartQualityTier;
+    models?: readonly RepairExactModel[];
   },
 ): PriceEstimateResult {
   const spec = getWorkTypeSpec(workType);
@@ -622,31 +654,18 @@ export function estimateRepairWorkPrice(
   }
 
   const normalizedQuery = normalizeRepairQuery(options.modelQuery ?? "");
-  const isFallback = !model && normalizedQuery.length >= 2;
+  let isFallback = !model && normalizedQuery.length >= 2;
   const profile: FallbackClassProfile | null =
     model ?? (isFallback ? resolveFallbackProfile(options.deviceCategory, normalizedQuery) : null);
 
   let baseTotal = spec.defaultBasePrice;
 
-  if (workType === "display" && profile && profile.displayPartCost[0] > 0) {
-    const [partStd, partOpt, partOrg] = profile.displayPartCost;
-    const partCost =
-      quality === "standard"
-        ? partStd
-        : quality === "original"
-          ? partOrg
-          : partOpt;
-    const complexityExtra = partCost >= 4500 ? 450 : partCost >= 2500 ? 200 : 0;
-    baseTotal = partCost + INTERNAL_DELIVERY_FEE + INTERNAL_WORK_FEE + complexityExtra;
-  } else if (workType === "battery" && profile && profile.batteryPartCost[0] > 0) {
-    const [partStd, partOrg] = profile.batteryPartCost;
-    const partCost =
-      quality === "standard"
-        ? partStd
-        : quality === "original"
-          ? partOrg
-          : Math.round((partStd + partOrg) / 2);
-    baseTotal = partCost + INTERNAL_DELIVERY_FEE + INTERNAL_BATTERY_WORK_FEE;
+  if ((workType === "display" || workType === "battery") && profile) {
+    const range = model?.ranges?.[`${workType}_${quality}`];
+    if (range) return {workType,workLabel:spec.label,durationLabel:spec.durationLabel,warrantyLabel:spec.warrantyLabel,...range,isFallbackEstimate:false};
+    const costs = repairPartCosts(profile, workType, quality);
+    if (!costs) isFallback = true;
+    if (costs) baseTotal = costs.part + INTERNAL_DELIVERY_FEE + costs.work;
   } else if (workType === "charging" && profile && profile.chargingBaseTotal > 0) {
     baseTotal = profile.chargingBaseTotal;
   } else if (

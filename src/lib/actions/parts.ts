@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import type { ActionState } from "./types";
 import { notifyStaffLowStock } from "@/lib/services/telegram";
+import { createStaffNotification } from "@/lib/services/notifications";
 
 const partSchema = z.object({
   // Сейф тримає дві половини, і закупівля мусить сказати, з якої брати.
@@ -155,6 +156,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
     const costDelta = Number(formData.get("cost_delta")) || 0;
 
     if (adjustmentAction === "apply" && costDelta !== 0 && adjustmentSourceId && user) {
+      const adminTxClient = createAdminClient();
       if (costDelta > 0) {
         // Збільшення закупівлі -> списуємо costDelta з рахунку
         const { data: accData, error: accError } = await supabase.rpc("account_apply", {
@@ -170,7 +172,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminTxClient.from("transactions").insert({
           amount: costDelta,
           from_type: adjustmentSourceType as any,
           from_id: adjustmentSourceId,
@@ -184,6 +186,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
           from_balance_before: bb,
           from_balance_after: ba,
         });
+        if (txError) throw txError;
       } else {
         // Зменшення закупівлі -> повертаємо abs(costDelta) у сейф/касу
         const refundAmount = Math.abs(costDelta);
@@ -200,7 +203,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminTxClient.from("transactions").insert({
           amount: refundAmount,
           from_type: "external",
           from_id: null,
@@ -214,6 +217,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
           to_balance_before: bb,
           to_balance_after: ba,
         });
+        if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
         const { deductReinvestFund } = await import("./finance");
@@ -278,6 +282,19 @@ export async function adjustPartStock(partId: string, quantityChange: number, re
     // Alert staff if stock falls below minimum
     if (newStock <= part.min_stock) {
       const isUrgent = newStock === 0;
+      await createStaffNotification({
+        type: "low_stock",
+        title: isUrgent ? "Закінчилась запчастина" : "Низький залишок запчастини",
+        body: `${part.name} • залишилось ${newStock} шт.`,
+        href: "/admin/parts",
+        entityType: "part",
+        entityId: partId,
+        metadata: {
+          part_name: part.name,
+          stock: newStock,
+          is_urgent: isUrgent,
+        },
+      });
       await notifyStaffLowStock(part.name, newStock, isUrgent);
     }
 

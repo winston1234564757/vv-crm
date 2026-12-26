@@ -44,17 +44,37 @@ export function CostAdjustmentModal({
   const isIncrease = delta > 0;
   const absDelta = Math.abs(delta);
 
-  const [shouldAdjust, setShouldAdjust] = useState<boolean>(true);
-  const [source, setSource] = useState<ChosenSource | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "cashless">("cash");
-
   const spendable = spendableRegisters(registers);
   const allAccounts = [...safes, ...spendable];
 
+  const [shouldAdjust, setShouldAdjust] = useState<boolean>(true);
+  const [source, setSource] = useState<ChosenSource | null>(() => {
+    const first = spendable[0];
+    if (!first) return null;
+    return {
+      type: "cash_register",
+      id: first.id,
+      method: first.type === "cashless" ? "cashless" : "cash",
+      name: first.name,
+    };
+  });
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "cashless">("cash");
+
+  const effectiveSource: ChosenSource | null =
+    source ??
+    (spendable[0]
+      ? {
+          type: "cash_register",
+          id: spendable[0].id,
+          method: spendable[0].type === "cashless" ? "cashless" : "cash",
+          name: spendable[0].name,
+        }
+      : null);
+
   const selectedBalance =
-    source === null
+    effectiveSource === null
       ? null
-      : allAccounts.find((a) => a.id === source.id)?.balance ?? null;
+      : allAccounts.find((a) => a.id === effectiveSource.id)?.balance ?? null;
 
   const hasOverdraft =
     isIncrease && shouldAdjust && selectedBalance !== null && absDelta > selectedBalance;
@@ -70,13 +90,14 @@ export function CostAdjustmentModal({
       return;
     }
 
-    if (!source) return;
+    if (!effectiveSource) return;
 
     onConfirm({
       action: "apply",
-      sourceType: source.type,
-      sourceId: source.id,
-      paymentMethod: source.type === "safe" ? paymentMethod : (source.method ?? "cashless"),
+      sourceType: effectiveSource.type,
+      sourceId: effectiveSource.id,
+      paymentMethod:
+        effectiveSource.type === "safe" ? paymentMethod : (effectiveSource.method ?? "cashless"),
     });
   };
 
@@ -178,7 +199,7 @@ export function CostAdjustmentModal({
               label={isIncrease ? "Списати з каси / рахунку" : "Повернути в касу / на рахунок"}
               safes={safes}
               registers={spendable}
-              value={source}
+              value={effectiveSource}
               onChange={setSource}
             />
 
@@ -217,7 +238,7 @@ export function CostAdjustmentModal({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={isPending || (shouldAdjust && (!source || hasOverdraft))}
+            disabled={isPending || (shouldAdjust && (!effectiveSource || hasOverdraft))}
             className="rounded-xl bg-violet hover:bg-violet-hover text-white px-5 py-2.5 text-xs font-semibold cursor-pointer transition-all shadow-sm disabled:opacity-50"
           >
             {isPending ? "Збереження..." : "Підтвердити і зберегти"}

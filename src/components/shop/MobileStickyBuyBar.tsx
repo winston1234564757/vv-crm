@@ -2,7 +2,8 @@
 
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { IconCheck, IconPurchase } from "@/components/icons";
+import { MarketIcon } from "./MarketIcon";
+import { IconCheck } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { useIsClient } from "@/components/shop/StorefrontFormShared";
 import { cn } from "@/lib/utils/cn";
@@ -33,7 +34,6 @@ export function MobileStickyBuyBar({
   if (!isClient) return null;
 
   const isVisible = !hasActiveOverlay && !hidden;
-  const monthlyPayment = Math.ceil(price / 6);
 
   return createPortal(
     <div className="mm-storefront lg:hidden">
@@ -50,12 +50,10 @@ export function MobileStickyBuyBar({
           >
             <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="font-display text-lg font-extrabold leading-tight tracking-tight text-[#1338BE] tabular-nums">
+                <p className="font-display text-[clamp(14px,4.4vw,18px)] font-extrabold leading-tight tracking-tight text-[#1338BE] tabular-nums">
                   {uah(price)}
                 </p>
-                <p className="mt-0.5 truncate text-[11px] font-semibold text-[#475569] tabular-nums">
-                  {subtitle ?? `mono · ${uah(monthlyPayment)} × 6 міс`}
-                </p>
+                {subtitle && <p className="mt-0.5 truncate text-[11px] font-semibold text-[#475569]">{subtitle}</p>}
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -76,7 +74,7 @@ export function MobileStickyBuyBar({
                       <IconCheck size={17} />
                     </span>
                   ) : (
-                    <IconPurchase size={17} />
+                    <MarketIcon name="bag" size={22} />
                   )}
                 </button>
 
@@ -86,7 +84,7 @@ export function MobileStickyBuyBar({
                   onClick={onBuyNow}
                   className="inline-flex h-11 items-center justify-center rounded-full bg-[#1338BE] px-5 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(19,56,190,0.45)] transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#0B5FFF] active:scale-[0.97] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Купити зараз
+                  Купити
                 </button>
               </div>
             </div>

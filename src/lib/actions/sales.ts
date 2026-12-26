@@ -1,4 +1,6 @@
 "use server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { approvedCare, careAmount, careLine } from "@/lib/care-sale";
 import { requireRole } from "@/lib/utils/rbac";
 
 import { revalidatePath } from "next/cache";
@@ -237,6 +239,8 @@ const multiSaleItemSchema = z.object({
 });
 
 const multiSaleSchema = z.object({
+  care: approvedCare.optional(),
+  care_confirmed: z.literal(true).optional(),
   customer_id: z.string().uuid().nullable().optional(),
   discount: z.coerce.number().min(0).max(100).optional().default(0),
   fixed_discount: z.coerce.number().int().min(0).optional().default(0),
@@ -262,6 +266,7 @@ const multiSaleSchema = z.object({
 
 /** Аванс замовлення, яким його зарахує чек. */
 interface OrderDeposit {
+  courier: {fee:number;address:string} | null;
   /** Скільки зарахувати. Нуль — замовлення без авансу. */
   amount: number;
   /** Каса, в якій аванс лежить із дня замовлення. */
@@ -288,7 +293,7 @@ async function loadOrderDeposit(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: order, error } = await (supabase as any)
     .from("client_orders")
-    .select("id, order_no, deposit, status, sale_id, customer_id")
+    .select("*")
     .eq("id", orderId)
     .maybeSingle();
 
@@ -298,13 +303,20 @@ async function loadOrderDeposit(
   if (order.status === "cancelled") throw new Error("Замовлення скасоване");
 
   const deposit: number = order.deposit ?? 0;
-  if (deposit > saleTotal) {
+  const courier = order.delivery_method==="berezivka"
+    ? {fee:Number(order.shop_local_fee),address:String(order.delivery_address ?? "")}
+    : null;
+  if(courier && (![0,100].includes(courier.fee) || order.shop_local_fee==null || !courier.address)) {
+    throw new Error("Перевірте умови кур’єрської доставки в замовленні.");
+  }
+  if (deposit > saleTotal + (courier?.fee ?? 0)) {
     throw new Error(
       `Аванс (${deposit} грн) більший за суму чека (${saleTotal} грн). Здачу з авансу каса не видає — виправте ціни або поверніть різницю окремо.`,
     );
   }
 
   const base = {
+    courier,
     amount: deposit,
     orderNo: order.order_no as string,
     customerId: order.customer_id as string,
@@ -340,9 +352,17 @@ async function loadOrderDeposit(
 
 export async function createMultiSaleAction(prevState: ActionState | null, formDataJson: unknown): Promise<ActionState<{ saleId: string }>> {
   let createdSaleId: string | null = null;
+  let careCommitted = false;
 
   try {
     const parsed = multiSaleSchema.parse(formDataJson);
+    const premium = careAmount(parsed.care);
+    if (parsed.care) {
+      await requireRole(["owner","manager"]);
+      if (!parsed.order_id || !parsed.care_confirmed || !Number.isSafeInteger(premium)) {
+        throw new Error("Потрібне підтвердження Care 365+ до видачі замовлення.");
+      }
+    }
     const supabase = await createClient();
 
     // 1. Get the current user profile ID for created_by
@@ -352,8 +372,6 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     }
     const userId = user.id;
 
-    let deviceNameToLink: string | null = null;
-
     // 2. Calculate final amounts
     const subtotal = parsed.items.reduce((sum, item) => sum + (item.unit_price * item.quantity), 0);
     const posTotals = computePosTotals({
@@ -361,7 +379,6 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       percentDiscount: parsed.discount,
       fixedDiscount: parsed.fixed_discount,
     });
-    const finalTotal = posTotals.finalTotal;
     const itemLines = parsed.items.map((item) => {
       const itemName = item.item_name?.trim() || item.item_id;
       const lineTotal = item.unit_price * item.quantity;
@@ -373,8 +390,12 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
        збирав з клієнта другий раз усю суму — саме через це замовлення 0006
        принесло в касу 1100 ₴ при виторгу 1000 ₴. */
     const orderDeposit = parsed.order_id
-      ? await loadOrderDeposit(supabase, parsed.order_id, finalTotal)
+      ? await loadOrderDeposit(supabase, parsed.order_id, posTotals.finalTotal)
       : null;
+    const courier = orderDeposit?.courier;
+    const finalTotal = posTotals.finalTotal + (courier?.fee ?? 0) + premium;
+    for (const row of parsed.care ?? []) itemLines.push(careLine(row)+" · "+row.price+" грн");
+    if (courier) itemLines.push("Доставка по Березівці · "+courier.fee+" грн");
     const depositAmount = orderDeposit?.amount ?? 0;
     const amountDue = finalTotal - depositAmount;
     const customerId = orderDeposit ? orderDeposit.customerId : (parsed.customer_id || null);
@@ -415,12 +436,15 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       else repSubtotal += lineTotal; // parts & services route to repairs cash register
     });
 
+    techSubtotal += premium;
     const totalLinesSum = techSubtotal + accSubtotal + repSubtotal;
-    const techFactor = totalLinesSum > 0 ? techSubtotal / totalLinesSum : 0;
-    const accFactor = totalLinesSum > 0 ? accSubtotal / totalLinesSum : 0;
-
-    const techAmountFinal = Math.round(finalTotal * techFactor);
-    const accAmountFinal = Math.round(finalTotal * accFactor);
+    // Округлюємо межі часток один раз. Два незалежних округлення
+    // половинок непарної суми раніше додавали до чека зайву гривню.
+    let remaining = amountDue;
+    let techRemaining = totalLinesSum > 0 ? Math.round(amountDue * techSubtotal / totalLinesSum) : 0;
+    let goodsRemaining = totalLinesSum > 0
+      ? Math.round(amountDue * (techSubtotal + accSubtotal) / totalLinesSum)
+      : 0;
 
     interface PaymentSplitData {
       amount: number;
@@ -431,7 +455,10 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       if (parsed.cash_amount > 0) payments.push({ amount: parsed.cash_amount, method: "cash" });
       if (parsed.card_amount > 0) payments.push({ amount: parsed.card_amount, method: "card" });
       const totalSplit = parsed.cash_amount + parsed.card_amount;
-      if (Math.abs(totalSplit - amountDue) > 1) {
+      if (!Number.isInteger(parsed.cash_amount) || !Number.isInteger(parsed.card_amount)) {
+        throw new Error("Вкажіть суми готівки й картки у цілих гривнях");
+      }
+      if (totalSplit !== amountDue) {
         throw new Error(`Сума частин спліту (${totalSplit} грн) не збігається з сумою до оплати (${amountDue} грн)`);
       }
     } else if (amountDue > 0) {
@@ -444,12 +471,16 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     // просочується у суми транзакцій.
     for (const p of payments) {
       if (amountDue <= 0) break;
+      const tech = Math.round(p.amount * techRemaining / remaining);
+      const goods = Math.round(p.amount * goodsRemaining / remaining);
       const distribution = [
-        { type: "tech", amount: Math.round(p.amount * (techAmountFinal / finalTotal)) },
-        { type: "accessories", amount: Math.round(p.amount * (accAmountFinal / finalTotal)) },
-        { type: "repairs", amount: 0 }
+        { type: "tech", amount: tech },
+        { type: "accessories", amount: goods - tech },
+        { type: "repairs", amount: p.amount - goods },
       ];
-      distribution[2].amount = p.amount - distribution[0].amount - distribution[1].amount;
+      remaining -= p.amount;
+      techRemaining -= tech;
+      goodsRemaining -= goods;
 
       for (const dist of distribution) {
         if (!(dist.amount > 0)) continue;
@@ -483,15 +514,14 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     }
 
     // 6. Execute ATOMIC RPC 
-    // @ts-expect-error - process_pos_sale is missing from database.ts types
-    const { data: saleId, error: rpcError } = await supabase.rpc("process_pos_sale", {
+    const saleInput = {
       p_customer_id: customerId,
       p_total_amount: finalTotal,
       p_discount: posTotals.effectiveDiscountPercent,
       p_notes: saleNotes,
       p_sale_type: parsed.sale_type,
-      p_delivery_needed: parsed.delivery_needed,
-      p_delivery_address: parsed.delivery_address || null,
+      p_delivery_needed: !!courier || parsed.delivery_needed,
+      p_delivery_address: courier?.address || parsed.delivery_address || null,
       p_delivery_tracking: parsed.delivery_tracking || null,
       p_warranty_start: parsed.warranty_start || null,
       p_warranty_end: parsed.warranty_end || null,
@@ -504,14 +534,23 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       p_deposit: depositAmount,
       p_deposit_method: orderDeposit?.method ?? null,
       p_deposit_register_id: orderDeposit?.registerId ?? null
-    });
+    };
+    const { data: saleId, error: rpcError } = parsed.care
+      ? await createAdminClient().rpc("checkout_care_sale", {
+          p_actor:userId, p_sale:saleInput, p_care:parsed.care,
+        })
+      // @ts-expect-error - process_pos_sale is missing from database.ts types
+      : await supabase.rpc("process_pos_sale",saleInput);
 
+    if (rpcError?.code === "MM006") throw new Error("Перевірте суму оплати, клас захисту й стан замовлення. Чек не проведено.");
     if (rpcError) throw rpcError;
     createdSaleId = saleId as unknown as string;
+    careCommitted = !!premium;
 
     // Автоматичний розподіл виручки у фонди (усі способи оплати)
     const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
-    if (totalPaid > 0) {
+    // Care receipts already posted both funds atomically in checkout_care_sale.
+    if (totalPaid > 0 && !premium) {
       const totalCost = parsed.items.reduce((sum, it) => sum + (it.unit_cost * it.quantity), 0);
       const paidRatio = finalTotal > 0 ? Math.min(1, totalPaid / finalTotal) : 1;
       const allocatedCost = Math.round(totalCost * paidRatio);
@@ -544,6 +583,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     return { success: true, data: { saleId: createdSaleId! } };
   } catch (err) {
     console.error("MultiSaleAction Error:", err);
+    if (createdSaleId && careCommitted) return {success:true,data:{saleId:createdSaleId}};
     if (createdSaleId) {
       const supabase = await createClient();
       /* `delete_sale`, а не `.delete()` по таблиці: голе видалення рядка лишає
@@ -556,6 +596,12 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     }
     return { success: false, error: parseError(err) };
   }
+}
+
+async function ensureNoCareReversal(saleId:string) {
+  const {data,error}=await createAdminClient().from("sales").select("shop_care_paid").eq("id",saleId).single();
+  if (error) throw new Error("Не вдалося перевірити захист у чеку.");
+  if (data?.shop_care_paid) throw new Error("Для цього чека потрібно окремо погодити перенесення або повернення Care 365+ та звірити фонди.");
 }
 
 export async function processRefundAction(saleId: string): Promise<ActionState> {
@@ -572,6 +618,7 @@ export async function processRefundAction(saleId: string): Promise<ActionState> 
       .eq("id", saleId)
       .maybeSingle();
 
+    await ensureNoCareReversal(saleId);
     const { error } = await supabase.rpc("refund_sale", {
       sale_id_to_refund: saleId
     });
@@ -630,6 +677,7 @@ export async function deleteSaleAction(saleId: string): Promise<ActionState> {
       .eq("id", saleId)
       .maybeSingle();
 
+    await ensureNoCareReversal(saleId);
     // 4. Invoke the atomic stored procedure to delete the sale and revert all dependencies
     const { error: rpcError } = await supabase.rpc("delete_sale", {
       sale_id_to_delete: saleId

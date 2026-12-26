@@ -12,6 +12,8 @@ type DbRepairRow = Database["public"]["Tables"]["repairs"]["Row"];
  * page's filter chips unable to match anything.
  */
 export interface RepairRow extends Omit<DbRepairRow, "ai_diagnostic"> {
+  followup?: import("@/lib/repair-followup").RepairFollowup | null;
+  contactOverdue?: boolean;
   customer_name: string;
   customer_phone: string;
   customer_telegram: string | null;

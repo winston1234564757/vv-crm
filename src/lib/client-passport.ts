@@ -370,7 +370,7 @@ export async function buildClientPassportPayload(
   const baseMarketing = buildMarketingOffers({
     passportType: hasCompletedRepair ? "repair" : passportType,
     deviceTitle,
-    replacedNodes: repairSummary?.replaced_modules.map((m) => m.node) ?? [],
+    replacedNodes: repairSummary?.replaced_modules.filter((m) => !m.reportedOnly).map((m) => m.node) ?? [],
   });
   const marketing = await applyActiveCarePromotion(admin, baseMarketing, {
     passportType,

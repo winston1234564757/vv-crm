@@ -1,5 +1,7 @@
 "use server";
 
+import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateShopCache } from "@/lib/shop-cache";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -11,9 +13,12 @@ import type { CreatedClientOrder, OrderItemType, OrderStatus } from "@/types/ord
 
 const ORDER_STATUSES: OrderStatus[] = [
   "new",
+  "confirmed",
   "ordered",
   "arrived",
   "ready",
+  "shipped",
+  "at_pickup",
   "completed",
   "cancelled",
 ];
@@ -150,6 +155,7 @@ export async function updateOrderStatus(id: string, status: string): Promise<Act
       .eq("id", id);
     if (error) throw error;
 
+    invalidateShopCache(["catalog", "promo"]);
     // Історія статусів пишеться тригером log_client_order_status (auth.uid()).
     revalidatePath("/admin/orders");
     revalidatePath("/admin");
@@ -169,6 +175,28 @@ export async function deleteClientOrder(id: string): Promise<ActionState> {
 
     revalidatePath("/admin/orders");
     revalidatePath("/admin");
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: parseError(err) };
+  }
+}
+
+/** Only record a payment verified by an authorized staff member. */
+export async function recordShopDeposit(id: string, channel: string): Promise<ActionState> {
+  try {
+    const { user } = await requireRole(["owner", "manager"]);
+    const input = z.object({ id: z.string().uuid(), channel: z.enum(["transfer", "terminal"]) }).parse({ id, channel });
+    const client = createAdminClient() as unknown as {
+      rpc(name: "record_shop_deposit", args: { p_order_id: string; p_actor: string; p_channel: string }):
+        Promise<{ error: { message: string; code?: string } | null }>;
+    };
+    const { error } = await client.rpc("record_shop_deposit", {
+      p_order_id: input.id,
+      p_actor: user.id,
+      p_channel: input.channel,
+    });
+    if (error) throw error;
+    revalidatePath("/admin", "layout");
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

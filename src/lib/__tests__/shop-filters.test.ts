@@ -226,8 +226,8 @@ describe("shop-filters URL serialization & parsing", () => {
       brand: "Apple",
       deviceType: "phone",
       condition: "perfect",
-      storage: "256GB",
-      ram: "8GB",
+      storage: "256 GB",
+      ram: "8 GB",
       minPrice: "500",
       maxPrice: "40000",
       sort: "price_asc",
@@ -565,6 +565,16 @@ describe("hasActiveShopFilters & getShopFacets", () => {
     ).toBe(true);
   });
 
+  it("groups capacity spellings and matches old links to every equivalent device", () => {
+    const entries = ["128GB", "128 GB", "128 гб", "256 GB"].map(storage => ({...devices[0], storage, ram: storage === "128GB" ? "8" : "8гб"}));
+    const facets = getShopFacets({devices:entries, accessories:[], services:[]});
+    expect(facets.storages).toEqual(["128 GB", "256 GB"]);
+    expect(facets.rams).toEqual(["8 GB"]);
+    const filters = parseShopFilterState(new URLSearchParams("storage=128GB&ram=8gb"));
+    expect(filters.storage).toBe("128 GB");
+    expect(filterShopDevices(entries, filters)).toHaveLength(3);
+  });
+
   it("extracts sorted unique facets from the catalog and adapts them to active category state", () => {
     const catalog: PublicShopCatalog = {
       devices,
@@ -576,8 +586,8 @@ describe("hasActiveShopFilters & getShopFacets", () => {
       brands: ["Apple", "Samsung"],
       deviceTypes: ["phone", "laptop"],
       conditions: ["perfect", "good", "fair"],
-      storages: ["128GB", "256GB", "512GB"],
-      rams: ["8GB", "16GB"],
+      storages: ["128 GB", "256 GB", "512 GB"],
+      rams: ["8 GB", "16 GB"],
       accessoryTypes: ["case", "charger", "cable"],
       accessoryBrands: ["Baseus"],
       connectorIns: ["220V (Мережа)", "Type-C"],
@@ -652,7 +662,18 @@ describe("hasActiveShopFilters & getShopFacets", () => {
     });
     expect(pbSpec.brand).toBe("Hoco");
     expect(pbSpec.capacity_mah).toBe(10000);
-    expect(pbSpec.power_watts).toBe(23);
+    expect(pbSpec.power_watts).toBe(22.5);
     expect(pbSpec.connector_out).toBe("Type-C + MagSafe");
+  });
+});
+
+describe("Вкладка каталогу в URL", () => {
+  it.each(["accessories", "devices"] as const)("зберігає активний розділ для %s", (base) => {
+    for (const tab of ["all", "accessories", "devices", "services"] as const) {
+      const params = serializeShopFilterState({ ...DEFAULT_SHOP_FILTER_STATE, tab, q: "Redmi" }, base);
+      expect(params.get("tab") ?? base).toBe(tab);
+      expect(params.get("q")).toBe("Redmi");
+      expect(params.has("tab")).toBe(tab !== base);
+    }
   });
 });

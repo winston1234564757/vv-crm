@@ -1,7 +1,8 @@
 "use client";
 
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { IconCheck, IconChevronDown, IconClose, IconSearch } from "@/components/icons";
+import { IconCheck, IconChevronDown, IconClose } from "@/components/icons";
 import { cn } from "@/lib/utils/cn";
 
 export interface CustomSelectOption {
@@ -100,7 +101,7 @@ export function ShopDropdownSelect({
       {label && (
         <label
           id={labelId}
-          className="mb-1.5 block text-xs font-semibold text-[#475569]"
+          className="mb-1.5 block text-[12px] font-semibold text-[#475569]"
         >
           {label}
         </label>
@@ -120,7 +121,7 @@ export function ShopDropdownSelect({
             });
           }}
           className={cn(
-            "flex h-10 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-xs font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1338BE] focus-visible:outline-offset-2",
+            "flex h-11 min-w-0 w-full items-center justify-between gap-2 rounded-xl border px-3 text-left text-[13px] font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1338BE] focus-visible:outline-offset-2",
             isSelected
               ? "border-[#1338BE] bg-[#EEF3FF] text-[#1338BE] shadow-2xs"
               : open
@@ -163,12 +164,12 @@ export function ShopDropdownSelect({
         <div
           role="listbox"
           aria-label={ariaLabel ?? label ?? placeholder}
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 min-w-[210px] overflow-hidden rounded-2xl border border-[#DDE4F0] bg-white p-1.5 shadow-[0_18px_40px_-10px_rgba(11,29,107,0.22)] animate-in fade-in zoom-in-95 duration-150"
+          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 min-w-0 md:min-w-[210px] overflow-hidden rounded-2xl border border-[#DDE4F0] bg-white p-1.5 shadow-[0_18px_40px_-10px_rgba(11,29,107,0.22)] animate-in fade-in zoom-in-95 duration-150"
         >
           {showSearch && (
             <div className="relative mb-1.5 px-1 pt-0.5">
               <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[#64748B]">
-                <IconSearch size={13} />
+                <MarketIcon name="search" size={13} />
               </span>
               <input
                 ref={searchInputRef}
@@ -176,7 +177,7 @@ export function ShopDropdownSelect({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] pl-8 pr-3 text-base text-[#0B1220] placeholder:text-[#64748B] outline-none focus:border-[#1338BE] focus:bg-white sm:h-8 sm:text-xs"
+                className="h-10 w-full rounded-xl border border-[#DDE4F0] bg-[#F6F8FC] pl-8 pr-3 text-base text-[#0B1220] placeholder:text-[#64748B] outline-none focus:border-[#1338BE] focus:bg-white sm:h-9 sm:text-[13px]"
               />
             </div>
           )}
@@ -193,7 +194,7 @@ export function ShopDropdownSelect({
                   setSearch("");
                 }}
                 className={cn(
-                  "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-colors cursor-pointer",
+                  "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer",
                   value === ""
                     ? "bg-[#EEF3FF] font-bold text-[#1338BE]"
                     : "text-[#475569] hover:bg-[#F6F8FC] hover:text-[#0B1220]",
@@ -227,7 +228,7 @@ export function ShopDropdownSelect({
                       setSearch("");
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                      "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors cursor-pointer",
                       active
                         ? "bg-[#1338BE] font-bold text-white shadow-2xs"
                         : "font-medium text-[#0B1220] hover:bg-[#EEF3FF] hover:text-[#1338BE]",
@@ -309,7 +310,7 @@ export function ShopPillGroup({
             type="button"
             onClick={() => onChange("")}
             className={cn(
-              "btn-press inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs font-semibold transition-all cursor-pointer",
+              "btn-press inline-flex h-8.5 items-center gap-1 rounded-full border px-3 text-[13px] font-semibold transition-all cursor-pointer",
               value === ""
                 ? "border-[#1338BE] bg-[#1338BE] text-white shadow-2xs"
                 : "border-[#DDE4F0] bg-white text-[#475569] hover:border-[#1338BE]/40 hover:bg-[#EEF3FF] hover:text-[#0B1220]",
@@ -327,7 +328,7 @@ export function ShopPillGroup({
               aria-pressed={active}
               onClick={() => onChange(active ? "" : opt.value)}
               className={cn(
-                "btn-press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
+                "btn-press inline-flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap",
                 active
                   ? "border-[#1338BE] bg-[#1338BE] text-white shadow-2xs"
                   : "border-[#DDE4F0] bg-white text-[#0B1220] hover:border-[#1338BE]/50 hover:bg-[#EEF3FF] hover:text-[#1338BE]",

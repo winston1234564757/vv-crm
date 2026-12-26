@@ -1,8 +1,9 @@
 "use client";
+import { MarketIcon } from "./MarketIcon";
 import Link from "next/link";
 import { ShopImage as Image } from "./ShopImage";
 import { AnimatePresence, motion } from "framer-motion";
-import { IconDelete, IconDevice } from "@/components/icons";
+import { IconDelete } from "@/components/icons";
 import { useWishlist } from "./WishlistProvider";
 import { HeartGlyph } from "./HeartGlyph";
 import { StorefrontTaskPage } from "./StorefrontTaskPage";
@@ -17,29 +18,31 @@ export function WishlistPageContent() {
             {/* Body */}
             <div className="py-2">
               {items.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center rounded-3xl border border-[#DDE4F0] bg-white p-8 text-center">
-                  <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EEF3FF] text-[#1338BE]">
-                    <HeartGlyph size={26} />
-                  </span>
-                  <h3 className="mt-4 font-display text-lg font-bold text-[#0B1220]">
-                    Список обраного порожній
-                  </h3>
-                  <p className="mt-1.5 max-w-xs text-sm text-[#475569]">
-                    Натискайте серце на картках пристроїв чи аксесуарів, щоб
-                    зберегти та порівняти найкращі варіанти.
-                  </p>
-                  <Link
-                    href="/shop/catalog"
-                    className="mt-6 mm-btn-pill text-sm"
-                  >
-                    <span>Перейти в каталог</span>
-                    <span className="mm-btn-pill-arrow" aria-hidden="true">
-                      ↗
+                <div className="mm-bezel">
+                  <div className="mm-bezel-core flex flex-col items-center justify-center p-8 text-center sm:p-12">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EEF3FF] text-[#1338BE] ring-1 ring-[#1338BE]/15">
+                      <HeartGlyph size={26} />
                     </span>
-                  </Link>
+                    <h2 className="mt-4 font-display text-lg font-bold text-[#0B1220] sm:text-xl">
+                      Список обраного порожній
+                    </h2>
+                    <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[#475569]">
+                      Натискайте серце на картках пристроїв чи аксесуарів, щоб
+                      зберегти та порівняти найкращі варіанти.
+                    </p>
+                    <Link
+                      href="/shop/catalog"
+                      className="mt-6 mm-btn-pill text-sm"
+                    >
+                      <span>Перейти в каталог</span>
+                      <span className="mm-btn-pill-arrow" aria-hidden="true">
+                        ↗
+                      </span>
+                    </Link>
+                  </div>
                 </div>
               ) : (
-                <ul className="space-y-3">
+                <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <AnimatePresence mode="popLayout" initial={false}>
                     {items.map((item) => (
                       <motion.li
@@ -49,7 +52,7 @@ export function WishlistPageContent() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96 }}
                         transition={{ duration: 0.2 }}
-                        className="flex items-center gap-3 rounded-2xl border border-[#DDE4F0] bg-white p-3"
+                        className="flex items-center gap-3 rounded-2xl border border-[#DDE4F0] bg-white p-3.5 shadow-[0_2px_10px_-4px_rgba(11,29,107,0.06)] transition-colors hover:border-[#1338BE]/35"
                       >
                         <Link
                           href={item.href}
@@ -61,11 +64,11 @@ export function WishlistPageContent() {
                               alt={item.title}
                               fill
                               sizes="64px"
-                              className="object-cover"
+                              className="object-contain"
                             />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center text-[#1338BE]">
-                              <IconDevice size={22} />
+                              <MarketIcon name={item.kind === "device" ? "phone" : "accessory"} size={22} />
                             </div>
                           )}
                         </Link>
@@ -74,15 +77,15 @@ export function WishlistPageContent() {
                           href={item.href}
                                 className="min-w-0 flex-1 py-0.5"
                         >
-                          <p className="line-clamp-1 font-display text-sm font-bold text-[#0B1220] hover:text-[#1338BE]">
+                          <p className="line-clamp-3 font-display text-sm font-bold text-[#0B1220] hover:text-[#1338BE]">
                             {item.title}
                           </p>
                           {item.subtitle ? (
-                            <p className="mt-0.5 truncate text-xs text-[#475569]">
+                            <p className="mt-0.5 line-clamp-2 text-xs text-[#475569]">
                               {item.subtitle}
                             </p>
                           ) : null}
-                          <div className="mt-1 flex items-center gap-2">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="font-display text-sm font-extrabold text-[#1338BE] tabular-nums">
                               {uah(item.price)}
                             </span>

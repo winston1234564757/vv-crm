@@ -1,11 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { quickBuyHref } from "@/lib/shop-cart";
+
 import { useEffect, useId, useRef, useState } from "react";
-import { IconBox, IconCheck, IconPlus, IconPurchase, IconTruck } from "@/components/icons";
+import { MarketIcon } from "./MarketIcon";
+import styles from "./Product.module.css";
+import { IconCheck, IconPlus } from "@/components/icons";
 import { useCart } from "@/components/shop/CartProvider";
 import { MobileStickyBuyBar } from "@/components/shop/MobileStickyBuyBar";
 import { Button } from "@/components/ui/Button";
-import { pluralUk } from "@/lib/utils/plural";
 import type { PublicShopAccessory } from "@/types/shop";
 
 interface AccessoryBuyActionsProps {
@@ -15,9 +19,10 @@ interface AccessoryBuyActionsProps {
 export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
   const [qty, setQty] = useState(1);
   const outOfStockHintId = useId();
-  const { items, hydrated, addAccessory, openCart, openCheckout } = useCart();
+  const router = useRouter();
+  const { items, hydrated, addAccessory, openCart } = useCart();
   const actionsRef = useRef<HTMLDivElement>(null);
-  const [hasScrolledPastCta, setHasScrolledPastCta] = useState(false);
+  const [showSticky, setShowSticky] = useState(false);
 
   useEffect(() => {
     const el = actionsRef.current;
@@ -26,11 +31,9 @@ export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return;
-        const scrolledAboveViewport =
-          !entry.isIntersecting && entry.boundingClientRect.top < 64;
-        setHasScrolledPastCta(scrolledAboveViewport);
+        setShowSticky(entry.intersectionRatio < 0.5);
       },
-      { threshold: 0 },
+      { threshold: 0.5, rootMargin: "-68px 0px 0px" },
     );
 
     observer.observe(el);
@@ -49,15 +52,21 @@ export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
     : undefined;
   const isInCart = Boolean(existingInCart);
 
+  const count = existingInCart?.quantity ?? 0;
+  const remaining = Math.max(0, accessory.stock - count);
+  const lastAdd = useRef(-Infinity);
+
   function handleBuyNow() {
     if (!isInStock) return;
-    addAccessory(accessory, safeQty);
-    openCheckout();
+    router.push(quickBuyHref("accessory", accessory.id, safeQty));
   }
 
   function handleAddToCart() {
     if (!isInStock) return;
-    addAccessory(accessory, safeQty);
+    if (remaining >= safeQty && performance.now() - lastAdd.current > 650) {
+      lastAdd.current = performance.now();
+      addAccessory(accessory, safeQty, count);
+    }
     openCart();
   }
 
@@ -65,7 +74,7 @@ export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
     <>
       <div className="space-y-4">
         {isInStock && accessory.stock > 1 && (
-          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border-subtle bg-bg px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 px-1">
             <span className="text-xs font-medium text-muted">Кількість</span>
             <div className="inline-flex items-center rounded-[var(--radius-md)] border border-border bg-surface">
               <button
@@ -97,17 +106,17 @@ export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
           </div>
         )}
 
-        <div ref={actionsRef} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div ref={actionsRef} className={styles.actions}>
           <Button
             variant="primary"
             size="lg"
             fullWidth
-            disabled={!isInStock}
+            disabled={!hydrated || !isInStock}
             aria-describedby={!isInStock ? outOfStockHintId : undefined}
             onClick={handleBuyNow}
             className="h-11"
           >
-            Оформити замовлення
+            Купити
           </Button>
 
           {isInCart ? (
@@ -115,64 +124,60 @@ export function AccessoryBuyActions({ accessory }: AccessoryBuyActionsProps) {
               variant="secondary"
               size="lg"
               fullWidth
-              disabled={!isInStock}
-              onClick={handleAddToCart}
+              disabled={!hydrated || !isInStock}
+              onClick={openCart}
               leadingIcon={<IconCheck size={16} />}
               className="h-11 border-accent/40 bg-accent-subtle text-accent-ink hover:bg-accent-subtle"
             >
-              Додати ще ({existingInCart?.quantity ?? 1} у кошику)
+              У кошику ({count})
             </Button>
           ) : (
             <Button
               variant="secondary"
               size="lg"
               fullWidth
-              disabled={!isInStock}
+              disabled={!hydrated || !isInStock}
               aria-describedby={!isInStock ? outOfStockHintId : undefined}
               onClick={handleAddToCart}
-              leadingIcon={<IconPurchase size={16} />}
+              leadingIcon={<MarketIcon name="bag" size={20} />}
               className="h-11"
             >
-              Додати в кошик
+              У кошик
             </Button>
           )}
         </div>
 
+        {isInCart && isInStock && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-[#475569]">
+            <span>{remaining ? `Можна додати ще ${remaining} шт.` : "Увесь залишок у кошику"}</span>
+            {remaining > 0 && (
+              <button type="button" onClick={handleAddToCart} disabled={safeQty > remaining}
+                className="min-h-11 font-bold text-[#1338BE] disabled:opacity-50">
+                Додати ще {safeQty}
+              </button>
+            )}
+          </div>
+        )}
         {!isInStock && (
           <p id={outOfStockHintId} className="text-xs text-danger">
             Тимчасово немає в наявності на складі.
           </p>
         )}
 
-        <ul className="space-y-1.5 border-t border-[#E6ECF5] pt-3.5 text-xs text-[#475569]">
-          <li className="flex items-center gap-2">
-            <IconTruck size={14} className="shrink-0 text-[#1338BE]" />
-            <span>Нова Пошта: огляд у відділенні без передоплати</span>
-          </li>
-          <li className="flex items-center gap-2">
-            <IconBox size={14} className="shrink-0 text-[#1338BE]" />
-            <span>
-              Бронь у магазині:{" "}
-              {isInStock
-                ? `${accessory.stock} ${pluralUk(accessory.stock, "шт", "шт", "шт")} у наявності`
-                : "очікується поставка"}
-            </span>
-          </li>
-        </ul>
       </div>
 
       <MobileStickyBuyBar
         price={accessory.price * safeQty}
         subtitle={
           isInStock
-            ? `${safeQty} шт · Без передоплати`
+            ? `${safeQty} шт.`
             : "Немає в наявності"
         }
-        disabled={!isInStock}
+        disabled={!hydrated || !isInStock}
         isInCart={isInCart}
-        hidden={!hasScrolledPastCta}
+        hidden={!showSticky}
         onBuyNow={handleBuyNow}
-        onCartAction={handleAddToCart}
+        onCartAction={isInCart ? openCart : handleAddToCart}
       />
     </>
   );

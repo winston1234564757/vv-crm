@@ -1,5 +1,7 @@
 "use client";
 
+import { publicListing, rememberListing, listingVisit, forgetListing } from "@/lib/shop-listing";
+import { MarketIcon } from "@/components/shop/MarketIcon";
 import {
   useCallback,
   useEffect,
@@ -8,14 +10,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
+import { LayoutGrid, List } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  IconChevron,
-  IconClose,
-  IconRepair,
-  IconSearch,
-} from "@/components/icons";
+import { IconChevron, IconClose } from "@/components/icons";
+import { ShopPhotoBanner } from "@/components/shop/ShopPhotoBanner";
+import { ShopBreadcrumb } from "@/components/shop/ShopBreadcrumb";
 import { AccessoryCard } from "@/components/shop/AccessoryCard";
 import { DeviceCard } from "@/components/shop/DeviceCard";
 import { ServiceCard } from "@/components/shop/ServiceCard";
@@ -49,12 +48,35 @@ import type {
   PublicShopService,
 } from "@/types/shop";
 
+const catalogBanners = {
+  devices: {
+    photo: "gear", title: "Техніка",
+    text: "Порівняйте стан, ціну й гарантію",
+    action: { href: "/shop/trade-in", label: "Trade-In" },
+  },
+  accessories: {
+    photo: "extras", title: "Аксесуари",
+    text: "Для захисту, заряджання й музики",
+    action: { href: "/shop/catalog", label: "До техніки" },
+  },
+  services: {
+    photo: "workshop", title: "Послуги",
+    text: "Дізнайтеся вартість ремонту для своєї моделі",
+    action: { href: "/shop/repair", label: "До ремонту" },
+  },
+  all: {
+    photo: "redmi", title: "Весь каталог",
+    text: "Техніка, аксесуари й послуги майстерні",
+    action: { href: "/shop/trade-in", label: "Trade-In" },
+  },
+} as const;
+
 interface ShopContentProps {
   devices: PublicShopDevice[];
   accessories: PublicShopAccessory[];
   services: PublicShopService[];
   defaultTab?: ShopFilterState["tab"];
-  headingSlot?: ReactNode;
+  incomplete?: boolean;
   topDiscoverySlot?: ReactNode;
   bottomConversionSlot?: ReactNode;
 }
@@ -153,14 +175,32 @@ export function ShopContent({
   accessories,
   services,
   defaultTab,
-  headingSlot,
+  incomplete,
   topDiscoverySlot,
   bottomConversionSlot,
 }: ShopContentProps) {
   const router = useRouter();
   const pathname = usePathname();
+
   const searchParams = useSearchParams();
   const searchParamsString = searchParams.toString();
+  const expanded = searchParams.get("view")!=="grid";
+
+  useEffect(()=>{
+    const visit=listingVisit();
+    if(!visit || visit.listing!==publicListing(pathname,searchParamsString))return;
+    const frame=requestAnimationFrame(()=>{
+      const link=document.querySelector<HTMLAnchorElement>('#catalog article a[href="'+visit.product+'"]');
+      if(link) {
+        const card=link.closest("article")??link;
+        const desired=Math.max(0,Math.min(visit.top,window.innerHeight-80));
+        window.scrollBy({top:card.getBoundingClientRect().top-desired,behavior:"instant"});
+        link.focus({preventScroll:true});
+      }
+      forgetListing();
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[pathname,searchParamsString]);
 
   const urlState = useMemo(() => {
     const parsed = parseShopFilterState(new URLSearchParams(searchParamsString));
@@ -189,15 +229,16 @@ export function ShopContent({
   }, [draft, searchParamsString, urlState]);
 
   const replaceUrl = useCallback(
-    (nextState: ShopFilterState) => {
-      const nextParams = serializeShopFilterState(nextState);
+    (nextState: ShopFilterState, list = expanded) => {
+      const nextParams = serializeShopFilterState(nextState, defaultTab);
+      if(!list) nextParams.set("view","grid");
       const nextQuery = nextParams.toString();
       if (nextQuery === searchParamsString) return;
 
       const target = nextQuery ? `${pathname}?${nextQuery}` : pathname;
-      router.replace(target, { scroll: false });
+      window.history.replaceState(null,"",target);
     },
-    [pathname, router, searchParamsString],
+    [defaultTab, expanded, pathname, searchParamsString],
   );
 
   const handleFilterChange = useCallback(
@@ -237,13 +278,8 @@ export function ShopContent({
       debounceTimerRef.current = null;
     }
     setDraft(null);
-    const baseTab = defaultTab ?? state.tab;
-    if (defaultTab && pathname !== "/shop") {
-      router.replace(pathname, { scroll: false });
-      return;
-    }
-    replaceUrl({ ...DEFAULT_SHOP_FILTER_STATE, tab: baseTab });
-  }, [defaultTab, pathname, replaceUrl, router, state.tab]);
+    replaceUrl({ ...DEFAULT_SHOP_FILTER_STATE, tab: state.tab });
+  }, [replaceUrl, state.tab]);
 
   const handleResetAll = useCallback(() => {
     if (debounceTimerRef.current) {
@@ -305,9 +341,10 @@ export function ShopContent({
         <div className="mm-bezel">
           <div className="mm-bezel-core">
             <EmptyState
-              icon={<IconRepair size={22} />}
-              title="Вітрина порожня"
-              description="Товари та послуги з'являться тут, щойно адміністратор додасть їх у каталог."
+              icon={<MarketIcon name="repair" size={22} />}
+              title={incomplete ? "Каталог тимчасово недоступний" : "Вітрина порожня"}
+              action={incomplete ? <Button onClick={()=>router.refresh()}>Спробувати ще раз</Button> : undefined}
+              description={incomplete ? "Оновіть сторінку трохи пізніше." : "Тут з’являться нові товари й послуги."}
             />
           </div>
         </div>
@@ -368,6 +405,10 @@ export function ShopContent({
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-1 sm:px-6 sm:pb-12 sm:pt-2">
+      <ShopBreadcrumb className="hidden md:block"
+        items={[{ label: "Вітрина", href: "/shop" }, { label: catalogBanners[state.tab].title }]}
+      />
+      {!filtersActive && <ShopPhotoBanner {...catalogBanners[state.tab]} />}
       {!isDiscoveryCollapsed && topDiscoverySlot ? (
         <div className="mb-8 space-y-6 sm:mb-10 sm:space-y-8">
           {topDiscoverySlot}
@@ -376,11 +417,23 @@ export function ShopContent({
 
       <section
         id="catalog"
+        onClickCapture={event=>{
+          if(event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
+          const link=(event.target as Element).closest<HTMLAnchorElement>("article a[href]");
+          if(!link || !/^\/shop\/(device|accessory)\/[\w-]+$/.test(link.pathname))return;
+          if(debounceTimerRef.current)clearTimeout(debounceTimerRef.current);
+          const params=serializeShopFilterState(state,defaultTab);
+          if(!expanded)params.set("view","grid");
+          const listing=publicListing(pathname,params.toString());
+          if(!listing)return;
+          if(draft)replaceUrl(state);
+          rememberListing(link.pathname,listing,link.closest("article")!.getBoundingClientRect().top);
+        }}
         aria-label="Каталог товарів та послуг"
         className="scroll-mt-20"
       >
         {showInlineFilterStatusBar ? (
-          <div className="relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DDE4F0] bg-white px-3.5 py-2.5 shadow-2xs sm:px-4">
+          <div className="relative z-10 mb-2 flex flex-wrap items-center justify-between gap-1 py-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs sm:text-sm">
               {hasSubFilterBreadcrumb && sectionTabLabel ? (
                 <>
@@ -394,7 +447,7 @@ export function ShopContent({
                   <IconChevron size={13} className="shrink-0 text-[#64748B]" />
                 </>
               ) : null}
-              <span className="truncate px-1.5 py-1 font-semibold text-[#0B1220]">
+              <span className="min-w-0 break-words px-1.5 py-1 font-semibold text-[#0B1220]">
                 {breadcrumbLabel}
               </span>
             </div>
@@ -410,7 +463,7 @@ export function ShopContent({
                 )}
               </span>
 
-              {filtersActive ? (
+              {filtersActive && visibleResultsCount > 0 ? (
                 <button
                   type="button"
                   onClick={handleReset}
@@ -436,9 +489,16 @@ export function ShopContent({
         {!hasVisibleResults ? (
           <div className="mm-bezel">
             <div className="mm-bezel-core">
-              {filtersActive ? (
+              {incomplete ? (
                 <EmptyState
-                  icon={<IconSearch size={20} />}
+                  icon={<MarketIcon name="search" size={20} />}
+                  title="Дані каталогу завантажилися частково"
+                  action={<Button onClick={()=>router.refresh()}>Спробувати ще раз</Button>}
+                  description="Спробуйте оновити сторінку трохи пізніше."
+                />
+              ) : filtersActive ? (
+                <EmptyState
+                  icon={<MarketIcon name="search" size={20} />}
                   title="Нічого не знайдено за фільтрами"
                   description="Спробуйте змінити пошуковий запит, ціновий діапазон або скинути активні фільтри."
                   action={
@@ -453,7 +513,7 @@ export function ShopContent({
                 />
               ) : (
                 <EmptyState
-                  icon={<IconRepair size={20} />}
+                  icon={<MarketIcon name="repair" size={20} />}
                   title="У цій категорії поки немає пропозицій"
                   description="Перегляньте весь каталог або зверніться до нашого сервісного центру."
                   action={
@@ -474,32 +534,30 @@ export function ShopContent({
             {/* Devices */}
             {showDevices && (
               <section aria-labelledby="shop-devices-heading">
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-2 sm:mb-6">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-5">
                   <div>
                     <h2
                       id="shop-devices-heading"
-                      className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
+                      className="font-display text-sm font-bold tracking-tight text-[#0B1220] sm:text-2xl"
                     >
-                      Техніка в наявності
+                      У наявності
                     </h2>
-                    <p className="mt-0.5 text-xs text-[#475569] sm:text-sm">
-                      Перевірена за 13 пунктами апаратної діагностики з гарантією
-                    </p>
                   </div>
-                  <span className="rounded-full bg-[#EDF1FA] px-3 py-1 text-xs font-bold text-[#0B1220] tabular-nums">
-                    {filteredDevices.length}{" "}
-                    {pluralUk(
-                      filteredDevices.length,
-                      "пристрій",
-                      "пристрої",
-                      "пристроїв",
-                    )}
-                  </span>
+                  <div className="flex items-center gap-1" role="group" aria-label="Вигляд техніки">
+                    <span className="mr-2 hidden min-[370px]:inline text-sm text-muted">{filteredDevices.length} {pluralUk(filteredDevices.length, "пристрій", "пристрої", "пристроїв")}</span>
+                    {[{ list: true, label: "Список", Icon: List }, { list: false, label: "Сітка", Icon: LayoutGrid }].map(({ list, label, Icon }) => (
+                      <button key={label} type="button" aria-label={label} aria-pressed={expanded === list}
+                        onClick={() => { if(debounceTimerRef.current)clearTimeout(debounceTimerRef.current); setDraft(null); replaceUrl(state,list); }}
+                        className="grid size-11 cursor-pointer place-items-center rounded-xl bg-white text-muted aria-pressed:bg-[#1338BE] aria-pressed:text-white">
+                        <Icon size={19} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+                <div className={expanded ? "grid grid-cols-1 gap-5 bg-white rounded-2xl p-2 sm:grid-cols-2 sm:p-4 xl:grid-cols-3" : "grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 lg:grid-cols-3 xl:grid-cols-4"}>
                   {filteredDevices.map((device) => (
-                    <DeviceCard key={device.id} device={device} />
+                    <DeviceCard expanded={expanded} key={device.id} device={device} />
                   ))}
                 </div>
               </section>
@@ -514,11 +572,9 @@ export function ShopContent({
                       id="shop-accessories-heading"
                       className="font-display text-xl font-bold tracking-tight text-[#0B1220] sm:text-2xl"
                     >
-                      Аксесуари
+                      {state.tab === "all" ? "Аксесуари" : "У каталозі"}
                     </h2>
-                    <p className="mt-0.5 text-xs text-[#475569] sm:text-sm">
-                      Зарядки GaN, кабелі, захисне скло, чохли та павербанки в наявності
-                    </p>
+
                   </div>
                   <span className="rounded-full bg-[#EDF1FA] px-3 py-1 text-xs font-bold text-[#0B1220] tabular-nums">
                     {filteredAccessories.length}{" "}

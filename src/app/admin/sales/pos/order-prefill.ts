@@ -3,6 +3,7 @@ import { catalogItemName, toCartItem, type CartItemType } from "./pos-cart-item"
 
 /** Замовлення, яке каса видає: рівно те, що потрібно чеку. */
 export interface CheckoutOrder {
+  care?: import("@/lib/care-request").RequestedCare[] | null;
   id: string;
   order_no: string;
   customer_id: string;
@@ -14,7 +15,8 @@ export interface CheckoutOrder {
   bundle_discount_amount?: number;
   discount_amount?: number;
   agreed_price?: number;
-  items: { item_type: CartItemType; item_name: string; unit_price: number; quantity: number }[];
+  courier?: {fee:number; payment:"courier_cash"|"manager_link"; address:string};
+  items: { item_id?: string | null; item_type: CartItemType; item_name: string; unit_price: number; quantity: number }[];
 }
 
 export interface OrderCatalogs {
@@ -38,11 +40,9 @@ function normalize(name: string): string {
 /**
  * Наповнює кошик позиціями замовлення, знайденими на складі.
  *
- * Зіставлення — за назвою, і це свідомо не «розумний» пошук. Замовлення
- * зберігає лише текст (`client_order_items.item_name`), бо на момент
- * оформлення товару на складі ще немає; коли він приїжджає, його заводять
- * окремою карткою. Точний збіг назви — єдиний зв'язок, який не вигадує пару:
- * помилитись позицією в чеку дорожче, ніж додати її руками.
+ * Для вітрини потрібен саме зарезервований екземпляр. Якщо його немає,
+ * касир побачить пропущену позицію. Зіставлення за назвою залишається
+ * для ручних замовлень, оформлених до надходження товару.
  *
  * Ціна береться з замовлення, а не з каталогу: з клієнтом домовлялись про неї.
  * Собівартість — з каталогу, бо тільки там вона є.
@@ -61,10 +61,12 @@ export function prefillFromOrder(order: CheckoutOrder, catalogs: OrderCatalogs):
   for (const line of order.items) {
     const pool = byType[line.item_type] ?? [];
     const wanted = normalize(line.item_name);
-    const found = pool.find(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (c) => normalize(catalogItemName(c as any, line.item_type)) === wanted,
-    );
+    const found = line.item_id
+      ? pool.find(candidate => candidate.id === line.item_id)
+      : pool.find(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (candidate) => normalize(catalogItemName(candidate as any, line.item_type)) === wanted,
+        );
 
     // Той самий товар двічі в одному замовленні — рідкість, але кошик не
     // дозволяє двох рядків з одним id, тож кількості складаються.

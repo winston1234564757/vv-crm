@@ -27,6 +27,13 @@ export async function GET(request: NextRequest) {
     const catalog = await getPublicShopCatalog();
     const items = searchPublicShopCatalog(catalog, q, SEARCH_RESULT_LIMIT);
 
+    if (catalog.incomplete) {
+      return NextResponse.json(
+        items.length ? { items } : { error: "Каталог тимчасово недоступний" },
+        { status: items.length ? 200 : 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     return NextResponse.json(
       { items },
       { status: 200, headers: PUBLIC_SEARCH_CACHE_HEADERS },

@@ -1,38 +1,35 @@
 "use client";
 
-import { IconRepair } from "@/components/icons";
+import { MarketIcon } from "@/components/shop/MarketIcon";
+
 
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  Headphones,
-  RefreshCw,
-  Smartphone,
-} from "lucide-react";
+import { ArrowUpRight, CheckCircle2 } from "lucide-react";
 import { useCart } from "@/components/shop/CartProvider";
-import type { PublicShopAccessory, PublicShopDevice } from "@/types/shop";
+import type { PublicShopDevice } from "@/types/shop";
 
 interface BentoEcosystemProps {
   featuredDevice?: PublicShopDevice | null;
-  featuredAccessory?: PublicShopAccessory | null;
   devicesCount: number;
   accessoriesCount: number;
+  accessoriesTotal: number;
+  brands: string[];
 }
 
 export function BentoEcosystem({
   featuredDevice,
-  featuredAccessory,
   devicesCount,
   accessoriesCount,
+  accessoriesTotal,
+  brands,
 }: BentoEcosystemProps) {
   const { openTradeIn } = useCart();
 
   const deviceTag =
     [featuredDevice?.brand, featuredDevice?.model].filter(Boolean).join(" ") ||
-    "Apple · Samsung · Mac";
-  const accessoryTag = featuredAccessory?.name || "GaN · MagSafe · Скло";
+    brands.join(" · ") || "Техніка з гарантією";
+
 
   return (
     <section
@@ -65,7 +62,7 @@ export function BentoEcosystem({
             <div className="relative z-10 flex w-full flex-col items-center gap-4 sm:gap-6 md:flex-row">
               <div className="flex w-full flex-col items-start gap-3.5 sm:gap-4 md:w-[55%]">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1338BE] px-3 py-1 text-[11px] font-bold text-white">
-                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  <MarketIcon name="phone" className="h-3.5 w-3.5" aria-hidden="true" />
                   Техніка з гарантією
                 </span>
 
@@ -74,8 +71,7 @@ export function BentoEcosystem({
                 </h3>
 
                 <p className="text-sm leading-relaxed text-[#3D4A66]">
-                  Перевірені майстром за 13 пунктами апаратної діагностики, з реальними фото, чесним
-                  станом батареї та гарантією від 3 місяців.
+                  Перегляньте характеристики, опис стану й строк гарантії.
                 </p>
 
                 <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-[#1E293B]">
@@ -124,14 +120,14 @@ export function BentoEcosystem({
 
             <div className="relative z-10 flex flex-col items-start gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#93C901] px-3 py-1 text-[11px] font-bold text-[#0B1220]">
-                <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                <MarketIcon name="accessory" className="h-3.5 w-3.5" aria-hidden="true" />
                 Аксесуари
               </span>
               <h3 className="font-display text-xl font-bold leading-[1.15] tracking-tight text-[#0B1220] sm:text-2xl">
                 Зарядки GaN, кабелі, чохли та скло
               </h3>
               <p className="text-sm leading-relaxed text-[#374128]">
-                Підібрані за сумісністю під ваш iPhone, Samsung чи MacBook.
+                Знайдіть чохол, скло або зарядку для своєї моделі.
               </p>
             </div>
 
@@ -147,13 +143,13 @@ export function BentoEcosystem({
 
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
               <span className="max-w-[170px] truncate rounded-full bg-white/85 px-3 py-1.5 text-[11px] font-semibold text-[#0B1220] ring-1 ring-[#0B1220]/10">
-                {accessoryTag}
+                {accessoriesCount} у наявності з {accessoriesTotal}
               </span>
               <Link
                 href="/shop/accessories"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] hover:bg-[#1338BE] tabular-nums"
               >
-                <span>Дивитись ({accessoriesCount})</span>
+                <span>Усі аксесуари</span>
                 <ArrowUpRight className="h-4 w-4 text-[#93C901]" aria-hidden="true" />
               </Link>
             </div>
@@ -170,7 +166,7 @@ export function BentoEcosystem({
 
             <div className="relative z-10 flex flex-col items-start gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-[11px] font-semibold text-white ring-1 ring-white/15">
-                <IconRepair className="h-3.5 w-3.5 text-[#93C901]" aria-hidden="true" />
+                <MarketIcon name="repair" className="h-3.5 w-3.5 text-[#93C901]" aria-hidden="true" />
                 Власна майстерня
               </span>
               <h3 className="font-display text-xl font-bold leading-[1.15] tracking-tight text-white sm:text-2xl">
@@ -220,12 +216,12 @@ export function BentoEcosystem({
             <div className="relative z-10 flex w-full flex-col items-center gap-4 sm:gap-6 md:flex-row">
               <div className="flex w-full flex-col items-start gap-3.5 sm:gap-4 md:w-[56%]">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white ring-1 ring-white/20">
-                  <RefreshCw className="h-3.5 w-3.5 text-[#93C901]" aria-hidden="true" />
+                  <MarketIcon name="trade" className="h-3.5 w-3.5 text-[#93C901]" aria-hidden="true" />
                   Викуп та обмін (Trade-In)
                 </span>
 
                 <h3 className="font-display text-xl font-bold leading-[1.14] tracking-tight text-white sm:text-2xl">
-                  Оцінимо старий ґаджет за 15 хвилин
+                  Оцінимо старий ґаджет за 15–30 хвилин у робочий час
                 </h3>
 
                 <p className="text-sm leading-relaxed text-[#DBE6FF]">

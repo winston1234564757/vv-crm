@@ -39,6 +39,7 @@ export function ShareCard({
   const shown = ledger.withdrawals.slice(0, WITHDRAWALS_SHOWN);
   const hidden = ledger.withdrawals.length - shown.length;
   const mine = ledger.owners.find((o) => o.isMe);
+  const hasFrozen = ledger.owners.some((o) => o.isFrozen);
 
   return (
     <>
@@ -48,7 +49,7 @@ export function ShareCard({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Частки власників · 50/50
+                Частки власників
               </p>
               <p className="mt-1 text-xs text-muted">
                 Доступний пул ЧП:{" "}
@@ -82,9 +83,11 @@ export function ShareCard({
               </span>
             </div>
             <div className="min-w-0">
-              <span className="block truncate text-[10px] sm:text-[11px] text-muted">Кожному (50%)</span>
+              <span className="block truncate text-[10px] sm:text-[11px] text-muted">
+                {hasFrozen && mine ? "Твоє нарахування" : "Кожному (50%)"}
+              </span>
               <span className="mt-0.5 block font-semibold tabular text-ink">
-                {uah(ledger.accruedPerOwner)}
+                {uah(hasFrozen && mine ? mine.accrued : ledger.accruedPerOwner)}
               </span>
             </div>
             <div className="min-w-0 text-right">

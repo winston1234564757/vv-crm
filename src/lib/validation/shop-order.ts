@@ -21,7 +21,8 @@ export const shopOrderSchema = z
       .min(2, "Ім'я має містити мінімум 2 символи")
       .max(100, "Ім'я не може перевищувати 100 символів"),
     customer_phone: ukrainianPhoneSchema,
-    delivery_method: z.enum(["pickup", "nova_poshta"], {
+    courier_payment: z.enum(["courier_cash", "manager_link"]).optional(),
+    delivery_method: z.enum(["pickup", "nova_poshta", "berezivka"], {
       message: "Оберіть спосіб доставки",
     }),
     delivery_address: optionalTrimmedNullableString(
@@ -61,6 +62,37 @@ export const shopOrderSchema = z
       .min(1, "Кошик порожній — додайте хоча б один товар"),
   })
   .superRefine((data, ctx) => {
+    if (data.delivery_method === "berezivka") {
+      if (!data.courier_payment)
+        ctx.addIssue({
+          code: "custom",
+          path: ["courier_payment"],
+          message: "Оберіть оплату за замовлення.",
+        });
+      if (
+        !data.delivery_address ||
+        data.delivery_address.length < 5 ||
+        !/\d/.test(data.delivery_address)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["delivery_address"],
+          message: "Вкажіть вулицю та номер будинку в Березівці.",
+        });
+      }
+      if (data.items.some((item) => item.item_type === "service"))
+        ctx.addIssue({
+          code: "custom",
+          path: ["delivery_method"],
+          message: "Доставка по місту доступна для товарів.",
+        });
+    } else if (data.courier_payment) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["courier_payment"],
+        message: "Оберіть відповідний спосіб оплати.",
+      });
+    }
     if (data.delivery_method === "nova_poshta") {
       if (!data.delivery_address || data.delivery_address.length < 5) {
         ctx.addIssue({
@@ -82,7 +114,9 @@ export const shopOrderSchema = z
   });
 
 export type ShopOrderInput = z.infer<typeof shopOrderSchema>;
-export type ShopOrderFieldErrors = Partial<Record<keyof ShopOrderInput, string>>;
+export type ShopOrderFieldErrors = Partial<
+  Record<keyof ShopOrderInput, string>
+>;
 export type ParsedShopOrderResult = ParsedValidationResult<ShopOrderInput>;
 
 /**

@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { format } from "date-fns";
 import type { SaleWithDetails } from "@/lib/data-sales";
+import { CareHandover } from "./CareHandover";
+import { careLine, careLines } from "@/lib/care-sale";
+import { SaleReconciliation } from "./SaleReconciliation";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 import { IconSpinner, IconDelete } from "@/components/icons";
 import { deleteSaleAction, processRefundAction } from "@/lib/actions/sales";
@@ -11,7 +14,8 @@ import { InlineError } from "@/components/ui/InlineError";
 const paymentMethods: Record<string, string> = {
   cash: "Готівка",
   card: "Картка",
-  transfer: "Переказ"
+  transfer: "Переказ",
+  cashless: "Безготівка"
 };
 
 const itemTypeLabels: Record<SaleWithDetails["items"][number]["item_type"], string> = {
@@ -145,6 +149,14 @@ export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
               ))
             )}
           </div>
+          {sale.shop_care_paid?.map(r=><p key={r.device_id+r.kind} className="flex justify-between gap-2 pt-2 text-sm">
+            <span>{careLine(r)}</span><strong>{r.price} ₴</strong>
+          </p>)}
+          {!!sale.shop_care_paid?.length && sale.status==="completed" &&
+            <CareHandover saleId={sale.id} issued={sale.shop_care_issued_on} createdAt={sale.created_at}/>}
+          {sale.shop_local_fee != null && (
+            <p className="flex justify-between gap-2 pt-2 text-sm"><span>Доставка по Березівці</span><strong>{sale.shop_local_fee} ₴</strong></p>
+          )}
           {sale.discount > 0 && (
             <p className="text-right text-[10px] text-cyan font-bold pt-1">Знижка: {sale.discount}%</p>
           )}
@@ -177,7 +189,7 @@ export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
             {sale.payments.map((p) => (
               <div key={p.id} className="flex justify-between items-center py-1">
                 <div>
-                  <p className="font-medium text-text-primary">{paymentMethods[p.method] || p.method}</p>
+                  <p className="font-medium text-text-primary">{p.is_prepaid && "Внесок · "}{paymentMethods[p.method] || p.method}</p>
                   <p className="text-[10px] text-text-secondary">{p.register_name}</p>
                 </div>
                 <span className="font-bold text-text-primary">{p.amount.toLocaleString()} ₴</span>
@@ -192,6 +204,8 @@ export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
             )}
           </div>
         </div>
+
+        <SaleReconciliation sale={sale} />
 
         {/* Warranty and Shipping */}
         {(sale.warranty_end || sale.delivery_needed) && (
@@ -285,13 +299,13 @@ export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
               unit_price: sale.total_amount,
               total_price: sale.total_amount
             }]
-          ) : sale.items.map(item => ({
+          ) : [...sale.items.map(item => ({
             name: item.name,
             quantity: item.quantity,
             unit_price: item.unit_price,
             total_price: item.total_price,
             item_type: item.item_type
-          })),
+          })), ...careLines(sale.shop_care_paid), ...(sale.shop_local_fee ? [{name:"Доставка по Березівці",quantity:1,unit_price:sale.shop_local_fee,total_price:sale.shop_local_fee,item_type:"service" as const}] : [])],
           total_amount: sale.total_amount,
           discount: sale.discount,
           warranty_end: sale.warranty_end,

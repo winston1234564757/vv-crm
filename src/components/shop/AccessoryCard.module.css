@@ -1,0 +1,17 @@
+.tile a, .tile button { overflow-wrap: anywhere }
+.tile :global(.mm-card-meta) { min-width: 0 }
+.tile :global(.mm-card-price) button { padding-inline: 8px }
+@media (max-width: 639px) {
+  .tile a > span { font-family: inherit; font-size: 14px; line-height: 1.32 }
+  .tile :global(.mm-specs) li { font-size: 11px }
+  .row > div { display: grid; grid-template-columns: clamp(80px, 25vw, 124px) minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px }
+  .row > div > div:first-child { align-self: center; margin-top: 2px }
+  .row > div > div:first-child button { top: 0; right: 0 }
+  .row > div > div:last-child { padding: 0; min-width: 0 }
+  .row :global(.mm-card-meta) { font-size: 11px }
+  .row :global(.mm-card-meta) > span:last-child { display: none }
+  .row :global(.mm-card-price) { flex-flow: row wrap; justify-content: space-between; align-items: center; gap: 5px; padding-top: 8px }
+  .row :global(.mm-card-price) button { width: auto; font-size: 12px; border-radius: 12px; gap: 4px }
+  .row :global(.mm-card-price) > div > div:last-child { font-size: 15px }
+  .row :global(.mm-specs) { margin-top: 6px }
+}

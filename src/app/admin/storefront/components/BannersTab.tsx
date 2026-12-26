@@ -785,7 +785,7 @@ export function BannersTab({
                       })
                     }
                   >
-                    {preset.badge_text}
+                    {preset.badge_text || preset.title}
                   </Button>
                 ))}
               </div>

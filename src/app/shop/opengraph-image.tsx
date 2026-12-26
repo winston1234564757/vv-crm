@@ -8,7 +8,7 @@ export const contentType = "image/png";
 const STORE_PILLARS = [
   {
     title: "Техніка",
-    note: "Тест 13 вузлів · Гарантія 3 міс.",
+    note: "Перевірена техніка з гарантією",
     accent: "#93C901",
   },
   {
@@ -18,12 +18,12 @@ const STORE_PILLARS = [
   },
   {
     title: "Майстерня",
-    note: "Ремонт від 30 хв · Трекер",
+    note: "Оцінка ціни · Статус ремонту",
     accent: "#93C901",
   },
   {
     title: "Trade-In",
-    note: "Оцінка за 15 хв · Обмін",
+    note: "Оцінка за 15–30 хв · Обмін",
     accent: "#60A5FA",
   },
 ] as const;
@@ -198,7 +198,7 @@ export default function ShopCoverOpenGraphImage() {
                 color: "#F8FAFC",
               }}
             >
-              monobank · 6 платежів
+              14 днів на обмін
             </div>
             <div
               style={{

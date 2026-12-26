@@ -15,6 +15,7 @@ export interface ReplacedModuleInfo {
   name: string;
   node: PhoneModuleNode;
   node_label: string;
+  reportedOnly?: boolean;
   origin_type: string | null;
   quantity: number;
 }
@@ -171,7 +172,7 @@ const NODE_MATCHERS: Array<{ node: PhoneModuleNode; keywords: string[] }> = [
       "amoled",
       "touch",
       "digitizer",
-      "дисплей",
+      "диспле",
       "екран",
       "тач",
       "сенсор",
@@ -262,7 +263,7 @@ export function classifyPartModuleNode(params: {
 
   // Note: "screen" is the warehouse default in VV CRM, so only map to "display"
   // when there's no contradictory context and name looks like a screen/model fallback.
-  if (cleanType === "screen" && cleanName) {
+  if ((cleanType === "screen" || cleanType === "display") && cleanName) {
     return "display";
   }
 
@@ -335,6 +336,7 @@ export function extractReplacedModules(params: {
     const node = normalizeModuleNode(trimmed, params.issueText);
     modules.push({
       name: trimmed,
+      reportedOnly: true,
       node,
       node_label: getModuleNodeLabel(node),
       origin_type: null,
@@ -350,6 +352,7 @@ export function extractReplacedModules(params: {
     const node = normalizeModuleNode(params.issueText);
     modules.push({
       name: params.issueText.trim(),
+      reportedOnly: true,
       node,
       node_label: getModuleNodeLabel(node),
       origin_type: null,

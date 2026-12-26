@@ -1,17 +1,16 @@
 export const dynamic = "force-dynamic";
 
 import { getClientOrders } from "@/lib/data-orders";
+import { ACTIVE_ORDER_STATUSES } from "@/lib/order-statuses";
 import { OrdersTable } from "./table";
 import { AddOrderButton } from "../AddOrderButton";
 import { pluralUk } from "@/lib/utils/plural";
 import StandardCard from "@/components/ui/StandardCard";
 
-const ACTIVE_STATUSES = ["new", "ordered", "arrived", "ready"];
-
 export default async function OrdersPage() {
   const orders = await getClientOrders();
 
-  const active = orders.filter((o) => ACTIVE_STATUSES.includes(o.status));
+  const active = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status));
   const outstanding = active.reduce(
     (sum, o) => sum + Math.max(0, (o.agreed_price ?? 0) - (o.deposit ?? 0)),
     0,

@@ -1,136 +1,58 @@
 import Link from "next/link";
-import { Activity, ArrowUpRight } from "lucide-react";
-import {
-  IconCheck,
-  IconRepair,
-  IconRocket,
-  IconSale,
-} from "@/components/icons";
+import { MarketIcon } from "./MarketIcon";
+import styles from "./TrustStandards.module.css";
 
-interface Pillar {
-  title: string;
-  metric: string;
-  description: string;
-  icon: "buy" | "trade" | "repair" | "check";
-}
-
-const FOUR_PILLARS: ReadonlyArray<Pillar> = [
-  {
-    icon: "check",
-    title: "Перевірена техніка",
-    metric: "13 тестів · 3 міс.",
-    description:
-      "Апаратна перевірка екрана, тачскріна, камер, звуку, роз'єму зарядки, процесора, зв'язку та реальної ємності АКБ.",
-  },
-  {
-    icon: "repair",
-    title: "Чесний ремонт",
-    metric: "від 30–60 хв",
-    description:
-      "Власна майстерня, перевірені комплектуючі з гарантією та живий статус готовності онлайн у /track.",
-  },
-  {
-    icon: "trade",
-    title: "Зручний Trade-In",
-    metric: "Оцінка 15 хв",
-    description:
-      "Здайте старий смартфон чи ноутбук і заберіть новішу модель з каталогу, доплативши лише різницю.",
-  },
-  {
-    icon: "buy",
-    title: "Безпечна оплата",
-    metric: "mono · 6 частин",
-    description:
-      "Відправка Новою Поштою з оглядом у відділенні без передоплати або офіційна оплата частинами.",
-  },
+const steps = [
+  ["care", "Обмін протягом 14 днів", "Якщо пристрій не підійшов, зарахуємо повну вартість товару.", "/shop/warranty"],
+  ["repair", "Ремонт за погодженою ціною", "Спершу пояснимо, що зламалося і скільки коштуватиме ремонт.", "/shop/repair"],
+  ["trade", "Оцінка для Trade-In", "За 15–30 хвилин перевіримо пристрій і запропонуємо суму обміну.", "/shop/trade-in"],
+  ["delivery", "Огляд до оплати", "Перевірте покупку в магазині або у відділенні Нової пошти.", "/shop/delivery"],
+] as const;
+const checks = [
+  "Екран і пікселі", "Сенсор і мультитач", "Динаміки", "Мікрофони",
+  "Основні камери та спалах", "Фронтальна камера", "Порт і швидкість заряджання",
+  "Біометрія", "Вібрація", "Кнопки", "Процесор і нагрів", "Датчики руху та світла", "Мережа, Wi-Fi, Bluetooth, NFC та GPS",
 ];
-
-const THIRTEEN_POINT_PROTOCOL: ReadonlyArray<string> = [
-  "1. Екран та биті пікселі",
-  "2. Тачскрін і мультитач",
-  "3. Верхній і нижній динаміки",
-  "4. Чутливість мікрофонів",
-  "5. Основні модулі камер і спалах",
-  "6. Фронтальна селфі-камера",
-  "7. Порт зарядки (USB-C / струм W)",
-  "8. Біометрія (відбиток / обличчя)",
-  "9. Вібромотор і відгук",
-  "10. Фізичні кнопки корпусу",
-  "11. Стрес-тест CPU та нагрів",
-  "12. Датчики руху та світла",
-  "13. Зв'язок: SIM, Wi-Fi, BT, NFC, GPS",
-];
-
-function PillarIcon({ kind }: { kind: Pillar["icon"] }) {
-  return (
-    <span className="text-[#1338BE]">
-      {kind === "buy" && <IconSale size={18} />}
-      {kind === "trade" && <IconRocket size={18} />}
-      {kind === "repair" && <IconRepair size={18} />}
-      {kind === "check" && <IconCheck size={18} />}
-    </span>
-  );
-}
 
 export function TrustStandards() {
   return (
-    <section
-      id="trust-standards"
-      aria-labelledby="trust-standards-heading"
-      className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16"
-    >
-      <div className="flex flex-col justify-between gap-5 border-t border-[#DDE4F0] pt-10 sm:flex-row sm:items-end lg:pt-14">
-        <div className="max-w-2xl">
-          <h2
-            id="trust-standards-heading"
-            className="font-display text-3xl font-bold tracking-tight text-[#0B1220] sm:text-4xl"
-          >
-            Стандарти довіри МобіМаркет
-          </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#475569] sm:text-base">
-            Без котів у мішку: перед продажем кожен пристрій перевіряє наш
-            майстер і тестовий стенд по 13 пунктах.
-          </p>
+    <section id="trust-standards" aria-labelledby="trust-standards-heading" className={styles.section}>
+      <div className={styles.heading}>
+        <h2 id="trust-standards-heading" className="font-display">Як працює МобіМаркет</h2>
+        <Link href="/track"><MarketIcon name="diag" size={21}/>Перевірити статус</Link>
+      </div>
+      <div className={styles.layout}>
+        <div className={styles.feature}>
+          <div className={styles.stamp}><MarketIcon name="report" size={23}/>МобіМаркет Diag</div>
+          <svg aria-hidden="true" viewBox="0 0 136 152" className={styles.art}>
+            <g transform="rotate(13 68 76)" strokeWidth="3.5" strokeLinejoin="round">
+              <rect x="29" y="10" width="80" height="134" rx="15" fill="#071b69" stroke="#071b69"/>
+              <rect x="25" y="6" width="80" height="134" rx="15" fill="#eef3ff" stroke="#071b69"/>
+              <rect x="31" y="12" width="68" height="122" rx="10" fill="#173ec4" stroke="#071b69"/>
+              <circle cx="65" cy="20" r="3" fill="#071b69"/>
+              <path d="M54 126H76" stroke="white" strokeLinecap="round"/>
+              <path d="M39 58V44H53M77 44H91V58M39 84V98H53M77 98H91V84" stroke="#fff" fill="none"/>
+              <path d="M12 72H48L58 57 69 85 78 69 83 72H121" fill="none" stroke="#bbf429" strokeWidth="6"/>
+            </g>
+          </svg>
+          <h3 className="font-display">Перевірка смартфона</h3>
+          <p>У звіті Diag видно, які тести пройшов саме ваш пристрій і що залишилося без перевірки.</p>
+          <Link href="/shop/diagnostics" className={styles.guide}>Як читати звіт <span aria-hidden="true">↗</span></Link>
         </div>
-        <Link
-          href="/track"
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 self-start rounded-md text-sm font-semibold text-[#1338BE] underline-offset-4 hover:underline"
-        >
-          <Activity size={17} aria-hidden="true" />
-          Перевірити статус
-          <ArrowUpRight size={17} aria-hidden="true" />
-        </Link>
-      </div>
-      <div className="mt-8 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
-        {FOUR_PILLARS.map((pillar) => (
-          <div key={pillar.title} className="border-t border-[#DDE4F0] pt-5">
-            <div className="flex items-center justify-between gap-3">
-              <PillarIcon kind={pillar.icon} />
-              <span className="text-xs font-semibold text-[#475569] tabular-nums">
-                {pillar.metric}
-              </span>
-            </div>
-            <h3 className="mt-4 font-display text-lg font-bold text-[#0B1220]">
-              {pillar.title}
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-              {pillar.description}
-            </p>
-          </div>
-        ))}
-      </div>
-      <details className="mt-9 border-y border-[#DDE4F0]">
-        <summary className="min-h-14 cursor-pointer py-4 text-sm font-semibold text-[#0B1220] transition-colors hover:text-[#1338BE]">
-          Протокол діагностики МобіМаркет: 13 апаратних вузлів
-        </summary>
-        <p className="mb-5 text-sm text-[#475569]">
-          Перевірка + вимірювання реальної ємності АКБ
-        </p>
-        <ol className="grid gap-x-6 gap-y-3 pb-6 text-sm text-[#475569] sm:grid-cols-2 lg:grid-cols-3">
-          {THIRTEEN_POINT_PROTOCOL.map((item) => (
-            <li key={item}>{item}</li>
+        <div className={styles.list}>
+          {steps.map(([icon,title,body,href])=>(
+            <Link href={href} key={href}>
+              <MarketIcon name={icon} size={33}/>
+              <div><h3 className="font-display">{title}</h3><p>{body}</p></div>
+              <span aria-hidden="true">↗</span>
+            </Link>
           ))}
-        </ol>
+        </div>
+      </div>
+      <details className={styles.protocol}>
+        <summary><MarketIcon name="diag" size={24}/>13 пунктів перевірки смартфона</summary>
+        <ol>{checks.map(item=><li key={item}>{item}</li>)}</ol>
+        <p>Набір тестів залежить від моделі. Стан батареї уточнюємо окремо. Якщо в картці ще немає звіту, попросіть майстра перевірити потрібну функцію.</p>
       </details>
     </section>
   );

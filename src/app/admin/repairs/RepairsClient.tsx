@@ -17,6 +17,7 @@ import Modal from "@/components/ui/Modal";
 import { InlineError } from "@/components/ui/InlineError";
 import { IconRepair, IconCash } from "@/components/icons";
 
+import { RepairFollowupPanel } from "./RepairFollowupPanel";
 import { RepairDetailView } from "@/components/RepairDetailView";
 import { EditRepairForm } from "@/components/forms/EditRepairForm";
 import { CashlessChannelPicker } from "@/components/finance/CashlessChannelPicker";
@@ -71,7 +72,7 @@ export function RepairsClient({
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  const [selected, setSelected] = useState<RepairWithPayments | null>(null);
+  const [selection, setSelected] = useState<RepairWithPayments | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [paying, setPaying] = useState<RepairWithPayments | null>(null);
   const [payAmount, setPayAmount] = useState("");
@@ -88,6 +89,7 @@ export function RepairsClient({
     [repairs, paidTotals],
   );
 
+  const selected = selection && rows.find(r=>r.id===selection.id);
   const segment = (query.filters.seg ?? "all") as Segment;
 
   /** Everything except the segment — the segment counts are derived from this. */
@@ -344,6 +346,8 @@ export function RepairsClient({
               }}
             />
           ) : (
+            <div className="space-y-4">
+            <RepairFollowupPanel key={[selected.id, selected.followup?.revision,selected.status,selected.price].join("-")} repair={selected} />
             <RepairDetailView
               repair={selected}
               onEdit={() => setIsEditing(true)}
@@ -353,6 +357,7 @@ export function RepairsClient({
                 setSelected(null);
               } : undefined}
             />
+            </div>
           ))}
       </Drawer>
 

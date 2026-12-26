@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { intakePath } from "@/lib/intake-photo";
+import { useState, useEffect, useCallback } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { uk } from "date-fns/locale";
 import {
-  IconClose, IconEdit, IconCheck, IconEye, IconEyeOff,
-  IconCustomer, IconDevice, IconFinance, IconBox, IconSpinner,
+  IconClose, IconEdit, IconEye, IconEyeOff,
+  IconCustomer, IconDevice, IconBox, IconSpinner,
   IconDelete
 } from "./icons";
 import { createClient } from "@/lib/supabase/client";
@@ -91,6 +93,7 @@ type RepairDetailViewProps = {
     device_condition?: string | null;
     device_condition_description?: string | null;
     device_condition_photos?: string[] | null;
+    site_booking?: unknown;
     issue: string;
     issue_nodes?: string[] | null;
     issue_diagnostics?: string[] | null;
@@ -131,17 +134,28 @@ interface RepairStatusLog {
   } | null;
 }
 
+function IntakeLinks({ booking }: { booking: unknown }) {
+  if (!booking || typeof booking !== "object" || !("photos" in booking) || !Array.isArray(booking.photos)) return null;
+  const files = booking.photos.filter((url): url is string => typeof url === "string" && !!intakePath(url, "repair"));
+  if (!files.length) return null;
+  return <div className="mt-3 flex flex-wrap gap-2">{files.map((url, index) => (
+    <a className="inline-flex min-h-11 items-center rounded-xl bg-violet/10 px-3 text-sm font-semibold text-violet"
+      key={url} href={url} target="_blank" rel="noreferrer">Фото клієнта {index + 1} ↗</a>
+  ))}</div>;
+}
+
 export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetailViewProps) {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [logs, setLogs] = useState<RepairStatusLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
-  const [activePhoto, setActivePhoto] = useState<string | null>(null);
 
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  const [aiDiagnostic, setAiDiagnostic] = useState<AIDiagnosticData | null>((repair.ai_diagnostic as AIDiagnosticData | null) || null);
+  const [diagnosis, setDiagnosis] = useState<{id: string; source: typeof repair.ai_diagnostic; result: AIDiagnosticData} | null>(null);
+  const aiDiagnostic = diagnosis && diagnosis.id === repair.id && diagnosis.source === repair.ai_diagnostic
+    ? diagnosis.result : repair.ai_diagnostic;
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
 
@@ -150,9 +164,6 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
   const [noteError, setNoteError] = useState("");
   const [noteSuccess, setNoteSuccess] = useState(false);
 
-  useEffect(() => {
-    setAiDiagnostic(repair.ai_diagnostic || null);
-  }, [repair.id, repair.ai_diagnostic]);
 
   async function handleDiagnose() {
     setIsDiagnosing(true);
@@ -164,8 +175,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
       });
       if (!res.ok) throw new Error("Помилка діагностики");
       const data = await res.json();
-      setAiDiagnostic(data.diagnostic);
-      repair.ai_diagnostic = data.diagnostic;
+      setDiagnosis({id: repair.id, source: repair.ai_diagnostic, result: data.diagnostic});
     } catch (err) {
       const errMessage = err instanceof Error ? err.message : String(err);
       alert("Не вдалося виконати ШІ-діагностику: " + errMessage);
@@ -250,7 +260,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
   const [refundRegisterId, setRefundRegisterId] = useState("");
   const [isRefundPending, setIsRefundPending] = useState(false);
 
-  async function loadPayments() {
+  const loadPayments = useCallback(async () => {
     setLoadingPayments(true);
     setPaymentsError(null);
     try {
@@ -283,9 +293,9 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     } finally {
       setLoadingPayments(false);
     }
-  }
+  }, [repair.id]);
 
-  async function loadLogs() {
+  const loadLogs = useCallback(async () => {
     setLoadingLogs(true);
     try {
       const supabase = createClient();
@@ -304,9 +314,9 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     } finally {
       setLoadingLogs(false);
     }
-  }
+  }, [repair.id]);
 
-  async function loadParts() {
+  const loadParts = useCallback(async () => {
     setLoadingParts(true);
     setPartsError("");
     try {
@@ -346,9 +356,9 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     } finally {
       setLoadingParts(false);
     }
-  }
+  }, [repair.id]);
 
-  async function loadServices() {
+  const loadServices = useCallback(async () => {
     setLoadingServices(true);
     setServicesError("");
     try {
@@ -391,14 +401,15 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
     } finally {
       setLoadingServices(false);
     }
-  }
+  }, [repair.id]);
 
   useEffect(() => {
-    loadLogs();
-    loadParts();
-    loadServices();
-    loadPayments();
-  }, [repair.id]);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) return Promise.all([loadLogs(), loadParts(), loadServices(), loadPayments()]);
+    });
+    return () => { cancelled = true; };
+  }, [loadLogs, loadParts, loadServices, loadPayments]);
 
   function handleSelectServiceChange(serviceId: string) {
     setSelectedServiceId(serviceId);
@@ -512,7 +523,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
       } else {
         setPartsError(res.error || "Не вдалося додати деталь");
       }
-    } catch (err) {
+    } catch {
       setPartsError("Сталася непередбачена помилка");
     } finally {
       setIsSubmittingPart(false);
@@ -534,7 +545,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
       } else {
         setPartsError(res.error || "Не вдалося видалити деталь");
       }
-    } catch (err) {
+    } catch {
       setPartsError("Не вдалося видалити деталь");
     }
   }
@@ -765,16 +776,13 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
           {/* Photos of device condition */}
           {repair.device_condition_photos && repair.device_condition_photos.length > 0 && (
             <div className="border-t border-warm-border pt-3">
-              <p className="text-xs text-text-muted mb-2">Фото прийманння</p>
+              <p className="text-xs text-text-muted mb-2">Фото приймання</p>
               <div className="flex gap-2 flex-wrap">
                 {repair.device_condition_photos.map((photo, i) => (
-                  <img
-                    key={i}
-                    src={photo}
-                    alt="Device condition"
-                    onClick={() => setActivePhoto(photo)}
-                    className="w-14 h-14 object-cover rounded-lg border border-warm-border cursor-zoom-in hover:border-violet transition-colors"
-                  />
+                  <a href={photo} target="_blank" rel="noopener noreferrer" key={i}>
+                    <Image unoptimized width={56} height={56} src={photo} alt={"Фото приймання " + (i+1)}
+                      className="w-14 h-14 object-cover rounded-lg border border-warm-border cursor-zoom-in hover:border-violet transition-colors" />
+                  </a>
                 ))}
               </div>
             </div>
@@ -940,6 +948,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
             <div>
               <p className="text-text-muted font-medium">Заявлена несправність</p>
               <p className="mt-1.5 text-text-primary bg-warm-bg rounded-xl p-3 leading-relaxed">{repair.issue}</p>
+              <IntakeLinks booking={repair.site_booking} />
             </div>
 
             {(repair.issue_nodes && repair.issue_nodes.length > 0) && (
@@ -971,7 +980,7 @@ export function RepairDetailView({ repair, onEdit, onClose, onPay }: RepairDetai
             {repair.notes && (
               <div>
                 <p className="text-text-muted font-medium">Нотатки майстра</p>
-                <p className="mt-1.5 text-text-secondary italic">{repair.notes}</p>
+                <p className="mt-1.5 whitespace-pre-line text-text-secondary italic">{repair.notes}</p>
               </div>
             )}
 

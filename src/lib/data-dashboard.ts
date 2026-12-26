@@ -1,7 +1,7 @@
 import { createClient } from "./supabase/server";
 import { filterActiveAccounts, isCashless, splitByKind } from "@/lib/utils/finance";
 import { dayKey } from "./utils/day";
-import { getSettings } from "./data-settings";
+import { getSettings, type OwnerAccrualFreeze } from "./data-settings";
 import { supabaseCast } from "./utils/supabase";
 import { loadDataset, type LoadedDataset } from "./profit-dataset";
 import {
@@ -55,9 +55,13 @@ export interface OwnerShare {
   name: string;
   /** Це рядок поточного користувача — UI підсвічує його. */
   isMe: boolean;
+  /** Загальна нарахована частка цього власника. */
+  accrued: number;
   withdrawn: number;
   /** Нараховано − вилучено. Від'ємне означає, що власник узяв наперед. */
   available: number;
+  /** Чи заморожені нарахування цьому власнику. */
+  isFrozen?: boolean;
 }
 
 export interface WithdrawalEntry {
@@ -834,6 +838,7 @@ export async function getDashboardMoney(
     cashRegisters: loaded.cashRegisters,
     dataset: ds,
     distributionShares: settings.finance_distribution_shares,
+    ownerFreeze: settings.owner_accrual_freeze,
     userId,
     netProfitSafeId,
     safeBalance: netProfitSafeBalance,
@@ -966,6 +971,8 @@ function parseSplitAmounts(description: string | null | undefined): {
 function buildOwnerSharesForProfit(
   profitAmount: number | null,
   owners: OwnerShare[],
+  txAt?: string,
+  ownerFreeze?: OwnerAccrualFreeze | null,
 ): DistributionOwnerShare[] {
   if (profitAmount === null || owners.length === 0) {
     return owners.map((o) => ({
@@ -976,12 +983,34 @@ function buildOwnerSharesForProfit(
     }));
   }
 
+  const isAfterFreeze =
+    !!ownerFreeze &&
+    !!txAt &&
+    new Date(txAt).getTime() > new Date(ownerFreeze.frozen_at).getTime();
+
+  const eligibleOwners = isAfterFreeze
+    ? owners.filter((o) => o.id !== ownerFreeze.frozen_owner_id)
+    : owners;
+  const activeSet = new Set(
+    (eligibleOwners.length > 0 ? eligibleOwners : owners).map((o) => o.id),
+  );
+
   let allocated = 0;
-  return owners.map((o, idx) => {
-    const isLast = idx === owners.length - 1;
-    const shareAmount = isLast
+  let activeSeen = 0;
+  return owners.map((o) => {
+    if (!activeSet.has(o.id)) {
+      return {
+        ownerId: o.id,
+        ownerName: o.name,
+        isMe: o.isMe,
+        shareAmount: 0,
+      };
+    }
+    activeSeen += 1;
+    const isLastActive = activeSeen === activeSet.size;
+    const shareAmount = isLastActive
       ? profitAmount - allocated
-      : Math.round(profitAmount * (1 / owners.length));
+      : Math.round(profitAmount * (1 / activeSet.size));
     allocated += shareAmount;
     return {
       ownerId: o.id,
@@ -1001,6 +1030,7 @@ function buildLedger(input: {
   cashRegisters?: { id: string; name: string; type: string }[];
   dataset?: ProfitDataset;
   distributionShares?: { reinvest_percent: number; profit_percent: number };
+  ownerFreeze?: OwnerAccrualFreeze | null;
   userId?: string;
   netProfitSafeId: string | null;
   safeBalance: number;
@@ -1053,18 +1083,37 @@ function buildLedger(input: {
     input.safeBalance + fromSafeTotal + input.businessExpensesFromSafe + input.profitFund;
   const accruedPerOwner = Math.round(accrualBase * PARTNER_SHARE);
 
+  const freeze = input.ownerFreeze;
+  const hasFrozenOwner =
+    !!freeze && input.owners.some((o) => o.id === freeze.frozen_owner_id);
+  const frozenOwnerAccrued = hasFrozenOwner
+    ? Math.min(freeze.frozen_accrued, accruedPerOwner)
+    : 0;
+  const activeOwnersCount = hasFrozenOwner
+    ? Math.max(1, input.owners.length - 1)
+    : Math.max(1, input.owners.length);
+  const activePool = hasFrozenOwner ? accrualBase - frozenOwnerAccrued : accrualBase;
+
   const nameOf = (id: string | null) =>
     input.owners.find((o) => o.id === id)?.full_name ?? "Невідомо";
 
   const owners: OwnerShare[] = input.owners
     .map((o) => {
       const withdrawn = withdrawnBy.get(o.id) ?? 0;
+      const isFrozen = hasFrozenOwner && o.id === freeze.frozen_owner_id;
+      const accrued = isFrozen
+        ? frozenOwnerAccrued
+        : hasFrozenOwner
+          ? Math.round(activePool / activeOwnersCount)
+          : accruedPerOwner;
       return {
         id: o.id,
         name: o.full_name ?? "Без імені",
         isMe: o.id === input.userId,
+        accrued,
         withdrawn,
-        available: accruedPerOwner - withdrawn,
+        available: accrued - withdrawn,
+        isFrozen,
       };
     })
     // Свій рядок першим — далі за іменем, щоб порядок не стрибав між рендерами.
@@ -1138,7 +1187,7 @@ function buildLedger(input: {
         createdByName: nameOf(t.created_by),
         description: t.description ?? null,
         kind: "safe_inflow",
-        ownerShares: buildOwnerSharesForProfit(t.amount, owners),
+        ownerShares: buildOwnerSharesForProfit(t.amount, owners, t.created_at, freeze),
       };
     }),
     ...registerSplits.map((t): DistributionHistoryEntry => {
@@ -1163,7 +1212,7 @@ function buildLedger(input: {
         createdByName: nameOf(t.created_by),
         description: t.description ?? null,
         kind: "register_split",
-        ownerShares: buildOwnerSharesForProfit(parsed.profit, owners),
+        ownerShares: buildOwnerSharesForProfit(parsed.profit, owners, t.created_at, freeze),
       };
     }),
   ].sort((a, b) => b.at.localeCompare(a.at));

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { invalidateShopCache } from "@/lib/shop-cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import {
   normalizeOldPriceForPrice,
@@ -52,7 +53,8 @@ const accessorySchema = z.object({
   supplier_sku: z.string().nullable().optional(),
   min_stock: z.coerce.number().min(0).optional().default(3),
   photo_urls: z.array(z.string()).optional().default([]),
-  compatible_model: z.string().nullable().optional(),
+  compatible_model: z.string().trim().max(4000).nullable().optional()
+    .transform(value => value?.replace(/\s*[\n\r;]+\s*/g, " / ") || null),
   screen_size: z.string().trim().nullable().optional(),
   connector_in: z.string().nullable().optional(),
   connector_out: z.string().nullable().optional(),
@@ -331,6 +333,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
     const costDelta = Number(formData.get("cost_delta")) || 0;
 
     if (adjustmentAction === "apply" && costDelta !== 0 && adjustmentSourceId && user) {
+      const adminSupabase = createAdminClient();
       if (costDelta > 0) {
         // Збільшення закупівлі -> списуємо costDelta з рахунку
         const { data: accData, error: accError } = await supabase.rpc("account_apply", {
@@ -346,7 +349,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminSupabase.from("transactions").insert({
           amount: costDelta,
           from_type: adjustmentSourceType,
           from_id: adjustmentSourceId,
@@ -360,6 +363,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
           from_balance_before: bb,
           from_balance_after: ba,
         });
+        if (txError) throw txError;
       } else {
         // Зменшення закупівлі -> повертаємо abs(costDelta) у сейф/касу
         const refundAmount = Math.abs(costDelta);
@@ -376,7 +380,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
         const ba = resObj?.o_balance_after ?? null;
         const method = resObj?.o_method ?? adjustmentPaymentMethod;
 
-        await supabase.from("transactions").insert({
+        const { error: txError } = await adminSupabase.from("transactions").insert({
           amount: refundAmount,
           from_type: "external",
           from_id: null,
@@ -390,6 +394,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
           to_balance_before: bb,
           to_balance_after: ba,
         });
+        if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
         const { deductReinvestFund } = await import("./finance");

@@ -57,6 +57,8 @@ export interface DeviceFormData {
   source_reference?: string | null;
   purchased_from?: string | null;
   condition_grade?: string | null;
+  public_condition?: unknown;
+  trade_in_enabled?: boolean;
   condition_description?: string | null;
   original_box?: boolean | null;
   accessories_included?: string | null;

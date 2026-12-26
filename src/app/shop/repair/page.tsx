@@ -1,12 +1,13 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
+import { publicRepairModels } from "@/lib/data-repair-models";
 import { RepairPageClient } from "@/components/shop/RepairPageClient";
 import { getPublicShopCatalog, getPublicShopContacts } from "@/lib/data-shop";
 
 const REPAIR_TITLE = "Ремонт смартфонів, ноутбуків і планшетів: ціна онлайн";
 const REPAIR_DESCRIPTION =
-  "Ремонт iPhone, Samsung, ноутбуків і планшетів у майстерні МобіМаркет. Калькулятор вартості за моделлю з вибором класу запчастин, онлайн-запис та відстеження статусу в /track.";
+  "Ремонт Samsung, Redmi, iPhone, ноутбуків і планшетів у майстерні МобіМаркет. Калькулятор вартості за моделлю з вибором класу запчастин, онлайн-запис та відстеження статусу в /track.";
 
 export const metadata: Metadata = {
   title: REPAIR_TITLE,
@@ -28,13 +29,13 @@ export const metadata: Metadata = {
 };
 
 export default async function ShopRepairPage() {
-  const [catalog, contacts] = await Promise.all([
+  const [catalog, contacts, extraModels] = await Promise.all([
     getPublicShopCatalog(),
-    getPublicShopContacts(),
+    getPublicShopContacts(), publicRepairModels(),
   ]);
 
   return (
-    <RepairPageClient
+    <RepairPageClient extraModels={extraModels}
       services={catalog.services}
       phone={contacts.phone}
     />

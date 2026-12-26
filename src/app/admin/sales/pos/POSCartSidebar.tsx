@@ -24,6 +24,8 @@ interface POSCartSidebarProps {
   clearCart: () => void;
 
   order?: CheckoutOrder | null;
+  careOptions?: React.ReactNode;
+  careCost?: number;
   orderUnmatched: string[];
   depositApplied: number;
   amountDue: number;
@@ -91,6 +93,8 @@ export function POSCartSidebar({
   finalTotal,
   clearCart,
   order = null,
+  careOptions,
+  careCost = 0,
   orderUnmatched,
   depositApplied,
   amountDue,
@@ -220,6 +224,14 @@ export function POSCartSidebar({
                 ? "Аванс уже в касі — чек проводиться на повну суму, а з клієнта береться лише доплата."
                 : "Аванс за замовленням не вносили — клієнт платить усю суму."}
             </p>
+            {careOptions}
+            {order.courier && (
+              <div className="space-y-1 text-xs">
+                <p className="font-medium">Кур’єр по Березівці · {uah(order.courier.fee)}</p>
+                <p className="wrap-anywhere">{order.courier.address}</p>
+                <p>{order.courier.payment==="manager_link" ? "Клієнт обрав платіжне посилання. Перевірте надходження та канал оплати перед проведенням чека." : "Клієнт обрав готівку кур’єру. Проведіть чек після отримання коштів."}</p>
+              </div>
+            )}
             {orderUnmatched.length > 0 && (
               <div className="rounded-[var(--radius-sm)] border border-warning bg-warning-bg p-2">
                 <p className="text-[11px] font-semibold text-warning">
@@ -793,7 +805,7 @@ export function POSCartSidebar({
 
         {/* Підсумкова калькуляція */}
         <div className="space-y-1 text-xs">
-          {(discount > 0 || fixedDiscount > 0 || depositApplied > 0) && (
+          {(discount > 0 || fixedDiscount > 0 || depositApplied > 0 || order?.courier || careCost > 0) && (
             <div className="flex justify-between text-muted">
               <span>Сума позицій:</span>
               <span className="tabular font-medium text-ink">{uah(cartSubtotal)}</span>
@@ -823,6 +835,12 @@ export function POSCartSidebar({
               <span className="tabular font-semibold">−{uah(posTotals.fixedDiscountAmount)}</span>
             </div>
           )}
+          {careCost > 0 && <div className="flex justify-between gap-2">
+            <span>Care 365+ без знижки</span><strong>{uah(careCost)}</strong>
+          </div>}
+          {order?.courier && <div className="flex justify-between gap-2">
+            <span>Доставка по Березівці</span><span>{uah(order.courier.fee)}</span>
+          </div>}
           {depositApplied > 0 && (
             <div className="flex justify-between text-success">
               <span>Аванс замовлення:</span>

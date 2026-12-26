@@ -1,3 +1,8 @@
+import { publicPowerFields } from "./accessories-specs";
+import { SHOP_PHONE, publicStoreAddress, publicStorePhone } from "./shop-contact";
+import { availableAccessory, isHeld, readShopHolds } from "./shop-holds";
+import { isDiagnosticExport } from "./shop-media";
+import { readDeviceFindings } from "@/lib/device-condition";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import {
@@ -13,6 +18,7 @@ import {
   selectCrossSellForAccessory,
   selectRelatedAccessories,
   selectRelatedAccessoriesForDevice,
+  selectReplacement,
 } from "@/lib/shop-cross-sell";
 import { isWithinScheduleWindow } from "@/lib/shop-pricing";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -44,7 +50,7 @@ type BannerRow = Database["public"]["Tables"]["shop_banners"]["Row"];
 type BundleRow = Database["public"]["Tables"]["shop_bundles"]["Row"];
 type SettingRow = Pick<Database["public"]["Tables"]["settings"]["Row"], "key" | "value">;
 
-export type PublicDeviceSource = Pick<
+export type PublicDeviceSource = { public_condition?: unknown; trade_in_enabled?: boolean } & Pick<
   DeviceRow,
   | "id"
   | "type"
@@ -161,11 +167,11 @@ const PUBLIC_BUNDLE_SELECT =
   "id, title, trigger_item_type, trigger_device_type, target_accessory_type, discount_type, discount_value, priority, is_active, starts_at, ends_at" as const;
 
 const DEFAULT_SHOP_CONTACTS: PublicShopContacts = {
-  shop_name: "VV CRM",
-  company_name: "VV CRM",
+  shop_name: "МобіМаркет",
+  company_name: "МобіМаркет",
   company_subtitle: "Магазин та сервісний центр",
-  address: "м. Київ, вул. Хрещатик 1",
-  phone: "+380 99 999 9999",
+  address: "",
+  phone: SHOP_PHONE,
 };
 
 const DEFAULT_STOREFRONT_SETTINGS: PublicStorefrontSettings = {
@@ -202,7 +208,7 @@ const UUID_REGEX =
 
 function sanitizePhotoUrls(urls: string[] | null | undefined): string[] {
   if (!Array.isArray(urls)) return [];
-  return urls.filter((url): url is string => typeof url === "string" && url.length > 0);
+  return urls.filter((url): url is string => typeof url === "string" && url.length > 0 && !isDiagnosticExport(url));
 }
 
 function sanitizeOptionalText(value: string | null | undefined): string | null {
@@ -253,6 +259,12 @@ function sanitizePriority(value: number): number {
  * Never spreads `...raw` so internal columns (cost_price, imei, notes, etc.) cannot leak.
  */
 export function sanitizeShopDevice(raw: PublicDeviceSource): PublicShopDevice {
+  // The retired launch poster embeds an outdated price. Keep the original
+  // CRM media intact, including the actual device photographs.
+  const photos = raw.status === "sold" ? [] : sanitizePhotoUrls(raw.photo_urls).filter(
+    (url) => !url.split(/[?#]/, 1)[0].endsWith("/crm_media/devices/48025073-b1c4-4f17-854c-091d37bb2f4e.png"),
+  );
+  const findings = raw.status === "in_stock" ? readDeviceFindings(raw.public_condition, photos) : [];
   return {
     id: raw.id,
     type: raw.type,
@@ -268,7 +280,7 @@ export function sanitizeShopDevice(raw: PublicDeviceSource): PublicShopDevice {
     color: raw.color ?? null,
     battery_health: raw.battery_health ?? null,
     condition_grade: raw.condition_grade ?? null,
-    condition_description: raw.condition_description ?? null,
+    condition_description: raw.status === "sold" ? null : raw.condition_description ?? null,
     original_box: raw.original_box ?? null,
     accessories_included: raw.accessories_included ?? null,
     warranty_months: raw.warranty_months,
@@ -276,8 +288,10 @@ export function sanitizeShopDevice(raw: PublicDeviceSource): PublicShopDevice {
     old_price: raw.old_price ?? null,
     promo_badge: raw.promo_badge ?? null,
     is_featured: Boolean(raw.is_featured),
-    description: raw.description ?? null,
-    photo_urls: sanitizePhotoUrls(raw.photo_urls),
+    description: raw.status === "sold" ? null : raw.description ?? null,
+    photo_urls: photos,
+    ...(raw.status === "in_stock" && raw.trade_in_enabled === true ? { trade_in_enabled: true } : {}),
+    ...(findings.length ? { findings } : {}),
     status: raw.status,
     created_at: raw.created_at,
   };
@@ -290,7 +304,7 @@ export function sanitizeShopAccessory(raw: PublicAccessorySource): PublicShopAcc
   return {
     id: raw.id,
     type: raw.type,
-    name: raw.name,
+    ...publicPowerFields(raw),
     price: raw.price,
     old_price: raw.old_price ?? null,
     promo_badge: raw.promo_badge ?? null,
@@ -303,7 +317,6 @@ export function sanitizeShopAccessory(raw: PublicAccessorySource): PublicShopAcc
     connector_in: raw.connector_in ?? null,
     connector_out: raw.connector_out ?? null,
     ports_count: raw.ports_count ?? null,
-    power_watts: raw.power_watts ?? null,
     warranty_months: raw.warranty_months,
     status: raw.status,
   };
@@ -412,10 +425,10 @@ export function parsePublicShopContacts(rows: ReadonlyArray<SettingRow>): Public
         resolved.company_subtitle = obj.company_subtitle;
       }
       if (typeof obj.address === "string") {
-        resolved.address = obj.address;
+        resolved.address = publicStoreAddress(obj.address);
       }
       if (typeof obj.phone === "string") {
-        resolved.phone = obj.phone;
+        resolved.phone = publicStorePhone(obj.phone);
       }
     }
   }
@@ -582,14 +595,24 @@ export function getPublicNavigationCategories(
   };
 }
 
+// Never store a failed read as a successful empty catalog. Keep the public
+// parts available on a cold request and retain the last good cache on refresh.
+class IncompleteCatalog extends Error {
+  constructor(readonly partial: PublicShopCatalog) {
+    super("Storefront catalog temporarily incomplete");
+  }
+}
+
 const getCachedPublicShopCatalog = unstable_cache(
   async (): Promise<PublicShopCatalog> => {
     const supabase = createAdminClient();
 
-    const [devicesRes, accessoriesRes, servicesRes] = await Promise.all([
+    const [devicesRes, accessoriesRes, servicesRes, holds] = await Promise.all([
       supabase
         .from("devices")
-        .select(PUBLIC_DEVICE_SELECT)
+        .select(`${PUBLIC_DEVICE_SELECT}, device_diagnostics(passed_count,failed_count,skipped_count)`)
+        .order("created_at", { referencedTable: "device_diagnostics", ascending: false })
+        .limit(1, { referencedTable: "device_diagnostics" })
         .eq("is_visible", true)
         .eq("status", "in_stock")
         .order("created_at", { ascending: false }),
@@ -607,6 +630,7 @@ const getCachedPublicShopCatalog = unstable_cache(
         .eq("status", "active")
         .order("category", { ascending: true })
         .order("name", { ascending: true }),
+      readShopHolds(supabase).catch(() => null),
     ]);
 
     if (devicesRes.error) {
@@ -619,13 +643,28 @@ const getCachedPublicShopCatalog = unstable_cache(
       console.error("Error in getPublicShopCatalog (services):", servicesRes.error);
     }
 
-    return {
-      devices: (devicesRes.data ?? []).map(sanitizeShopDevice),
-      accessories: (accessoriesRes.data ?? []).map(sanitizeShopAccessory),
+    const catalog: PublicShopCatalog = {
+      devices: holds ? (devicesRes.data ?? []).filter(row => !isHeld(row.id, holds)).map((row) => {
+        const device = sanitizeShopDevice(row);
+        const latest = row.device_diagnostics[0];
+        if (latest) {
+          device.diagnostic = {
+            passed: latest.passed_count,
+            failed: latest.failed_count,
+            skipped: latest.skipped_count,
+          };
+        }
+        return device;
+      }) : [],
+      accessories: holds ? (accessoriesRes.data ?? []).map(row => availableAccessory(sanitizeShopAccessory(row), holds)) : [],
       services: (servicesRes.data ?? []).map(sanitizeShopService),
     };
+    if (!holds || devicesRes.error || accessoriesRes.error || servicesRes.error) {
+      throw new IncompleteCatalog(catalog);
+    }
+    return catalog;
   },
-  ["public-shop-catalog"],
+  ["public-shop-catalog-v4"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] },
 );
 
@@ -634,7 +673,14 @@ const getCachedPublicShopCatalog = unstable_cache(
  * Wrapped with React.cache() for per-request deduplication between ShopLayout and pages.
  */
 export const getPublicShopCatalog = cache(
-  async (): Promise<PublicShopCatalog> => getCachedPublicShopCatalog(),
+  async (): Promise<PublicShopCatalog> => {
+    try {
+      return await getCachedPublicShopCatalog();
+    } catch (error) {
+      if (!(error instanceof IncompleteCatalog)) throw error;
+      return { ...error.partial, incomplete: true };
+    }
+  },
 );
 
 const getCachedPublicShopContacts = unstable_cache(
@@ -652,7 +698,7 @@ const getCachedPublicShopContacts = unstable_cache(
 
     return parsePublicShopContacts(data ?? []);
   },
-  ["public-shop-contacts"],
+  ["public-shop-contacts-v3"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.settings] },
 );
 
@@ -666,27 +712,38 @@ export const getPublicShopContacts = cache(
 const getCachedPublicShopDeviceById = unstable_cache(
   async (id: string): Promise<PublicShopDevice | null> => {
     const supabase = createAdminClient();
-    const { data, error } = await supabase
-      .from("devices")
-      .select(PUBLIC_DEVICE_SELECT)
+    const query = () => supabase.from("devices");
+    const extended = await query()
+      .select(`${PUBLIC_DEVICE_SELECT}, public_condition, trade_in_enabled`)
       .eq("id", id)
       .eq("is_visible", true)
-      .eq("status", "in_stock")
+      .in("status", ["in_stock", "sold"])
       .maybeSingle();
+
+    const result = extended.error?.code === "42703" && extended.error.message.includes("trade_in_enabled")
+      ? await query().select(`${PUBLIC_DEVICE_SELECT}, public_condition`).eq("id", id)
+          .eq("is_visible", true).in("status", ["in_stock", "sold"]).maybeSingle()
+      : extended;
+    // Deploying the storefront before the nullable field must not break legacy cards.
+    const missingColumn = result.error?.code === "42703" && result.error.message.includes("public_condition");
+    const { data, error } = missingColumn
+      ? await query().select(PUBLIC_DEVICE_SELECT).eq("id", id)
+          .eq("is_visible", true).in("status", ["in_stock", "sold"]).maybeSingle()
+      : result;
 
     if (error) {
       console.error("Error in getPublicShopDeviceById:", error);
       return null;
     }
 
-    return data ? sanitizeShopDevice(data) : null;
+    return data && !isHeld(data.id, await readShopHolds(supabase)) ? sanitizeShopDevice(data) : null;
   },
-  ["public-shop-device-by-id"],
+  ["public-shop-device-by-id-v5"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] },
 );
 
 /**
- * Fetches a single visible in-stock device by ID using strict column whitelist projection.
+ * Fetches a single visible in-stock or sold device by ID using strict column whitelist projection.
  */
 export async function getPublicShopDeviceById(id: string): Promise<PublicShopDevice | null> {
   if (!UUID_REGEX.test(id)) {
@@ -712,7 +769,7 @@ const getCachedPublicShopAccessoryById = unstable_cache(
       return null;
     }
 
-    return data ? sanitizeShopAccessory(data) : null;
+    return data ? availableAccessory(sanitizeShopAccessory(data), await readShopHolds(supabase)) : null;
   },
   ["public-shop-accessory-by-id"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] },
@@ -755,9 +812,10 @@ const getCachedPublicShopCrossSellPool = unstable_cache(
       return [];
     }
 
-    return (data ?? []).map(sanitizeShopAccessory);
+    const holds = await readShopHolds(supabase);
+    return (data ?? []).map(row => availableAccessory(sanitizeShopAccessory(row), holds)).filter(item => item.stock > 0);
   },
-  ["public-shop-cross-sell-pool"],
+  ["public-shop-cross-sell-pool-v2"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] },
 );
 
@@ -805,9 +863,10 @@ const getCachedCompatibleDevicesPool = unstable_cache(
       return [];
     }
 
-    return (data ?? []).map(sanitizeShopDevice);
+    const holds = await readShopHolds(supabase);
+    return (data ?? []).filter(row => !isHeld(row.id, holds)).map(sanitizeShopDevice);
   },
-  ["public-shop-compatible-devices-pool"],
+  ["public-shop-compatible-devices-pool-v2"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] },
 );
 
@@ -817,6 +876,7 @@ const getCachedCompatibleDevicesPool = unstable_cache(
 export async function getAccessoryDetailCrossSells(
   accessory: PublicShopAccessory,
 ): Promise<{
+  replacement: PublicShopAccessory | null;
   complementaryAccessories: PublicShopAccessory[];
   compatibleDevices: PublicShopDevice[];
 }> {
@@ -828,6 +888,7 @@ export async function getAccessoryDetailCrossSells(
   ]);
 
   return {
+    replacement: accessory.stock < 1 ? selectReplacement(accessory, accessoriesPool) : null,
     complementaryAccessories: selectCrossSellForAccessory(
       accessory,
       accessoriesPool,
@@ -1016,13 +1077,10 @@ const getCachedPublicShopDeviceDiagnostic = unstable_cache(
       knox_status: sanitizeOptionalText(
         typeof sys.knoxWarrantyBit === "string" ? sys.knoxWarrantyBit : null
       ),
-      certificate_url: sanitizeOptionalHref(
-        typeof sys.certificateUrl === "string" ? sys.certificateUrl : null
-      ),
       results,
     };
   },
-  ["public-shop-device-diagnostic"],
+  ["public-shop-device-diagnostic-v2"],
   { revalidate: SHOP_CACHE_REVALIDATE_SECONDS, tags: [SHOP_CACHE_TAGS.catalog] }
 );
 

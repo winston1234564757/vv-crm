@@ -8,6 +8,7 @@ import {
   type SourceAccount,
 } from "@/components/ui/PaymentSourcePicker";
 import { createAccessory, updateAccessory } from "@/lib/actions/accessories";
+import { CompatibleModelsField } from "./CompatibleModelsField";
 import { Input } from "@/components/ui/Input";
 import { MerchandisingFields } from "@/components/forms/MerchandisingFields";
 import { accessoryType, optionsOf } from "@/lib/domain-labels";
@@ -310,12 +311,7 @@ export function AccessoryForm({
         {/* Модель телефону та діагональ — для чохлів і захисних стікол */}
         {(selectedType === "case" || selectedType === "screen_protector") && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Input
-              label="Модель телефону"
-              name="compatible_model"
-              placeholder="iPhone 15 Pro, Samsung S24 Ultra..."
-              defaultValue={accessory?.compatible_model ?? ""}
-            />
+            <CompatibleModelsField initial={accessory?.compatible_model} />
             {selectedType === "screen_protector" && (
               <Input
                 label="Діагональ екрана"

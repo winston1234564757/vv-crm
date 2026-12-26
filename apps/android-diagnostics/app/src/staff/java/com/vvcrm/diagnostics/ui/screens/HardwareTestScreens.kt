@@ -26,6 +26,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
@@ -696,12 +697,17 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
     var isPlugged by remember { mutableStateOf(false) }
     var plugged by remember { mutableStateOf("Очікування...") }
     var status by remember { mutableStateOf("—") }
-    var currentMa by remember { mutableIntStateOf(0) }
+    var socPct by remember { mutableIntStateOf(0) }
+    var currentMa by remember { mutableStateOf<Int?>(null) }
+    var currentSource by remember { mutableStateOf("") }
     var voltageMv by remember { mutableIntStateOf(0) }
-    var watts by remember { mutableDoubleStateOf(0.0) }
+    var busVoltageV by remember { mutableStateOf<Double?>(null) }
+    var negotiatedWatts by remember { mutableStateOf<Double?>(null) }
+    var protocolLabel by remember { mutableStateOf<String?>(null) }
+    var watts by remember { mutableStateOf<Double?>(null) }
     var maxChargingWatts by remember { mutableDoubleStateOf(0.0) }
     var maxChargingAmpsBatt by remember { mutableDoubleStateOf(0.0) }
-    var maxChargingAmpsUsb5V by remember { mutableDoubleStateOf(0.0) }
+    var maxChargingAmpsBus by remember { mutableDoubleStateOf(0.0) }
     var lastPluggedSource by remember { mutableStateOf("") }
     var wasCharging by remember { mutableStateOf(false) }
 
@@ -711,13 +717,23 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
                 val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val p = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
                 val st = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val lvl = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0
+                val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.coerceAtLeast(1) ?: 100
+                val pct = ((lvl * 100f) / scale).roundToInt()
                 val v = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.readRealtimeVoltageMv(context)
-                val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                val rawCurr = runCatching { bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrDefault(Long.MIN_VALUE)
-                val c = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.normalizeCurrentMa(rawCurr) ?: 0
 
                 val connected = p != 0
+                val isCharging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                val isDischarging = st == BatteryManager.BATTERY_STATUS_DISCHARGING
+                val currReading = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.readRealtimeCurrent(
+                    context = context,
+                    isChargingHint = connected && isCharging,
+                    isDischargingHint = !connected || isDischarging
+                )
+                val portTel = com.vvcrm.diagnostics.diagnostics.SystemInfoCollector.readChargingPortTelemetry(context, intent)
+
                 isPlugged = connected
+                socPct = pct
                 plugged = when (p) {
                     BatteryManager.BATTERY_PLUGGED_AC -> "AC (Мережевий блок)"
                     BatteryManager.BATTERY_PLUGGED_USB -> "USB (ПК / Павербанк)"
@@ -725,27 +741,37 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
                     else -> "Кабель не підключено (від АКБ)"
                 }
                 status = when {
-                    connected && st == BatteryManager.BATTERY_STATUS_FULL -> "Заряджено (100% • кабель підключено)"
-                    connected -> "Заряджається (від кабелю)"
-                    else -> "Розряджається (споживання системи)"
+                    connected && st == BatteryManager.BATTERY_STATUS_FULL -> "Заряджено (100% • живлення від порту)"
+                    connected && v >= 4280 && pct >= 90 -> "Заряджається • CV-фаза ($pct% — струм обмежено контролером)"
+                    connected && st == BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Підключено (без заряду банки • $pct%)"
+                    connected -> "Заряджається (від кабелю • $pct%)"
+                    else -> "Розряджається (споживання системи • $pct%)"
                 }
-                val w = (v / 1000.0) * (abs(c) / 1000.0)
-                val aBatt = abs(c) / 1000.0
-                // DC-DC buck converter inside phone steps ~5.0V USB down to ~4.0V battery with ~92% efficiency:
-                // I_usb_5V = (P_batt / 0.92) / 5.0V
-                val aUsb5v = (w / 0.92) / 5.0
+
+                val c = currReading.signedMa
+                val w = c?.let { (v / 1000.0) * (it / 1000.0) }
+                val effectiveBusV = portTel.busVoltageV ?: 5.0
+                // PMIC Power-Path feeds ~1.8W to active screen+SoC directly from USB while charging
+                val aBus = if (connected && w != null) {
+                    val pBattPos = w.coerceAtLeast(0.0)
+                    ((pBattPos + 1.8) / 0.91) / effectiveBusV
+                } else null
 
                 if (connected) {
                     wasCharging = true
                     lastPluggedSource = plugged
-                    if (w > maxChargingWatts) {
+                    if (w != null && w > maxChargingWatts) {
                         maxChargingWatts = w
-                        maxChargingAmpsBatt = aBatt
-                        maxChargingAmpsUsb5V = aUsb5v
+                        maxChargingAmpsBatt = (c ?: 0) / 1000.0
+                        maxChargingAmpsBus = aBus ?: 0.0
                     }
                 }
                 voltageMv = v
                 currentMa = c
+                currentSource = currReading.source
+                busVoltageV = portTel.busVoltageV
+                negotiatedWatts = portTel.negotiatedWatts
+                protocolLabel = portTel.protocolLabel
                 watts = w
             }
             delay(500)
@@ -757,47 +783,78 @@ fun ChargingTestScreen(onBack: () -> Unit, onResult: (TestStatus, String?) -> Un
         subtitle = "Підключіть кабель живлення та перевірте струм зарядки",
         onBack = onBack,
         onResult = { testStatus, details ->
-            val summary = if (wasCharging && maxChargingWatts > 0.1) {
-                "$lastPluggedSource • Пік: ${"%.1f".format(maxChargingWatts)} W (АКБ: +${"%.2f".format(maxChargingAmpsBatt)} A / USB 5V: ~${"%.2f".format(maxChargingAmpsUsb5V)} A)"
-            } else {
-                val amps = abs(currentMa) / 1000.0
-                val volts = voltageMv / 1000.0
-                "$plugged • Розряд: -${"%.2f".format(amps)} A (${"%.2f".format(watts)} W @ ${"%.2f".format(volts)} V)"
+            val summary = when {
+                wasCharging && maxChargingWatts > 0.1 ->
+                    "$lastPluggedSource • Пік: ${"%.1f".format(maxChargingWatts)} W (АКБ: +${"%.2f".format(maxChargingAmpsBatt)} A / Лінія: ~${"%.2f".format(maxChargingAmpsBus)} A)"
+                wasCharging && negotiatedWatts != null ->
+                    "$lastPluggedSource • Порт узгоджено: ${"%.1f".format(negotiatedWatts)} W (HAL не віддає струм)"
+                wasCharging ->
+                    "$lastPluggedSource • $status (датчик струму: $currentSource)"
+                else -> {
+                    val amps = currentMa?.let { abs(it) / 1000.0 }
+                    val volts = voltageMv / 1000.0
+                    if (amps != null && watts != null) {
+                        "$plugged • Розряд: -${"%.2f".format(amps)} A (${"%.2f".format(abs(watts!!))} W @ ${"%.2f".format(volts)} V)"
+                    } else {
+                        "$plugged • Напруга: ${"%.2f".format(volts)} V (струм: $currentSource)"
+                    }
+                }
             }
             onResult(testStatus, details ?: summary)
         }
     ) {
-        val absAmps = abs(currentMa) / 1000.0
-        val signedAmpsText = if (isPlugged) "+${"%.2f".format(absAmps)} A" else "-${"%.2f".format(absAmps)} A"
         val volts = voltageMv / 1000.0
-        val usb5vAmps = (watts / 0.92) / 5.0
+        val effectiveBusV = busVoltageV ?: 5.0
+        val currVal = currentMa
+        val wattsVal = watts
+        val usbBusAmps = if (isPlugged && wattsVal != null) {
+            ((wattsVal.coerceAtLeast(0.0) + 1.8) / 0.91) / effectiveBusV
+        } else null
+
+        val signedAmpsText = when {
+            currVal == null -> "Недоступно ($currentSource)"
+            currVal > 0 -> "+${"%.2f".format(currVal / 1000.0)} A ($currentSource)"
+            currVal < 0 -> "-${"%.2f".format(abs(currVal) / 1000.0)} A${if (isPlugged) " (розряд попри кабель!)" else ""} ($currentSource)"
+            else -> "0.00 A ($currentSource)"
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SensorCard("Джерело живлення", plugged)
             SensorCard("Режим роботи", status)
+            if (isPlugged && (negotiatedWatts != null || protocolLabel != null)) {
+                val portInfo = buildString {
+                    negotiatedWatts?.let { append("${"%.1f".format(it)} W макс.") }
+                    if (!protocolLabel.isNullOrBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(protocolLabel)
+                    }
+                }
+                SensorCard("Протокол / Порт (USB-C / PD)", portInfo)
+            }
             SensorCard(
                 if (isPlugged) "Струм на банці АКБ (~${"%.1f".format(volts)}V)" else "Струм розряду АКБ",
                 signedAmpsText
             )
-            if (isPlugged) {
+            if (isPlugged && usbBusAmps != null) {
                 SensorCard(
-                    "Еквівалент на USB-тестері (5V лінія)",
-                    "~${"%.2f".format(usb5vAmps)} A (DC-DC понижує 5V → ${"%.2f".format(volts)}V)"
+                    "Оцінка на USB-тестері (${"%.1f".format(effectiveBusV)}V лінія)",
+                    "~${"%.2f".format(usbBusAmps)} A (АКБ + ~1.8W екран через DC-DC)"
                 )
             }
             SensorCard("Напруга на банці АКБ", "${"%.2f".format(volts)} V ($voltageMv mV)")
             SensorCard(
-                if (isPlugged) "Потужність зарядки" else "Потужність споживання (розряд)",
-                if (isPlugged) {
-                    "${"%.2f".format(watts)} W ${if (watts >= 12.0) "• Швидка зарядка" else ""}"
-                } else {
-                    "-${"%.2f".format(watts)} W (робота екрана та системи)"
+                if (isPlugged) "Потужність на банці АКБ" else "Потужність споживання (розряд)",
+                when {
+                    wattsVal == null -> if (isPlugged && negotiatedWatts != null) "Недоступно в HAL (Порт: ${"%.1f".format(negotiatedWatts)} W)" else "Недоступно ($currentSource)"
+                    isPlugged && wattsVal < 0 -> "-${"%.2f".format(abs(wattsVal))} W (зарядник слабший за навантаження!)"
+                    isPlugged -> "+${"%.2f".format(wattsVal)} W ${if (wattsVal >= 12.0) "• Швидка зарядка" else ""}"
+                    else -> "-${"%.2f".format(abs(wattsVal))} W (робота екрана та системи)"
                 }
             )
             if (wasCharging && maxChargingWatts > 0.1) {
                 SensorCard(
                     "Зафіксований пік зарядки",
-                    "${"%.2f".format(maxChargingWatts)} W (АКБ: +${"%.2f".format(maxChargingAmpsBatt)} A • Тестер 5V: ~${"%.2f".format(maxChargingAmpsUsb5V)} A)"
+                    "${"%.2f".format(maxChargingWatts)} W (АКБ: +${"%.2f".format(maxChargingAmpsBatt)} A • Лінія: ~${"%.2f".format(maxChargingAmpsBus)} A)"
                 )
             }
         }

@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { clearDesktopSessionCookie } from "@/lib/utils/desktop-session";
 import { IconLogout, IconChevron, IconEye } from "./icons";
+import { StaffNotificationBell } from "@/components/notifications/StaffNotificationsProvider";
 import { MobiMarketLogo } from "@/components/shop/MobiMarketLogo";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -72,7 +73,11 @@ export default function AdminSidebar({ role }: { role: UserRole | null }) {
         </span>
       </div>
 
-      <nav className="flex-1 space-y-1 px-2.5 pt-3 overflow-y-auto">
+      <div className="px-2.5 pt-2.5">
+        <StaffNotificationBell variant="sidebar" />
+      </div>
+
+      <nav className="flex-1 space-y-1 px-2.5 pt-2 overflow-y-auto">
         {groups.map((group) => {
           const isActiveGroup = activeGroup?.id === group.id;
 
@@ -226,18 +231,21 @@ export default function AdminSidebar({ role }: { role: UserRole | null }) {
             CRM
           </span>
         </Link>
-        <Link
-          href="/shop"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-press inline-flex items-center gap-1.5 rounded-full bg-[#0B1D6B] py-1 pl-3 pr-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1338BE]"
-        >
-          <span className="inline-flex text-[#93C901]"><IconEye size={13} /></span>
-          <span>Вітрина</span>
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#93C901] text-[10px] font-bold text-[#0B1220]">
-            ↗
-          </span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <StaffNotificationBell variant="compact" />
+          <Link
+            href="/shop"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-press inline-flex items-center gap-1.5 rounded-full bg-[#0B1D6B] py-1 pl-3 pr-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1338BE]"
+          >
+            <span className="inline-flex text-[#93C901]"><IconEye size={13} /></span>
+            <span>Вітрина</span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#93C901] text-[10px] font-bold text-[#0B1220]">
+              ↗
+            </span>
+          </Link>
+        </div>
       </div>
     </>
   );

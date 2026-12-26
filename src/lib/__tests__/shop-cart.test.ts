@@ -262,7 +262,7 @@ describe("shop-cart pure domain logic", () => {
       item_type: "device",
       item_id: "d-100",
       title: "Apple iPhone 14",
-      subtitle: "128GB · Midnight · Grade A (Ідеальний)",
+      subtitle: "128 GB · Midnight · Ідеальний стан",
       price: 22500,
       max_quantity: 1,
       photo_url: "https://example.supabase.co/storage/v1/object/public/shop/14.jpg",

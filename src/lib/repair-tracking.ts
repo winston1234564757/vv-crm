@@ -2,7 +2,7 @@ import { labelOf, repairStatusPublic } from "@/lib/domain-labels";
 
 export type TrackLookupTarget =
   | { kind: "empty" }
-  | { kind: "phone"; phoneLast9: string }
+  | { kind: "receipt"; token: string }
   | { kind: "order_token"; token: string }
   | { kind: "repair_token"; token: string };
 
@@ -23,6 +23,34 @@ export function getReceiptTrackingCandidates(rawToken: string): string[] {
     candidates.add(clean.padStart(4, "0"));
   }
   return Array.from(candidates);
+}
+
+export function isCareRepairToken(value: string): boolean {
+  return /^r[A-Za-z0-9_-]{9,127}$/.test(value);
+}
+
+export function getCareRepairPath(token: string): string {
+  return `/care/repair/${encodeURIComponent(token)}`;
+}
+
+export function parseCareRepairLink(value: string): string | null {
+  const input = value.trim();
+  if (isCareRepairToken(input)) return input;
+
+  try {
+    const url = new URL(input);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    const token = parts.at(-1);
+    const route = parts.slice(0, -1).join("/");
+    if ((route === "care/repair" || route === "track") && token && isCareRepairToken(token)) {
+      return token;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 export type RepairStepKey =
@@ -50,37 +78,33 @@ export const REPAIR_TRACKING_FLOW: readonly RepairStepKey[] = [
   "handed_over",
 ] as const;
 
-/**
- * Класифікує введений користувачем рядок у `/track` або `/track/[token]`:
- * - телефон (мінімум 9 цифр, без літер) -> останні 9 цифр для пошуку
- * - токен замовлення (`o...`)
- * - секретний публічний токен ремонту (`r...` або інший незгадуваний токен)
- */
+// Return only local identifiers, never a submitted URL or a phone number.
 export function parseTrackLookupQuery(rawInput: string): TrackLookupTarget {
-  const trimmed = rawInput.trim();
-  if (!trimmed) {
-    return { kind: "empty" };
+  let value = rawInput.trim().replace(/^[#№]\s*/, "");
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const path = new URL(value).pathname;
+      const match = /^\/(?:track|care\/repair)\/([^/]+)\/?$/.exec(path);
+      if (!match || (path.startsWith("/care/") && !isCareRepairToken(match[1]))) return { kind: "empty" };
+      value = match[1];
+    } catch {
+      return { kind: "empty" };
+    }
   }
+  if (/^\d{1,6}$/.test(value)) return { kind: "receipt", token: value };
+  if (isCareRepairToken(value)) return { kind: "repair_token", token: value };
+  if (/^o[A-Za-z0-9_-]{9,127}$/.test(value)) return { kind: "order_token", token: value };
+  return { kind: "empty" };
+}
 
-  const withoutHash = trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed;
-  if (!withoutHash) {
-    return { kind: "empty" };
-  }
+export function maskRepairOwner(name: string): string {
+  const initial = name.trim().match(/^\p{L}/u)?.[0];
+  return initial ? initial + "•••" : "•••";
+}
 
-  const isPhoneShape = /^\+?[\d\s\-()]+$/.test(withoutHash);
-  const digits = withoutHash.replace(/\D/g, "");
-  if (isPhoneShape && digits.length >= 9) {
-    return {
-      kind: "phone",
-      phoneLast9: digits.slice(-9),
-    };
-  }
-
-  if (withoutHash.startsWith("o")) {
-    return { kind: "order_token", token: withoutHash };
-  }
-
-  return { kind: "repair_token", token: withoutHash };
+export function maskRepairSerial(serial: string): string {
+  const clean = serial.replace(/[^a-z0-9]/gi, "");
+  return clean.length > 4 ? "•••• " + clean.slice(-4) : "••••";
 }
 
 /**

@@ -22,9 +22,11 @@ import { uah } from "@/lib/utils/money";
 import { BannersTab } from "./components/BannersTab";
 import { BundlesTab } from "./components/BundlesTab";
 import { PromosTab } from "./components/PromosTab";
+import { Care365Tab } from "./components/Care365Tab";
+import { ReviewsTab } from "./components/ReviewsTab";
 import { TradeInTab } from "./components/TradeInTab";
 
-export type StorefrontTabKey = "banners" | "promos" | "bundles" | "trade-in";
+export type StorefrontTabKey = "banners" | "promos" | "bundles" | "trade-in" | "reviews" | "care";
 
 const LAST_NONZERO_THRESHOLD_FALLBACK = 3000;
 
@@ -118,8 +120,10 @@ export function StorefrontAdminClient({
         icon: <IconRepair size={15} />,
         count: newTradeInCount,
       },
+      {value:"care",label:"Care 365+"},
+      {value:"reviews",label:"Відгуки",count:initialData.reviews?.filter(row=>row.visible).length},
     ],
-    [banners.length, promotions.length, bundles.length, newTradeInCount],
+    [initialData.reviews,banners.length, promotions.length, bundles.length, newTradeInCount],
   );
 
   const handleSaveShippingThreshold = async (
@@ -206,7 +210,7 @@ export function StorefrontAdminClient({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-ink">
-                  Поріг безкоштовної доставки НП
+                  Поріг безкоштовної доставки
                 </h2>
                 <Badge tone={savedThreshold > 0 ? "success" : "neutral"} dot>
                   {savedThreshold > 0
@@ -215,8 +219,7 @@ export function StorefrontAdminClient({
                 </Badge>
               </div>
               <p className="text-xs text-muted">
-                Прогрес-бар у кошику автоматично показує, скільки залишилось до
-                безкоштовної доставки Новою Поштою.
+                Поріг діє після знижок для Нової пошти й кур’єра по Березівці. Без акції доставка по місту коштує 100 грн.
               </p>
             </div>
           </div>
@@ -338,9 +341,12 @@ export function StorefrontAdminClient({
           />
         )}
 
+        {activeTab === "care" && <Care365Tab />}
+        {activeTab === "reviews" && <ReviewsTab rows={initialData.reviews} />}
         {activeTab === "trade-in" && (
           <TradeInTab
             requests={tradeInRequests}
+            options={initialData.exchangeOptions}
             onRequestsChange={setTradeInRequests}
             onRefresh={handleRefresh}
           />
