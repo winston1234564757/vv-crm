@@ -1,0 +1,346 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { ZodError } from 'zod';
+import type { ActionResult } from '@/components/life/tasks/types';
+import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
+import { requireLifePageUser } from '@/lib/life/auth';
+import { dateInTimeZone, zonedLocalInputToUtcIso } from '@/lib/life/domain/dates';
+import type { RecurrenceFreq, RecurrenceRule } from '@/lib/life/domain/recurrence';
+import {
+  createProject,
+  deleteProject,
+  updateProject,
+  type ProjectCreateInput,
+  type ProjectUpdateInput,
+} from '@/lib/life/services/projects';
+import { getOrCreateSettings } from '@/lib/life/services/settings';
+import {
+  createTask,
+  deleteTask,
+  updateTask,
+  type TaskCreateInput,
+  type TaskUpdateInput,
+} from '@/lib/life/services/tasks';
+import { idSchema, taskStatusSchema } from '@/lib/life/validation/tasks';
+
+const VALIDATION_ERROR_MESSAGE = 'Перевірте заповнені поля';
+const UNEXPECTED_ERROR_MESSAGE = 'Не вдалося виконати дію. Спробуйте ще раз';
+const INVALID_ID_MESSAGE = 'Некоректний ідентифікатор';
+const INVALID_DATE_TIME_MESSAGE = 'Некоректна дата й час';
+const RECURRENCE_FREQS: readonly RecurrenceFreq[] = ['daily', 'weekly', 'monthly', 'yearly'];
+
+function fieldString(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
+
+function hasField(formData: FormData, key: string): boolean {
+  return formData.has(key);
+}
+
+function parseUuid(raw: string): string | null {
+  const parsed = idSchema.safeParse(raw.trim());
+  return parsed.success ? parsed.data : null;
+}
+
+function invalidIdResult(): ActionResult {
+  return { ok: false, error: INVALID_ID_MESSAGE, fieldErrors: { id: INVALID_ID_MESSAGE } };
+}
+
+/** Maps nested schema paths (e.g. recurrence_rule.freq) to the form input names used by the UI. */
+function mapFieldErrors(fieldErrors: Record<string, string>): Record<string, string> {
+  const mapped: Record<string, string> = {};
+  for (const [key, message] of Object.entries(fieldErrors)) {
+    let target = key;
+    if (key === 'recurrence_rule.freq' || key === 'recurrence_rule') target = 'recurrence_freq';
+    else if (key === 'recurrence_rule.interval') target = 'recurrence_interval';
+    if (!mapped[target]) mapped[target] = message;
+  }
+  return mapped;
+}
+
+function toActionResult(error: unknown): ActionResult {
+  if (error instanceof LifeApiError) {
+    return {
+      ok: false,
+      error: error.message,
+      ...(error.fieldErrors ? { fieldErrors: mapFieldErrors(error.fieldErrors) } : {}),
+    };
+  }
+  if (error instanceof ZodError) {
+    return { ok: false, error: VALIDATION_ERROR_MESSAGE, fieldErrors: mapFieldErrors(zodFieldErrors(error)) };
+  }
+  console.error('[life-actions] unexpected error', error);
+  return { ok: false, error: UNEXPECTED_ERROR_MESSAGE };
+}
+
+function revalidateTaskPaths(taskId?: string): void {
+  revalidatePath('/life');
+  revalidatePath('/life/tasks');
+  if (taskId) revalidatePath(`/life/tasks/${taskId}`);
+}
+
+function revalidateProjectPaths(): void {
+  revalidatePath('/life');
+  revalidatePath('/life/tasks');
+}
+
+/** Converts an HTML datetime-local value in the profile timezone to UTC ISO; '' -> null, invalid -> error. */
+function parseZonedTime(
+  formData: FormData,
+  key: string,
+  timezone: string,
+  fieldErrors: Record<string, string>,
+): string | null {
+  const raw = fieldString(formData, key).trim();
+  if (raw === '') return null;
+  // Some browsers include seconds in datetime-local values; the domain helper accepts YYYY-MM-DDTHH:mm.
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(raw);
+  const normalized = match ? match[1] : raw;
+  const iso = zonedLocalInputToUtcIso(normalized, timezone);
+  if (iso === null) {
+    fieldErrors[key] = INVALID_DATE_TIME_MESSAGE;
+    return null;
+  }
+  return iso;
+}
+
+/**
+ * Builds recurrence_rule from recurrence_freq + recurrence_interval.
+ * Empty freq -> null (no recurrence / stop recurrence).
+ */
+function parseRecurrence(
+  formData: FormData,
+  fieldErrors: Record<string, string>,
+): RecurrenceRule | null {
+  const freqRaw = fieldString(formData, 'recurrence_freq').trim();
+  if (freqRaw === '') return null;
+
+  const freq = RECURRENCE_FREQS.find((item) => item === freqRaw);
+  if (!freq) {
+    fieldErrors.recurrence_freq = 'Некоректна частота повторення';
+    return null;
+  }
+
+  const intervalRaw = fieldString(formData, 'recurrence_interval').trim();
+  const interval = intervalRaw === '' ? Number.NaN : Number(intervalRaw);
+  if (!Number.isInteger(interval) || interval < 1 || interval > 99) {
+    fieldErrors.recurrence_interval = 'Інтервал від 1 до 99';
+    return null;
+  }
+  return { freq, interval };
+}
+
+type ParsedCreateTask = { ok: true; input: TaskCreateInput } | { ok: false; result: ActionResult };
+type ParsedUpdateTask = { ok: true; input: TaskUpdateInput } | { ok: false; result: ActionResult };
+
+function parseTaskForm(formData: FormData, timezone: string, mode: 'create'): ParsedCreateTask;
+function parseTaskForm(formData: FormData, timezone: string, mode: 'update'): ParsedUpdateTask;
+function parseTaskForm(
+  formData: FormData,
+  timezone: string,
+  mode: 'create' | 'update',
+): ParsedCreateTask | ParsedUpdateTask {
+  const fieldErrors: Record<string, string> = {};
+
+  const id = fieldString(formData, 'id').trim();
+  const title = fieldString(formData, 'title');
+  const notes = fieldString(formData, 'notes');
+  const projectIdRaw = fieldString(formData, 'project_id').trim();
+  const parentIdRaw = fieldString(formData, 'parent_task_id').trim();
+  const priorityRaw = fieldString(formData, 'priority').trim();
+  const dueDateRaw = fieldString(formData, 'due_date').trim();
+  const sortRaw = fieldString(formData, 'sort_order').trim();
+
+  const remindAt = parseZonedTime(formData, 'remind_at', timezone, fieldErrors);
+  const scheduledStart = parseZonedTime(formData, 'scheduled_start', timezone, fieldErrors);
+  const scheduledEnd = parseZonedTime(formData, 'scheduled_end', timezone, fieldErrors);
+  const recurrenceRule = parseRecurrence(formData, fieldErrors);
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, result: { ok: false, error: VALIDATION_ERROR_MESSAGE, fieldErrors } };
+  }
+
+  if (mode === 'create') {
+    const input: TaskCreateInput = {
+      id,
+      title,
+      project_id: projectIdRaw === '' ? null : projectIdRaw,
+      parent_task_id: parentIdRaw === '' ? null : parentIdRaw,
+      due_date: dueDateRaw === '' ? null : dueDateRaw,
+      remind_at: remindAt,
+      scheduled_start: scheduledStart,
+      scheduled_end: scheduledEnd,
+      recurrence_rule: recurrenceRule,
+    };
+    if (hasField(formData, 'notes') && notes !== '') input.notes = notes;
+    if (priorityRaw !== '') input.priority = Number(priorityRaw);
+    if (sortRaw !== '') input.sort_order = Number(sortRaw);
+    return { ok: true, input };
+  }
+
+  // Always present: an empty recurrence_freq stops the series (clears recurrence_rule + anchor).
+  const input: TaskUpdateInput = { recurrence_rule: recurrenceRule };
+  if (hasField(formData, 'title')) input.title = title;
+  if (hasField(formData, 'notes')) input.notes = notes === '' ? null : notes;
+  if (hasField(formData, 'project_id')) input.project_id = projectIdRaw === '' ? null : projectIdRaw;
+  if (hasField(formData, 'parent_task_id')) input.parent_task_id = parentIdRaw === '' ? null : parentIdRaw;
+  if (hasField(formData, 'priority') && priorityRaw !== '') input.priority = Number(priorityRaw);
+  if (hasField(formData, 'status')) {
+    const statusRaw = fieldString(formData, 'status').trim();
+    if (statusRaw !== '') input.status = statusRaw as TaskUpdateInput['status'];
+  }
+  if (hasField(formData, 'due_date')) input.due_date = dueDateRaw === '' ? null : dueDateRaw;
+  if (hasField(formData, 'remind_at')) input.remind_at = remindAt;
+  if (hasField(formData, 'scheduled_start')) input.scheduled_start = scheduledStart;
+  if (hasField(formData, 'scheduled_end')) input.scheduled_end = scheduledEnd;
+  if (hasField(formData, 'sort_order') && sortRaw !== '') input.sort_order = Number(sortRaw);
+  return { ok: true, input };
+}
+
+export async function createTaskAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const parsed = parseTaskForm(formData, settings.timezone, 'create');
+    if (!parsed.ok) return parsed.result;
+    const { task } = await createTask(supabase, user.id, parsed.input);
+    revalidateTaskPaths(task.id);
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+/** Quick add from Today: due_date defaults to the profile's current date so the task lands in «На сьогодні». */
+export async function createQuickTaskAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const title = fieldString(formData, 'title');
+    const today = dateInTimeZone(settings.timezone);
+    const { task } = await createTask(supabase, user.id, { id, title, due_date: today });
+    revalidateTaskPaths(task.id);
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function updateTaskAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const parsed = parseTaskForm(formData, settings.timezone, 'update');
+    if (!parsed.ok) return parsed.result;
+    const { task } = await updateTask(supabase, user.id, id, parsed.input);
+    revalidateTaskPaths(id);
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function setTaskStatusAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const status = taskStatusSchema.safeParse(fieldString(formData, 'status'));
+    if (!status.success) {
+      return { ok: false, error: 'Некоректний статус задачі', fieldErrors: { status: 'Некоректний статус задачі' } };
+    }
+    const { task } = await updateTask(supabase, user.id, id, { status: status.data });
+    revalidateTaskPaths(id);
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function deleteTaskAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    await deleteTask(supabase, user.id, id);
+    revalidateTaskPaths(id);
+    return { ok: true, taskId: id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function createProjectAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const colorRaw = fieldString(formData, 'color').trim();
+    const sortRaw = fieldString(formData, 'sort_order').trim();
+    const input: ProjectCreateInput = {
+      id,
+      name: fieldString(formData, 'name'),
+      color: colorRaw === '' ? null : colorRaw,
+      sort_order: sortRaw === '' ? 0 : Number(sortRaw),
+    };
+    await createProject(supabase, user.id, input);
+    revalidateProjectPaths();
+    return { ok: true };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function updateProjectAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const input: ProjectUpdateInput = {};
+    if (hasField(formData, 'name')) input.name = fieldString(formData, 'name');
+    if (hasField(formData, 'color')) {
+      const colorRaw = fieldString(formData, 'color').trim();
+      input.color = colorRaw === '' ? null : colorRaw;
+    }
+    if (hasField(formData, 'sort_order')) {
+      const sortRaw = fieldString(formData, 'sort_order').trim();
+      if (sortRaw !== '') input.sort_order = Number(sortRaw);
+    }
+    if (hasField(formData, 'archived')) {
+      const archivedRaw = fieldString(formData, 'archived').trim();
+      if (archivedRaw === 'true') input.archived = true;
+      else if (archivedRaw === 'false') input.archived = false;
+      else if (archivedRaw !== '') {
+        return {
+          ok: false,
+          error: 'Некоректне значення архіву',
+          fieldErrors: { archived: 'Некоректне значення архіву' },
+        };
+      }
+    }
+    await updateProject(supabase, user.id, id, input);
+    revalidateProjectPaths();
+    return { ok: true };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+export async function deleteProjectAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    await deleteProject(supabase, user.id, id);
+    revalidateProjectPaths();
+    return { ok: true };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
