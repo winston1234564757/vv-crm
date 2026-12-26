@@ -1,10 +1,26 @@
-const CACHE = 'life-os-shell-v1';
+const CACHE = 'life-os-shell-v2';
 const SHELL = [
   '/life/manifest.webmanifest',
   '/life/icons/icon-192.png',
   '/life/icons/icon-512.png',
   '/life/icons/icon-maskable-512.png',
 ];
+
+const OFFLINE_HTML = `<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Немає зʼєднання · Life OS</title>
+</head>
+<body>
+  <main>
+    <h1>Немає зʼєднання з сервером</h1>
+    <p>Перевірте інтернет і спробуйте ще раз. Дані у вебі офлайн не зберігаються.</p>
+    <form method="get"><button type="submit">Повторити</button></form>
+  </main>
+</body>
+</html>`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
@@ -28,14 +44,18 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (req.mode === 'navigate') {
+    // Never cache or serve cached authenticated HTML pages; offline is user-independent.
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-          return res;
-        })
-        .catch(async () => (await caches.match(req)) || (await caches.match('/life')) || new Response('Офлайн', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
+      fetch(req).catch(
+        () =>
+          new Response(OFFLINE_HTML, {
+            status: 503,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-store',
+            },
+          })
+      )
     );
     return;
   }
@@ -50,8 +70,10 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((cache) => cache.put(req, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
+        }
         return res;
       });
     })

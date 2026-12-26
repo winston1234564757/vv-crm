@@ -6,6 +6,7 @@ import com.vvcrm.lifeos.data.DataEnvelope
 import com.vvcrm.lifeos.data.LifeBootstrapResponse
 import com.vvcrm.lifeos.data.LifeSession
 import com.vvcrm.lifeos.data.LifeTodayResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
@@ -20,7 +21,7 @@ import java.net.URL
 sealed class ApiResult<out T> {
     data class Success<T>(val value: T) : ApiResult<T>()
     data class Error(val code: String, val message: String, val httpStatus: Int = 0) : ApiResult<Nothing>() {
-        val isNetwork: Boolean get() = httpStatus == 0
+        val isNetwork: Boolean get() = code == "NETWORK"
     }
 }
 
@@ -109,6 +110,8 @@ class LifeApiClient(
                     httpStatus = code,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             ApiResult.Error("NETWORK", "Немає зв'язку з сервером", 0)
         } finally {

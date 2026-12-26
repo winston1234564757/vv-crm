@@ -21,8 +21,9 @@
 ## Веб
 - Локально: `npm run dev` (webpack) → `http://localhost:3000/life` → редірект на `/life/login`.
 - Білд: `npm run build`; тести: `npm test`.
-- PWA: `/life/manifest.webmanifest`, `/life/sw.js` (scope `/life`); service worker реєструється лише в production-білді.
-  API і RSC-запити не кешуються; офлайн-запис у вебі не підтримується.
+- PWA: `/life/manifest.webmanifest`, `/life/sw.js` (scope `/life/`); service worker реєструється лише в production-білді.
+  Кешуються лише статичні файли (`/_next/static/*`, іконки, маніфест) і лише успішні відповіді; HTML-навігація та API не кешуються.
+  Офлайн у вебі показується статична сторінка з кнопкою «Повторити»; офлайн-дані у вебі не зберігаються, запис не підтримується.
 
 ## Android
 - Проєкт: `apps/life-os`; `local.properties` (не комітити):

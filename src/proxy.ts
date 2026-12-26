@@ -10,14 +10,6 @@ import {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (pathname.startsWith("/track/") || pathname === "/care" || pathname.startsWith("/care/") || pathname.startsWith("/api/client/")) {
-    const response = NextResponse.next();
-    response.headers.set("Cache-Control", "private, no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
-    response.headers.set("X-Robots-Tag", "noindex, nofollow");
-    return response;
-  }
-
   // Life OS auth API enforces its own allowlist and returns JSON errors (401/403).
   if (pathname.startsWith("/api/life/auth/")) {
     return NextResponse.next();
