@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -78,13 +79,37 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 val context = LocalContext.current
+                var isUnlocked by rememberSaveable { mutableStateOf(false) }
+
+                if (!isUnlocked) {
+                    StaffPinLockScreen(onUnlocked = { isUnlocked = true })
+                    return@VVDiagnosticsTheme
+                }
+
+                val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+                val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+                var enteredOffline by rememberSaveable { mutableStateOf(false) }
+                var enteredWithSession by remember { mutableStateOf(false) }
+                LaunchedEffect(signedIn) {
+                    if (signedIn) enteredWithSession = true
+                }
+
+                if (!signedIn && !enteredWithSession && !enteredOffline) {
+                    StaffCrmEntryScreen(
+                        syncState = syncState,
+                        onSignIn = viewModel::signIn,
+                        onContinueOffline = { enteredOffline = true },
+                    )
+                    return@VVDiagnosticsTheme
+                }
+
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
                 ) {
                     viewModel.refreshSystemInfo()
                 }
 
-                LaunchedEffect(Unit) {
+                LaunchedEffect(isUnlocked) {
                     val required = buildList {
                         add(Manifest.permission.CAMERA)
                         add(Manifest.permission.RECORD_AUDIO)
@@ -182,8 +207,12 @@ class MainActivity : FragmentActivity() {
                             initialInfo = systemInfo,
                             onApplyHealthPct = { pct ->
                                 viewModel.updateBatteryHealthPct(pct.toString())
+                                viewModel.refreshSystemInfo()
                             },
-                            onBack = { navController.popBackStack() }
+                            onBack = {
+                                viewModel.refreshSystemInfo()
+                                navController.popBackStack()
+                            }
                         )
                     }
                 }

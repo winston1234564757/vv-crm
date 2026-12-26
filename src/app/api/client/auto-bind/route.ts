@@ -1,40 +1,107 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { enforceRateLimit, getClientIp } from "@/lib/client-passport";
-import { parseError } from "@/lib/utils/errors";
+import {
+  buildClientPassportPayload,
+  checkAppVersion,
+  enforceRateLimit,
+  getClientIp,
+  CareAccessError,
+  issueOrLoadRepairPassport,
+  PRIVATE_NO_STORE_HEADERS,
+  READY_REPAIR_STATUSES,
+  resolveRepairForCare,
+  verifiedStockBinding,
+} from "@/lib/client-passport";
 
 const autoBindSchema = z.object({
-  brand: z.string().trim().min(1).max(64),
-  model: z.string().trim().min(1).max(100),
   installation_id: z.string().trim().min(8).max(128),
-  device_id: z.string().uuid().optional(),
+  care_mode: z.enum(["sale", "repair"]).optional().default("sale"),
+  repair_number: z.string().trim().max(512).optional().nullable(),
+  phone_last4: z.string().trim().max(16).optional().nullable(),
   imei: z.string().trim().max(32).optional().nullable(),
 });
 
-function matchesPhone(
-  deviceBrand: string | null,
-  deviceModel: string | null,
-  phoneBrand: string,
-  phoneModel: string
-): boolean {
-  const b = (deviceBrand ?? "").toLowerCase();
-  const m = (deviceModel ?? "").toLowerCase();
-  const tb = phoneBrand.toLowerCase();
-  const tm = phoneModel.toLowerCase();
-  const tokens = tm.split(/[\s\-_]+/).filter((t) => t.length >= 2);
+async function respondWithRepairMatch(
+  request: NextRequest,
+  admin: ReturnType<typeof createAdminClient>,
+  repair: {
+    id: string;
+    tracking_token: string | null;
+    public_token: string;
+    device_name: string;
+    device_imei: string | null;
+    inventory_device_id: string | null;
+    issue: string;
+    status: string;
+    price: number;
+    warranty_months: number;
+    completed_at: string | null;
+    updated_at: string;
+    created_at: string;
+  },
+  installationId: string
+) {
+  if (READY_REPAIR_STATUSES.has(repair.status)) {
+    const { sessionToken, passport } = await issueOrLoadRepairPassport(
+      admin,
+      repair,
+      installationId
+    );
+    const versionInfo = checkAppVersion(request);
+    const payload = await buildClientPassportPayload(admin, passport, versionInfo);
+    return NextResponse.json({
+      state: "repair_ready",
+      repair: {
+        id: repair.id,
+        tracking_token: repair.tracking_token,
+        device_name: repair.device_name,
+        device_imei: repair.device_imei,
+        issue: repair.issue,
+        status: repair.status,
+        price: repair.price,
+        warranty_months: repair.warranty_months,
+      },
+      session_token: sessionToken,
+      passport: payload,
+    }, { headers: PRIVATE_NO_STORE_HEADERS });
+  }
 
-  const brandOk = !tb || !b || b.includes(tb) || tb.includes(b);
-  const modelOk =
-    m.includes(tm) || tm.includes(m) || tokens.some((tok) => m.includes(tok));
-  return brandOk && modelOk;
+  const { error: clearErr } = await admin
+    .from("repairs")
+    .update({ care_installation_id: null })
+    .eq("care_installation_id", installationId)
+    .neq("id", repair.id);
+  if (clearErr) throw clearErr;
+
+  const { error } = await admin
+    .from("repairs")
+    .update({ care_installation_id: installationId })
+    .eq("id", repair.id)
+    .neq("status", "cancelled");
+  if (error) throw error;
+
+  return NextResponse.json({
+    state: "repair_in_progress",
+    repair: {
+      id: repair.id,
+      tracking_token: repair.tracking_token,
+      device_name: repair.device_name,
+      device_imei: repair.device_imei,
+      issue: repair.issue,
+      status: repair.status,
+      price: repair.price,
+      warranty_months: repair.warranty_months,
+    },
+    repairs: [],
+  });
 }
 
 export async function POST(request: NextRequest) {
   try {
     const admin = createAdminClient();
     const ip = getClientIp(request);
-    const allowed = await enforceRateLimit(admin, `client_autobind:${ip}`, 20, 60);
+    const allowed = await enforceRateLimit(admin, `client_autobind:${ip}`, 25, 60);
     if (!allowed) {
       return NextResponse.json(
         { error: "Забагато запитів. Спробуйте за хвилину." },
@@ -42,100 +109,90 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = autoBindSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Некоректні дані пристрою." }, { status: 400 });
     }
 
-    const { brand, model, installation_id, device_id, imei } = parsed.data;
+    const { installation_id, care_mode, repair_number, phone_last4, imei } =
+      parsed.data;
 
-    // 1. If user explicitly picked a device_id or scanned IMEI from the matching list
-    if (device_id || (imei && imei.trim().length >= 8)) {
-      let q = admin
-        .from("devices")
-        .select("id, brand, model, color, ram, storage, imei, price, warranty_months, status")
-        .eq("status", "in_stock");
+    // ───────────────────────────────────────────────────────────────────────────
+    // MODE: REPAIR (Phones after or during service)
+    // ───────────────────────────────────────────────────────────────────────────
+    if (care_mode === "repair") {
+      if (!repair_number?.trim()) return NextResponse.json({ state: "not_found" });
 
-      if (device_id) {
-        q = q.eq("id", device_id);
-      } else if (imei) {
-        q = q.eq("imei", imei.replace(/\s+/g, ""));
-      }
-
-      const { data: picked } = await q.limit(1).maybeSingle();
-      if (!picked) {
-        return NextResponse.json(
-          { error: "Пристрій не знайдено на складі (in_stock)." },
-          { status: 404 }
-        );
-      }
-
-      if (!matchesPhone(picked.brand, picked.model, brand, model)) {
+      const resolved = await resolveRepairForCare(admin, {
+        rawInput: repair_number,
+        phoneLast4: phone_last4,
+      });
+      if (!resolved.ok) {
         return NextResponse.json(
           {
-            error: `Цей пристрій (${picked.brand ?? ""} ${picked.model ?? ""}) не відповідає моделі вашого телефону (${brand} ${model}).`,
+            error: resolved.error,
+            ...(resolved.needsPhoneLast4 ? { needs_phone_last4: true } : {}),
           },
-          { status: 403 }
+          { status: resolved.status }
         );
       }
-
-      await admin
-        .from("devices")
-        .update({ care_installation_id: installation_id })
-        .eq("id", picked.id);
-
-      return NextResponse.json({
-        state: "in_stock",
-        device: picked,
-        devices: [picked],
-      });
+      return await respondWithRepairMatch(request, admin, resolved.repair, installation_id);
     }
 
-    // 2. Auto-detect matching in_stock devices by brand + model
-    const { data: inStock, error } = await admin
+    // ───────────────────────────────────────────────────────────────────────────
+    const deviceImei = imei?.replace(/\s+/g, "") ?? "";
+    if (!deviceImei) {
+      return NextResponse.json({ state: "verification_required" });
+    }
+    if (!/^\d{15}$/.test(deviceImei)) {
+      return NextResponse.json({ error: "Введіть 15 цифр IMEI з коробки." }, { status: 400 });
+    }
+
+    const { data: inventory, error: searchError } = await admin
       .from("devices")
-      .select("id, brand, model, color, ram, storage, imei, price, warranty_months, status")
+      .select("id")
+      .eq("type", "phone")
       .eq("status", "in_stock")
-      .order("updated_at", { ascending: false })
-      .limit(100);
+      .eq("imei", deviceImei)
+      .limit(2);
 
-    if (error) {
-      return NextResponse.json({ error: parseError(error) }, { status: 500 });
-    }
-
-    const matches = (inStock ?? []).filter((d) =>
-      matchesPhone(d.brand, d.model, brand, model)
-    );
-
-    if (matches.length === 0) {
+    if (searchError) throw searchError;
+    if (inventory.length !== 1) {
       return NextResponse.json({
-        state: "not_found",
-        device: null,
-        devices: [],
+        state: "verification_required",
+        message: "Телефону з цим IMEI немає серед доступних на складі. Для покупки скористайтеся QR гарантії з чека.",
       });
     }
 
-    if (matches.length === 1) {
-      const single = matches[0];
-      await admin
-        .from("devices")
-        .update({ care_installation_id: installation_id })
-        .eq("id", single.id);
+    const binding = verifiedStockBinding(installation_id);
+    const { data: device, error: updateError } = await admin
+      .from("devices")
+      .update({ care_installation_id: binding })
+      .eq("id", inventory[0].id)
+      .eq("status", "in_stock")
+      .eq("imei", deviceImei)
+      .select("id, brand, model, color, ram, storage, imei, price, warranty_months, status")
+      .maybeSingle();
 
+    if (updateError) throw updateError;
+    if (!device) {
       return NextResponse.json({
-        state: "in_stock",
-        device: single,
-        devices: [single],
+        state: "verification_required",
+        message: "Статус телефона змінився. Для покупки скористайтеся QR гарантії з чека.",
       });
     }
 
-    return NextResponse.json({
-      state: "multiple",
-      device: null,
-      devices: matches.slice(0, 20),
-    });
+    const { error: clearError } = await admin
+      .from("devices")
+      .update({ care_installation_id: null })
+      .eq("care_installation_id", binding)
+      .neq("id", device.id);
+    if (clearError) throw clearError;
+
+    return NextResponse.json({ state: "in_stock", device });
   } catch (err) {
-    return NextResponse.json({ error: parseError(err) }, { status: 500 });
+    if (err instanceof CareAccessError) return NextResponse.json({ error: err.message }, { status: 403 });
+    return NextResponse.json({ error: "Перевірка тимчасово недоступна." }, { status: 500 });
   }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "Life OS",
+  "short_name": "Life OS",
+  "description": "Персональний планер задач, фінансів і боргів",
+  "lang": "uk",
+  "start_url": "/life",
+  "scope": "/life",
+  "display": "standalone",
+  "background_color": "#F6F8FC",
+  "theme_color": "#1338BE",
+  "icons": [
+    { "src": "/life/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/life/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/life/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

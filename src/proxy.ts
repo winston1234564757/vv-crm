@@ -10,10 +10,16 @@ import {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Life OS auth API enforces its own allowlist and returns JSON errors (401/403).
+  if (pathname.startsWith("/api/life/auth/")) {
+    return NextResponse.next();
+  }
+
   // Allow public routes
   if (
     pathname === "/" ||
     pathname.startsWith("/login") ||
+    pathname.startsWith("/life/login") ||
     pathname.startsWith("/shop") ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/track") ||
@@ -76,6 +82,39 @@ export async function proxy(request: NextRequest) {
       return redirectResponse;
     }
 
+    return supabaseResponse;
+  }
+
+  // Protect Life OS web routes with Supabase Auth + LIFE_OS_EMAIL allowlist.
+  if (pathname === "/life" || pathname.startsWith("/life/")) {
+    let supabaseResponse = NextResponse.next({ request });
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !supabaseAnonKey) {
+      return NextResponse.redirect(new URL("/life/login?error=config", request.url));
+    }
+    const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          supabaseResponse = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options)
+          );
+        },
+      },
+    });
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.redirect(new URL("/life/login", request.url));
+    }
+    const allowedEmail = process.env.LIFE_OS_EMAIL?.trim().toLowerCase();
+    if (!allowedEmail || (user.email ?? "").trim().toLowerCase() !== allowedEmail) {
+      return NextResponse.redirect(new URL("/life/login?error=forbidden", request.url));
+    }
     return supabaseResponse;
   }
 

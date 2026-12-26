@@ -1,11 +1,15 @@
 package com.vvcrm.diagnostics.client
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -40,17 +44,26 @@ private enum class CareTab(val label: String, val icon: ImageVector) {
 }
 
 class ClientMainActivity : ComponentActivity() {
+    private val vm: ClientViewModel by viewModels()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        vm.handleIncomingUrl(intent.dataString)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.handleIncomingUrl(intent?.dataString)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
         )
         setContent {
             VVDiagnosticsTheme {
-                val vm: ClientViewModel = viewModel()
                 val uiState by vm.uiState.collectAsState()
-                var currentTab by remember { mutableStateOf(CareTab.PASSPORT) }
+                var currentTabName by rememberSaveable { mutableStateOf(CareTab.PASSPORT.name) }
+                val currentTab = runCatching { CareTab.valueOf(currentTabName) }.getOrDefault(CareTab.PASSPORT)
                 var prefilledReport by remember { mutableStateOf<SelfCheckReport?>(null) }
 
                 when (val state = uiState) {
@@ -78,16 +91,19 @@ class ClientMainActivity : ComponentActivity() {
                     is ClientUiState.NeedsActivation -> {
                         ClientActivationScreen(
                             state = state,
-                            onActivateQr = { vm.activate(it) },
-                            onPickDevice = { devId -> vm.autoDetectDevice(deviceId = devId) },
-                            onScanImei = { imei -> vm.autoDetectDevice(imei = imei) },
+                            onScannedCode = { vm.submitScannedCode(it) },
+                            onLookupRepair = { num, last4 -> vm.lookupRepair(num, last4) },
+                            onLookupImei = { imei -> vm.lookupStockImei(imei) },
                             onRefreshStatus = { vm.checkSaleStatusOnce() },
-                            onRetryAutoDetect = { vm.autoDetectDevice() },
+                            onClearPending = { vm.clearPendingBinding() },
                         )
                     }
 
                     is ClientUiState.Active -> {
                         val hasOpenRequest = state.passport.openServiceRequest != null
+                        BackHandler(enabled = currentTab != CareTab.PASSPORT) {
+                            currentTabName = CareTab.PASSPORT.name
+                        }
 
                         Scaffold(
                             containerColor = BgPrimary,
@@ -95,7 +111,7 @@ class ClientMainActivity : ComponentActivity() {
                                 CareBottomDock(
                                     currentTab = currentTab,
                                     hasOpenRequest = hasOpenRequest,
-                                    onSelectTab = { currentTab = it },
+                                    onSelectTab = { currentTabName = it.name },
                                 )
                             },
                         ) { innerPadding ->
@@ -113,19 +129,22 @@ class ClientMainActivity : ComponentActivity() {
                                         CareTab.PASSPORT -> ClientPassportTab(
                                             state = state,
                                             onRefresh = { vm.refreshPassport() },
-                                            onGoToCertificate = { currentTab = CareTab.CERTIFICATE },
-                                            onGoToSelfCheck = { currentTab = CareTab.SELF_CHECK },
-                                            onGoToService = { currentTab = CareTab.SERVICE },
+                                            onDismissBanner = { vm.dismissBanner() },
+                                            onGoToCertificate = { currentTabName = CareTab.CERTIFICATE.name },
+                                            onGoToSelfCheck = { currentTabName = CareTab.SELF_CHECK.name },
+                                            onGoToService = { currentTabName = CareTab.SERVICE.name },
+                                            onAttachRepair = { repNum, last4, cb ->
+                                                vm.attachRepair(repNum, last4, cb)
+                                            },
                                             onReset = { vm.resetSession() },
                                         )
                                         CareTab.CERTIFICATE -> ClientCertificateTab(
-                                            certificate = state.passport.diagnosticCertificate,
-                                            device = state.passport.device,
+                                            passport = state.passport,
                                         )
                                         CareTab.SELF_CHECK -> ClientSelfCheckTab(
                                             onReportIssue = { report ->
                                                 prefilledReport = report
-                                                currentTab = CareTab.SERVICE
+                                                currentTabName = CareTab.SERVICE.name
                                             },
                                         )
                                         CareTab.SERVICE -> ClientServiceTab(

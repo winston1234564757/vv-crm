@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,11 +27,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.vvcrm.diagnostics.diagnostics.BatteryCalibrationService
 import com.vvcrm.diagnostics.diagnostics.BatteryCalibrationState
+import com.vvcrm.diagnostics.diagnostics.BatteryMathEngine
 import com.vvcrm.diagnostics.diagnostics.SystemInfoCollector
 import com.vvcrm.diagnostics.model.SystemInfoSnapshot
 import com.vvcrm.diagnostics.ui.theme.*
@@ -53,7 +57,7 @@ fun BatteryDetailScreen(
     var isRunningProbe by remember { mutableStateOf(false) }
     var probeProgressState by remember { mutableStateOf<SystemInfoCollector.UnifiedBatteryTestProgress?>(null) }
     var probeErrorText by remember { mutableStateOf<String?>(null) }
-    var lastTestSummary by remember { mutableStateOf<SystemInfoCollector.UnifiedBatteryTestResult?>(null) }
+    var lastHppcResult by remember { mutableStateOf<SystemInfoCollector.HppcBatteryTestResult?>(null) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -64,8 +68,7 @@ fun BatteryDetailScreen(
                 liveInfo = updated
                 val state = BatteryCalibrationService.readState(context)
                 calState = state
-                // Auto-resume stalled service if OS or APK update interrupted it while session was active
-                if (state.isRunning && state.isStalled) {
+                if (state.isRunning && state.isStalled && !state.isInterrupted && !state.isCompletedAtLinearCap) {
                     runCatching {
                         val resumeIntent = Intent(context, BatteryCalibrationService::class.java).apply {
                             action = BatteryCalibrationService.ACTION_RESUME
@@ -93,6 +96,8 @@ fun BatteryDetailScreen(
         healthPct < 85 -> StatusWarn
         else -> AccentOnInverse
     }
+    val gradeEnum = BatteryMathEngine.ConfidenceGrade.entries.firstOrNull { it.code == liveInfo.batteryConfidenceGrade }
+        ?: BatteryMathEngine.ConfidenceGrade.NONE
 
     Column(
         modifier = Modifier
@@ -111,13 +116,13 @@ fun BatteryDetailScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Детальний огляд АКБ",
+                    text = "Battery Lab v3 • Діагностика АКБ",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
                 )
                 Text(
-                    text = "Живі дані контролера живлення (оновлення 1 с)",
+                    text = "Роздільний аналіз ємності (SoH) та хімії (DCIR)",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -133,7 +138,7 @@ fun BatteryDetailScreen(
             }
         }
 
-        // Single Inverse Hero Plate for Battery Health
+        // HERO CARD: Capacity SoH + Confidence Grade
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -148,16 +153,39 @@ fun BatteryDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "СТАН ЗДОРОВ'Я БАТАРЕЇ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AccentOnInverse,
-                        fontWeight = FontWeight.Bold
-                    )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "РЕАЛЬНА ЄМНІСТЬ (SoH)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentOnInverse,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            color = when (gradeEnum) {
+                                BatteryMathEngine.ConfidenceGrade.A_PLUS,
+                                BatteryMathEngine.ConfidenceGrade.A -> StatusPass
+                                BatteryMathEngine.ConfidenceGrade.B -> AccentCobalt
+                                BatteryMathEngine.ConfidenceGrade.C -> StatusWarn
+                                else -> InverseElevated
+                            },
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = gradeEnum.labelUk,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (healthPct != null) "$healthPct% ємності" else liveInfo.batteryHealth,
+                        text = if (healthPct != null) "$healthPct% ємності" else "Потрібен замір",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = InverseInk
@@ -186,10 +214,11 @@ fun BatteryDetailScreen(
                     if (isNotEmpty()) append(" / ")
                     append("Завод: ${liveInfo.batteryDesignMah} mAh")
                 }
-                if (liveInfo.batteryEstimateSource.isNotBlank()) {
-                    append("\nДжерело: ${liveInfo.batteryEstimateSource}")
+                if (liveInfo.batteryIsDualCell) append(" (2S Dual-Cell)")
+                val method = liveInfo.batteryMeasurementMethod.ifBlank { liveInfo.batteryEstimateSource }
+                if (method.isNotBlank()) {
+                    append("\nМетод: $method")
                 }
-                if (isEmpty()) append("Контролер не віддає ємність у mAh на цьому ROM")
             }
             Text(capSummary, style = MaterialTheme.typography.bodySmall, color = InverseMuted)
 
@@ -203,16 +232,56 @@ fun BatteryDetailScreen(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Застосувати $healthPct% у приймання", fontWeight = FontWeight.SemiBold)
+                    Text("Застосувати $healthPct% (${gradeEnum.code}) у приймання", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // SINGLE UNIFIED BATTERY DIAGNOSTIC CARD (Express 30s + 95%+ Charge Calibration in one pipeline)
-        val isChargingNowTop = liveInfo.batteryStatus == "Charging" || liveInfo.batteryPlugged != "Від батареї"
-        val isAccuracy95Ready = liveInfo.batteryEstimateSource.contains("95%+")
-        val calDeltaPct = (calState.currentPct - calState.startPct).coerceAtLeast(0)
+        // RED FLAG / WARNING BANNER (if cross-check detected contradiction or anomaly)
+        if (liveInfo.batteryWarningFlags.isNotEmpty()) {
+            val hasRedFlag = liveInfo.batteryWarningFlags.any { it.contains("RED FLAG") }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (hasRedFlag) Color(0xFFFEE2E2) else Color(0xFFFEF3C7))
+                    .border(
+                        1.dp,
+                        if (hasRedFlag) StatusFail else StatusWarn,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = if (hasRedFlag) StatusFail else StatusWarn,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (hasRedFlag) "Виявлено конфлікт метрик АКБ" else "Примітки діагностики",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasRedFlag) StatusFail else StatusWarn
+                    )
+                }
+                liveInfo.batteryWarningFlags.forEach { flag ->
+                    Text(
+                        text = "• $flag",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
 
+        // CARD 1: 35-SECOND 2-PULSE HPPC DCIR + SYNTHETIC COUNTER AUDIT
+        val isChargingNowTop = liveInfo.batteryStatus == "Charging" || liveInfo.batteryPlugged != "Від батареї"
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -228,79 +297,79 @@ fun BatteryDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Єдиний тест здоров'я АКБ",
+                    "1. Тест хімії та опору (HPPC DCIR • 35 с)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(
-                    color = if (isAccuracy95Ready) StatusPassBg else BgSecondary,
+                    color = if (liveInfo.batteryDcirNormalizedMohm != null) StatusPassBg else BgSecondary,
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = if (isAccuracy95Ready) "Точність 95%+" else if (healthPct != null) "Експрес ~85%" else "Очікує тесту",
+                        text = liveInfo.batteryDcirPowerGrade.ifBlank { "Не пройдено" },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isAccuracy95Ready) StatusPass else TextSecondary,
+                        color = if (liveInfo.batteryDcirNormalizedMohm != null) StatusPass else TextSecondary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
 
             Text(
-                "Один цикл поєднує всі датчики: аудит контролера, 20-сек DCIR опір (mΩ), релаксацію OCV та кулонометрію. Для підтвердженої точності 95%+ виконайте умови калібрування зарядкою.",
+                "2 імпульси 100% CPU (10 с + 5 с релаксації ×2) з двосторонньою компенсацією температури (Арреніус до 25°C), нормуванням на ємність комірки та динамічним аудитом синтетичного CHARGE_COUNTER.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
 
-            // Conditions checklist for 95%+ accuracy
-            Column(
+            // Pre-flight readiness summary
+            val preflightStatus = buildString {
+                append(if (!isChargingNowTop) "✓ Без кабелю" else "✗ Відключіть кабель")
+                append("  •  ")
+                append(if (liveInfo.batteryLevel in 20..90) "✓ SOC ${liveInfo.batteryLevel}%" else "⚠ SOC ${liveInfo.batteryLevel}% (оптим. 20–90%)")
+                append("  •  ")
+                append(if (liveInfo.batteryTempC in 18.0..35.0) "✓ ${liveInfo.batteryTempC}°C" else "⚠ ${liveInfo.batteryTempC}°C (Арреніус)")
+            }
+            Text(
+                text = preflightStatus,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(BgSecondary)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("Умови для точності 95%+:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Text("• Крок 1 (30с, без кабелю): DCIR опір + релаксація напруги", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                Text("• Крок 2 (15+ хв, з кабелем): старт при 10–75%, набрати +15% заряду з вимкненим екраном", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            )
 
-            if (liveInfo.batteryInternalResistanceMohm != null) {
-                val esr = liveInfo.batteryInternalResistanceMohm ?: 0
-                val esrVerdict = when {
-                    esr <= 155 -> "Відмінний (<155 mΩ)"
-                    esr <= 270 -> "Норма (155–270 mΩ)"
-                    esr <= 420 -> "Помітний знос"
-                    else -> "Критичний знос банки!"
-                }
-                BatteryMetricRow("Внутрішній опір (DCIR)", "$esr mΩ • $esrVerdict")
-            }
-
-            lastTestSummary?.let { res ->
-                if (!res.isChargerConnectedError) {
-                    res.fuelGaugePct?.let { fg ->
-                        BatteryMetricRow("Апаратний Fuel Gauge", "$fg%")
-                    }
-                    if (res.esrMohm > 0) {
-                        BatteryMetricRow("Релаксація OCV", "${res.vIdleMv} → ${res.vLoadMv} → ${res.vRecoveryMv} mV")
-                    } else {
-                        BatteryMetricRow("Опір DCIR", "Недоступно (мВ-датчик обмежено ROM)")
-                    }
-                    BatteryMetricRow("Витрачено за 30с тест", "${res.drainedMah} mAh (падіння: ${res.socDropPct}%)")
+            if (liveInfo.batteryDcirNormalizedMohm != null) {
+                BatteryMetricRow(
+                    "Нормований DCIR (25°C / 4.5Ah)",
+                    "${liveInfo.batteryDcirNormalizedMohm} mΩ • ${liveInfo.batteryDcirPowerGrade}"
+                )
+                liveInfo.batteryInternalResistanceMohm?.let { raw ->
+                    BatteryMetricRow("Сирий DCIR (до компенсацій)", "$raw mΩ")
                 }
             }
 
-            if (calState.isRunning || calState.elapsedSec > 0L) {
-                val mins = calState.elapsedSec / 60
-                val secs = calState.elapsedSec % 60
-                val timeStr = "%02d:%02d".format(mins, secs)
-                BatteryMetricRow("Калібрування зарядкою", "${calState.startPct}% → ${calState.currentPct}% (+$calDeltaPct% / 15% • $timeStr)")
-                BatteryMetricRow("Влито в банку", "+${calState.addedMah.toInt()} mAh")
-                if (calDeltaPct in 5..14 && calState.estimatedCapacityMah != null) {
-                    BatteryMetricRow("Попередня оцінка", "${calState.estimatedCapacityMah} mAh (${calState.estimatedHealthPct}%) — ще +${15 - calDeltaPct}% до 95%")
+            lastHppcResult?.let { res ->
+                if (!res.isChargerConnectedError && !res.isLowSocError) {
+                    if (res.pulse1Mohm != null || res.pulse2Mohm != null) {
+                        val p1 = res.pulse1Mohm?.let { "$it mΩ" } ?: "—"
+                        val p2 = res.pulse2Mohm?.let { "$it mΩ" } ?: "—"
+                        val stab = if (res.isStable) "стабільно" else "розкид >30%"
+                        BatteryMetricRow("Імпульс 1 / Імпульс 2", "$p1 / $p2 ($stab)")
+                        BatteryMetricRow("Напруга (спокій → навант. → відн.)", "${res.vIdleMv} → ${res.vLoadMv} → ${res.vRecoveryMv} mV")
+                        BatteryMetricRow("Струм (спокій → навант.)", "${res.iIdleMa} → ${res.iLoadMa} mA (${res.drainedMah} mAh)")
+                    } else if (!res.hasCurrentSensor) {
+                        BatteryMetricRow("DCIR недоступний", "HAL блокує струм комірки (${res.currentSource})")
+                    }
+                    val counterLabel = when (res.counterAuthenticity) {
+                        BatteryMathEngine.CounterAuthenticity.HARDWARE -> "Підтверджено апаратний"
+                        BatteryMathEngine.CounterAuthenticity.SYNTHETIC -> "Синтетичний (фіксований ROM)"
+                        BatteryMathEngine.CounterAuthenticity.UNKNOWN -> "Невизначено (малий дренаж)"
+                    }
+                    BatteryMetricRow("Аудит CHARGE_COUNTER", counterLabel)
                 }
             }
 
@@ -328,60 +397,151 @@ fun BatteryDetailScreen(
                 )
             }
 
-            // Primary unified action buttons
-            if (!calState.isRunning) {
-                Button(
-                    onClick = {
-                        if (!isRunningProbe) {
-                            probeErrorText = null
-                            isRunningProbe = true
-                            lastTestSummary = null
-                            scope.launch {
-                                val probeRes = withContext(Dispatchers.IO) {
-                                    val r = SystemInfoCollector.runUnifiedBatteryDiagnostic(context) { p ->
-                                        probeProgressState = p
-                                    }
-                                    val refreshed = SystemInfoCollector.collect(context)
-                                    r to refreshed
+            Button(
+                onClick = {
+                    if (!isRunningProbe) {
+                        probeErrorText = null
+                        isRunningProbe = true
+                        lastHppcResult = null
+                        scope.launch {
+                            val probeRes = withContext(Dispatchers.IO) {
+                                val r = SystemInfoCollector.runHppcBatteryDiagnostic(context) { p ->
+                                    probeProgressState = p
                                 }
-                                liveInfo = probeRes.second
-                                val res = probeRes.first
-                                if (res?.isChargerConnectedError == true) {
-                                    probeErrorText = "⚠ Відключіть кабель для 30-сек DCIR-тесту, або натисніть «Підтвердити 95%+ зарядкою» нижче."
-                                } else if (res != null) {
-                                    lastTestSummary = res
-                                    onApplyHealthPct(probeRes.second.batteryHealthPct ?: res.finalHealthPct)
-                                } else {
-                                    probeErrorText = "⚠ Не вдалося отримати дані від контролера батареї."
-                                }
-                                probeProgressState = null
-                                isRunningProbe = false
+                                val refreshed = SystemInfoCollector.collect(context)
+                                r to refreshed
                             }
+                            liveInfo = probeRes.second
+                            val res = probeRes.first
+                            when {
+                                res == null -> probeErrorText = "⚠ Не вдалося звернутися до контролера батареї."
+                                res.isChargerConnectedError ->
+                                    probeErrorText = "⚠ Відключіть кабель зарядки для 35-сек HPPC-тесту."
+                                res.isLowSocError ->
+                                    probeErrorText = "⚠ Заряд ${res.socStart}% занадто низький (<10%). Підзарядіть телефон до 20%+."
+                                res.normalizedDcirMohm > 0 -> {
+                                    lastHppcResult = res
+                                    probeRes.second.batteryHealthPct?.let { onApplyHealthPct(it) }
+                                }
+                                else -> {
+                                    lastHppcResult = res
+                                    probeErrorText = "⚠ HAL блокує струм комірки або точні мВ. Для точного заміру ємності використайте калькулятор USB-тестера нижче."
+                                }
+                            }
+                            probeProgressState = null
+                            isRunningProbe = false
                         }
-                    },
-                    enabled = !isRunningProbe,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (isRunningProbe) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Виконується експрес-тест (30 сек)...", maxLines = 1, softWrap = false)
-                    } else {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("1. Експрес-тест АКБ (30 сек • без кабелю)", maxLines = 1, softWrap = false)
                     }
+                },
+                enabled = !isRunningProbe && !calState.isRunning,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isRunningProbe) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Виконується HPPC-тест (35 с)...", maxLines = 1, softWrap = false)
+                } else {
+                    Icon(Icons.Rounded.Bolt, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Запустити HPPC-тест опору (35 с • без кабелю)", maxLines = 1, softWrap = false)
                 }
+            }
+        }
 
+        // CARD 2: LAB-GRADE CHARGING COULOMETRY (OLS REGRESSION + R²)
+        val lockedDeltaPct = (calState.lastBoundaryPct - calState.startPct).coerceAtLeast(0)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgSurface)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "2. Еталонний замір зарядкою (OLS + R²)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = if (calState.confidenceGradeCode == "A+" || calState.confidenceGradeCode == "A") StatusPassBg else BgSecondary,
+                    shape = RoundedCornerShape(50)
+                ) {
+                    Text(
+                        text = when (calState.confidenceGradeCode) {
+                            "A+" -> "Еталон A+"
+                            "A" -> "Клас A"
+                            else -> if (calState.isRunning) "Активний" else "15–82% SOC"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (calState.confidenceGradeCode == "A+" || calState.confidenceGradeCode == "A") StatusPass else TextSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Text(
+                "Трапецоїдальне інтегрування струму комірки між точними межами переходу % + лінійна регресія (R²). Автофіксація до 82% (без CV-хвоста). +15% = Клас A, +25% = Еталон A+.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+
+            if (calState.isRunning || calState.elapsedSec > 0L) {
+                val mins = calState.elapsedSec / 60
+                val secs = calState.elapsedSec % 60
+                val timeStr = "%02d:%02d".format(mins, secs)
+                BatteryMetricRow(
+                    "Зафіксовані межі",
+                    if (calState.isBoundaryAligned) {
+                        "${calState.startPct}% → ${calState.lastBoundaryPct}% (+$lockedDeltaPct% • ${calState.boundaryCount} точок • $timeStr)"
+                    } else {
+                        "Очікування ${calState.startPct + 1}.00% ($timeStr)"
+                    }
+                )
+                if (calState.isSensorBlocked) {
+                    BatteryMetricRow("Датчик струму комірки", "Заблоковано HAL — використайте USB-тестер нижче")
+                } else {
+                    BatteryMetricRow("Інтеграл у комірку", "+${calState.addedMah.toInt()} mAh")
+                }
+                calState.estimatedCapacityMah?.let { estCap ->
+                    val r2Str = calState.rSquared?.let { " • R²=${"%.3f".format(it)}" } ?: ""
+                    BatteryMetricRow(
+                        "Оцінка регресії (${calState.confidenceGradeCode})",
+                        "$estCap mAh (${calState.estimatedHealthPct ?: "—"}%$r2Str)"
+                    )
+                }
+                if (calState.lostGapSec > 0L) {
+                    BatteryMetricRow("Паузи Doze (не домальовані)", "${calState.lostGapSec} с")
+                }
+                if (calState.statusNote.isNotBlank()) {
+                    Text(
+                        text = calState.statusNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (calState.isInterrupted) StatusWarn else AccentCobalt,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            if (!calState.isRunning) {
                 FilledTonalButton(
                     onClick = {
                         if (!isChargingNowTop) {
-                            probeErrorText = "⚠ Підключіть кабель зарядки, щоб запустити підтвердження 95%+ точності."
-                        } else if (liveInfo.batteryLevel > 80) {
-                            probeErrorText = "⚠ Заряд > 80%. Для точності 95%+ потрібна лінійна фаза зарядки (10%–75%)."
+                            probeErrorText = "⚠ Підключіть кабель зарядки, щоб запустити кулонометричний замір."
+                        } else if (liveInfo.batteryLevel > 67) {
+                            probeErrorText = "⚠ Заряд ${liveInfo.batteryLevel}% (>67%). Для чистого заміру до лінійної відсічки 82% розрядіть нижче 65%."
                         } else {
                             probeErrorText = null
                             runCatching {
@@ -396,9 +556,9 @@ fun BatteryDetailScreen(
                                 }
                                 val svcIntent = Intent(context, BatteryCalibrationService::class.java)
                                 ContextCompat.startForegroundService(context, svcIntent)
-                                calState = calState.copy(isRunning = true, isStalled = false)
+                                calState = calState.copy(isRunning = true, isStalled = false, isInterrupted = false)
                             }.onFailure { err ->
-                                probeErrorText = "Помилка запуску фонового сервісу: ${err.message}"
+                                probeErrorText = "Помилка запуску сервісу: ${err.message}"
                             }
                         }
                     },
@@ -409,42 +569,45 @@ fun BatteryDetailScreen(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("2. Підтвердити 95%+ зарядкою (+15%)", maxLines = 1, softWrap = false)
+                    Text("Запустити кулонометрію зарядкою (+15–25%)", maxLines = 1, softWrap = false)
                 }
             } else {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            val stopIntent = Intent(context, BatteryCalibrationService::class.java).apply {
-                                action = BatteryCalibrationService.ACTION_STOP
-                            }
-                            context.startService(stopIntent)
-                            calState = calState.copy(isRunning = false)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Зупинити замір", maxLines = 1, softWrap = false)
-                    }
-                    if (!calState.isRunning && calState.elapsedSec > 0L) {
-                        OutlinedButton(
-                            onClick = {
-                                BatteryCalibrationService.resetState(context)
-                                calState = BatteryCalibrationState()
-                            },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Скинути")
+                Button(
+                    onClick = {
+                        val stopIntent = Intent(context, BatteryCalibrationService::class.java).apply {
+                            action = BatteryCalibrationService.ACTION_STOP
                         }
-                    }
+                        context.startService(stopIntent)
+                        calState = calState.copy(isRunning = false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusFail, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Stop, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Зупинити замір", maxLines = 1, softWrap = false)
                 }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    BatteryCalibrationService.resetState(context)
+                    calState = BatteryCalibrationState()
+                    lastHppcResult = null
+                    scope.launch {
+                        liveInfo = withContext(Dispatchers.IO) { SystemInfoCollector.collect(context) }
+                    }
+                },
+                enabled = !isRunningProbe && !calState.isRunning,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Скинути всі заміри АКБ (після заміни батареї)")
             }
         }
 
-        // Capacity & Wear Card
+        // CARD 3: CAPACITY & TELEMETRY
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -457,10 +620,14 @@ fun BatteryDetailScreen(
             Text("Ємність та ресурс", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = TextPrimary)
             BatteryMetricRow("Заводська ємність (Design)", liveInfo.batteryDesignMah?.let { "$it mAh" } ?: "Недоступно")
             BatteryMetricRow("Поточна повна (Estimated)", liveInfo.batteryEstimatedFullMah?.let { "$it mAh" } ?: "Недоступно")
-            BatteryMetricRow("Внутрішній опір (ESR / DCIR)", liveInfo.batteryInternalResistanceMohm?.let { "$it mΩ" } ?: "Натисніть DCIR-тест вище")
+            BatteryMetricRow("Топологія паку", if (liveInfo.batteryIsDualCell) "Dual-Cell 2S (послідовна)" else "Single-Cell 1S")
             BatteryMetricRow(
-                "Тип лічильника ROM",
-                if (liveInfo.batteryIsSyntheticCounter) "Синтетичний (SOC × Design, потрібна OCV/DCIR оцінка)" else "Апаратний Coulomb Fuel Gauge"
+                "Нормований DCIR (25°C)",
+                liveInfo.batteryDcirNormalizedMohm?.let { "$it mΩ • ${liveInfo.batteryDcirPowerGrade}" } ?: "Запустіть HPPC-тест"
+            )
+            BatteryMetricRow(
+                "Аудит лічильника ROM",
+                if (liveInfo.batteryIsSyntheticCounter) "Синтетичний (фіксований ROM)" else "Апаратний / не спростовано"
             )
             BatteryMetricRow("Залишок заряду (Charge Counter)", liveInfo.batteryChargeCounterMah?.let { "$it mAh" } ?: "Недоступно")
             BatteryMetricRow("Енергія (Energy Counter)", liveInfo.batteryEnergyMwh?.let { "$it mWh" } ?: "Недоступно")
@@ -468,7 +635,7 @@ fun BatteryDetailScreen(
             BatteryMetricRow("Технологія", liveInfo.batteryTechnology)
         }
 
-        // Live Electrical Card
+        // CARD 4: LIVE ELECTRICAL TELEMETRY
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -485,34 +652,178 @@ fun BatteryDetailScreen(
             val isChargingNow = liveInfo.batteryStatus == "Charging" || liveInfo.batteryPlugged != "Від батареї"
             BatteryMetricRow("Рівень заряду", "${liveInfo.batteryLevel}% (${if (isChargingNow) "Зарядка" else "Розрядка"})")
             BatteryMetricRow("Джерело живлення", liveInfo.batteryPlugged)
-            BatteryMetricRow("Напруга на банці АКБ", "${"%.2f".format(voltageV)} V (${liveInfo.batteryVoltageMv} mV)")
             BatteryMetricRow(
-                if (isChargingNow) "Струм зарядки (на банці АКБ)" else "Струм розряду (споживання)",
-                currentAmps?.let { "${if (isChargingNow) "+" else "-"}${"%.2f".format(abs(it))} A" } ?: "Недоступно"
+                if (liveInfo.batteryIsDualCell) "Напруга на 1 комірці (2S ÷ 2)" else "Напруга на банці АКБ",
+                "${"%.3f".format(voltageV)} V (${liveInfo.batteryVoltageMv} mV)"
             )
-            if (isChargingNow && wattage != null) {
-                val usb5vAmps = (wattage / 0.92) / 5.0
-                BatteryMetricRow(
-                    "Струм по кабелю (USB 5V тестер)",
-                    "~${"%.2f".format(usb5vAmps)} A"
-                )
-            }
+            BatteryMetricRow(
+                if (isChargingNow) "Струм зарядки" else "Струм розряду",
+                currentAmps?.let {
+                    val sign = if (it >= 0) "+" else "-"
+                    "$sign${"%.2f".format(abs(it))} A (${liveInfo.batteryCurrentSource})"
+                } ?: "Недоступно (${liveInfo.batteryCurrentSource})"
+            )
             BatteryMetricRow(
                 "Середній струм",
-                avgAmps?.let { "${if (isChargingNow) "+" else "-"}${"%.2f".format(abs(it))} A" } ?: "Недоступно"
+                avgAmps?.let { "${if (it >= 0) "+" else "-"}${"%.2f".format(abs(it))} A" } ?: "Недоступно"
             )
             BatteryMetricRow(
                 if (isChargingNow) "Потужність зарядки" else "Потужність розряду",
                 wattage?.let { w ->
                     val fast = if (w >= 12.0 && isChargingNow) " • Швидка" else ""
-                    "${if (isChargingNow) "+" else "-"}${"%.2f".format(w)} W$fast"
+                    "${if ((currentMa ?: 0) >= 0) "+" else "-"}${"%.2f".format(w)} W$fast"
                 } ?: "Недоступно"
             )
             if (liveInfo.batteryNegotiatedWatts != null) {
-                BatteryMetricRow("Порт (USB-C PD / AFC)", "${"%.1f".format(liveInfo.batteryNegotiatedWatts)} W макс.")
+                val busStr = liveInfo.batteryBusVoltageV?.let { " @ ${"%.1f".format(it)}V" } ?: ""
+                BatteryMetricRow("Порт (USB-C PD / AFC)", "${"%.1f".format(liveInfo.batteryNegotiatedWatts)} W макс.$busStr")
+            }
+            liveInfo.batteryMaxDesignVoltageMv?.let { maxMv ->
+                BatteryMetricRow("Профіль хімії АКБ", "${"%.2f".format(maxMv / 1000.0)} V max")
             }
             BatteryMetricRow("Температура", "${liveInfo.batteryTempC}°C")
             BatteryMetricRow("Системний статус (Health)", liveInfo.batteryHealth)
+        }
+
+        // CARD 5: CALIBRATED EXTERNAL USB TESTER CALCULATOR
+        var testerWhInput by remember { mutableStateOf("") }
+        var testerStartPctInput by remember { mutableStateOf("20") }
+        var testerEndPctInput by remember { mutableStateOf("70") }
+        var testerMinutesInput by remember { mutableStateOf("") }
+        var selectedUsbMode by remember { mutableStateOf(BatteryMathEngine.UsbChargeMode.FAST_QC_PD) }
+
+        val whVal = testerWhInput.replace(",", ".").toDoubleOrNull()
+        val startPctVal = testerStartPctInput.toIntOrNull()
+        val endPctVal = testerEndPctInput.toIntOrNull()
+        val minsVal = testerMinutesInput.replace(",", ".").toDoubleOrNull()
+        val designMahVal = liveInfo.batteryDesignMah ?: 4500
+        val maxCellMv = liveInfo.batteryMaxDesignVoltageMv ?: 4400
+
+        val usbResult = if (whVal != null && startPctVal != null && endPctVal != null) {
+            BatteryMathEngine.computeUsbTesterCapacity(
+                whAdded = whVal,
+                startPct = startPctVal,
+                endPct = endPctVal,
+                mode = selectedUsbMode,
+                designMah = designMahVal,
+                durationMinutes = minsVal,
+                maxCellMv = maxCellMv
+            )
+        } else null
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BgSurface)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "3. Калібрований калькулятор USB-тестера",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+            Text(
+                "Для закритих ROM (MTK/MIUI/Vivo). Рахує середню напругу комірки саме на відрізку Старт→Фініш % по OCV-кривій, враховує ККД протоколу і фонове споживання. Не перетирається DCIR чи сервером.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BatteryMathEngine.UsbChargeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selectedUsbMode == mode,
+                        onClick = { selectedUsbMode = mode },
+                        label = {
+                            Text(
+                                text = when (mode) {
+                                    BatteryMathEngine.UsbChargeMode.STANDARD_5V -> "5V (88%)"
+                                    BatteryMathEngine.UsbChargeMode.FAST_QC_PD -> "QC/PD (86%)"
+                                    BatteryMathEngine.UsbChargeMode.DIRECT_PPS -> "PPS (93%)"
+                                },
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = testerWhInput,
+                    onValueChange = { testerWhInput = it },
+                    label = { Text("Залито Wh") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = testerMinutesInput,
+                    onValueChange = { testerMinutesInput = it },
+                    label = { Text("Час (хв)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = testerStartPctInput,
+                    onValueChange = { testerStartPctInput = it },
+                    label = { Text("Старт %") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = testerEndPctInput,
+                    onValueChange = { testerEndPctInput = it },
+                    label = { Text("Фініш %") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (usbResult != null) {
+                BatteryMetricRow(
+                    "Середня V на відрізку ${startPctVal}%→${endPctVal}%",
+                    "${"%.3f".format(usbResult.averageCellVoltageV)} V • +${usbResult.netAddedMah.toInt()} mAh"
+                )
+                BatteryMetricRow(
+                    "Розрахована ємність (Клас A)",
+                    "${usbResult.estimatedFullMah} mAh (${usbResult.healthPct}%)"
+                )
+                Button(
+                    onClick = {
+                        val deltaInt = usbResult.deltaPct.toInt()
+                        val note = "USB-тестер ($startPctVal%→$endPctVal%, ${testerWhInput}Wh, ${selectedUsbMode.code.uppercase()})"
+                        SystemInfoCollector.saveUsbTesterMeasurement(
+                            context = context,
+                            estimatedFullMah = usbResult.estimatedFullMah,
+                            healthPct = usbResult.healthPct,
+                            deltaPct = deltaInt,
+                            note = note
+                        )
+                        onApplyHealthPct(usbResult.healthPct)
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCobalt, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Застосувати ${usbResult.healthPct}% (USB-тестер • Клас A)", fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }

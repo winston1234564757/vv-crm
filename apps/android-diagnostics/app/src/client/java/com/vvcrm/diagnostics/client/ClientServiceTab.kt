@@ -227,20 +227,22 @@ fun ClientServiceTab(
                         Spacer(Modifier.width(6.dp))
                         Text("Telegram", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${passport.support.phone}"))
-                            runCatching { context.startActivity(intent) }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp), tint = AccentCobalt)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Подзвонити", color = AccentCobalt, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                    if (passport.support.phone.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${passport.support.phone}"))
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp), tint = AccentCobalt)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Подзвонити", color = AccentCobalt, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -290,7 +292,16 @@ fun ClientServiceTab(
                                     color = AccentCobaltSubtle,
                                 ) {
                                     Text(
-                                        text = repair.status.uppercase(),
+                                        text = when (repair.status) {
+                                            "received" -> "ПРИЙНЯТО"
+                                            "diagnostics" -> "ДІАГНОСТИКА"
+                                            "awaiting_parts" -> "ЧЕКАЄ ДЕТАЛЬ"
+                                            "in_progress" -> "У РОБОТІ"
+                                            "ready" -> "ГОТОВИЙ"
+                                            "handed_over", "completed" -> "ВИДАНО"
+                                            "cancelled" -> "СКАСОВАНО"
+                                            else -> repair.status.uppercase()
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = AccentCobalt,
                                         fontWeight = FontWeight.ExtraBold,
@@ -338,7 +349,11 @@ fun ClientServiceTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (openReq != null) "Активна заявка в сервіс" else "Оформити звернення в сервіс",
+                        text = when {
+                            openReq != null -> "Активна заявка в сервіс"
+                            passport.status == "expired" -> "Постгарантійне звернення в сервіс"
+                            else -> "Оформити звернення в сервіс"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = TextPrimary,
@@ -538,7 +553,7 @@ fun ClientServiceTab(
                                         text = if (isPhoneValid) {
                                             "Номер коректний ✓"
                                         } else {
-                                            "Введіть номер телефону (мінімум 10 цифр)"
+                                            "Введіть номер телефону (мінімум 9 цифр)"
                                         },
                                         color = if (isPhoneValid) StatusPass else StatusWarn,
                                     )
@@ -666,6 +681,20 @@ fun ClientServiceTab(
                 )
 
                 if (openReq != null) {
+                    if (openReq.status == "in_progress") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = AccentCobaltSubtle,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Заявку вже взято в роботу майстром. Ви можете доповнити опис або зв'язатися з сервісом напряму.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentCobalt,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
@@ -688,15 +717,17 @@ fun ClientServiceTab(
                                 Text("Зберегти зміни", maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
                             }
                         }
-                        OutlinedButton(
-                            onClick = { showCancelDialog = true },
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Скасувати", color = StatusFail, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                        if (openReq.status == "open") {
+                            OutlinedButton(
+                                onClick = { showCancelDialog = true },
+                                enabled = !isBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text("Скасувати", color = StatusFail, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 } else {

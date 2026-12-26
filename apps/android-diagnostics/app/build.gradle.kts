@@ -14,7 +14,6 @@ val localProps = Properties().apply {
     }
 }
 val defaultCrmUrl = localProps.getProperty("CRM_SERVER_URL", "https://mobimarket-ua.vercel.app")
-val defaultApiKey = localProps.getProperty("CRM_API_KEY", "")
 
 android {
     namespace = "com.vvcrm.diagnostics"
@@ -24,8 +23,8 @@ android {
         applicationId = "com.vvcrm.diagnostics"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         buildConfigField("String", "DEFAULT_CRM_URL", "\"$defaultCrmUrl\"")
     }
@@ -35,12 +34,15 @@ android {
         create("staff") {
             dimension = "edition"
             applicationId = "com.vvcrm.diagnostics"
+            versionCode = 3
+            versionName = "1.0.2"
             resValue("string", "app_name", "MobiMarket Diag")
-            buildConfigField("String", "DEFAULT_API_KEY", "\"$defaultApiKey\"")
         }
         create("client") {
             dimension = "edition"
             applicationId = "com.mobimarket.care"
+            versionCode = 4
+            versionName = "1.0.3"
             resValue("string", "app_name", "MobiMarket Care")
         }
     }
@@ -99,4 +101,5 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.datastore.preferences)
+    testImplementation(libs.junit)
 }

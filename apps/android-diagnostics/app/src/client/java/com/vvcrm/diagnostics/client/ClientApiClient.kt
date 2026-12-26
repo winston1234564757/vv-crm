@@ -22,11 +22,18 @@ class ClientApiClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    suspend fun activate(warrantyToken: String, installationId: String): ApiResult<ActivateResponse> =
+    suspend fun activate(
+        warrantyToken: String,
+        installationId: String,
+        careMode: String = "sale",
+        phoneLast4: String? = null,
+    ): ApiResult<ActivateResponse> =
         withContext(Dispatchers.IO) {
             val payload = buildJsonObject {
                 put("warranty_token", warrantyToken)
                 put("installation_id", installationId)
+                put("care_mode", careMode)
+                if (!phoneLast4.isNullOrBlank()) put("phone_last4", phoneLast4)
             }.toString()
             request("POST", "/api/client/activate", null, payload) { body ->
                 json.decodeFromString<ActivateResponse>(body)
@@ -34,17 +41,17 @@ class ClientApiClient(
         }
 
     suspend fun autoBind(
-        brand: String,
-        model: String,
         installationId: String,
-        deviceId: String? = null,
+        careMode: String = "sale",
+        repairNumber: String? = null,
+        phoneLast4: String? = null,
         imei: String? = null,
     ): ApiResult<AutoBindResponse> = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
-            put("brand", brand)
-            put("model", model)
             put("installation_id", installationId)
-            if (!deviceId.isNullOrBlank()) put("device_id", deviceId)
+            put("care_mode", careMode)
+            if (!repairNumber.isNullOrBlank()) put("repair_number", repairNumber)
+            if (!phoneLast4.isNullOrBlank()) put("phone_last4", phoneLast4)
             if (!imei.isNullOrBlank()) put("imei", imei)
         }.toString()
         request("POST", "/api/client/auto-bind", null, payload) { body ->
@@ -52,10 +59,14 @@ class ClientApiClient(
         }
     }
 
-    suspend fun checkDeviceStatus(installationId: String): ApiResult<DeviceStatusResponse> =
+    suspend fun checkDeviceStatus(
+        installationId: String,
+        careMode: String? = null,
+    ): ApiResult<DeviceStatusResponse> =
         withContext(Dispatchers.IO) {
             val payload = buildJsonObject {
                 put("installation_id", installationId)
+                if (!careMode.isNullOrBlank()) put("care_mode", careMode)
             }.toString()
             request("POST", "/api/client/device-status", null, payload) { body ->
                 json.decodeFromString<DeviceStatusResponse>(body)
@@ -110,6 +121,20 @@ class ClientApiClient(
             request("DELETE", "/api/client/service-request", sessionToken, null) { }
         }
 
+    suspend fun attachRepair(
+        sessionToken: String,
+        repairNumber: String,
+        phoneLast4: String? = null,
+    ): ApiResult<AttachRepairResponse> = withContext(Dispatchers.IO) {
+        val payload = buildJsonObject {
+            put("repair_number", repairNumber)
+            if (!phoneLast4.isNullOrBlank()) put("phone_last4", phoneLast4)
+        }.toString()
+        request("POST", "/api/client/attach-repair", sessionToken, payload) { body ->
+            json.decodeFromString<AttachRepairResponse>(body)
+        }
+    }
+
     private fun <T> request(
         method: String,
         path: String,
@@ -117,8 +142,9 @@ class ClientApiClient(
         jsonBody: String?,
         parse: (String) -> T,
     ): ApiResult<T> {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 12_000
                 readTimeout = 15_000
@@ -147,6 +173,8 @@ class ClientApiClient(
             }
         } catch (e: Exception) {
             ApiResult.Error("Немає з'єднання з сервером MobiMarket", 0)
+        } finally {
+            conn?.disconnect()
         }
     }
 }

@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import {
+  checkDiagnosticsAccess,
+  DIAG_READ_ROLES,
+  DIAG_WRITE_ROLES,
+} from "@/lib/diagnostics-auth";
+import { canSeeMoney } from "@/lib/roles";
 import { invalidateShopCache } from "@/lib/shop-cache";
+import { parseError } from "@/lib/utils/errors";
 import type { Database, Json } from "@/types/database";
 
 const diagnosticTestResultSchema = z.object({
@@ -32,6 +38,22 @@ const deviceIntakeSchema = z.object({
   battery_health_pct: z.number().int().min(0).max(100).optional().nullable(),
   needs_repair: z.boolean().optional().nullable(),
   condition_description: z.string().trim().max(1000).optional().nullable(),
+  source: z
+    .enum([
+      "trade_in",
+      "buyout",
+      "supplier",
+      "olx",
+      "marketplace",
+      "customer_return",
+      "other",
+    ])
+    .optional()
+    .nullable(),
+  purchased_from: z.string().trim().max(150).optional().nullable(),
+  source_type: z.enum(["cash_register", "safe"]).optional().nullable(),
+  source_id: z.string().uuid().optional().nullable(),
+  payment_method: z.enum(["cash", "cashless"]).optional().default("cash"),
 });
 
 const diagnosticPayloadSchema = z.object({
@@ -60,19 +82,6 @@ const diagnosticPayloadSchema = z.object({
   certificate_image_base64: z.string().max(12_000_000).optional().nullable(),
   intake: deviceIntakeSchema.optional().nullable(),
 });
-
-function verifyDiagnosticsApiKey(request: NextRequest): boolean {
-  const configuredKey = process.env.DIAGNOSTICS_API_KEY;
-  if (!configuredKey) return false;
-
-  const headerKey = request.headers.get("x-diagnostics-key");
-  const authHeader = request.headers.get("authorization");
-  const bearerKey = authHeader?.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : null;
-
-  return headerKey === configuredKey || bearerKey === configuredKey;
-}
 
 type ExistingDeviceRecord = {
   id: string;
@@ -159,6 +168,23 @@ const KNOWN_MARKETING_MODELS: Record<string, string> = {
   "SM-S921": "Galaxy S24",
   "SM-S926": "Galaxy S24+",
   "SM-S928": "Galaxy S24 Ultra",
+  "2201117SY": "Note 11S",
+  "2201117SG": "Note 11S",
+  "2201117SI": "Note 11S",
+  "2201117SL": "Note 11S",
+  "2201117TY": "Note 11S",
+  "FLEUR": "Note 11S",
+  "MIEL": "Note 11S",
+  "2201117TG": "Note 11",
+  "SPES": "Note 11",
+  "23021RAAEG": "Note 12",
+  "23021RAA2Y": "Note 12",
+  "2303CRA44A": "Note 12S",
+  "23129RAA4G": "Note 13",
+  "2312DRA50G": "Note 13 Pro 5G",
+  "2409BRN2CY": "14C",
+  "2409BRN2CG": "14C",
+  "LAKE": "14C",
 };
 
 function resolveMarketingDeviceModel(
@@ -202,158 +228,23 @@ function resolveMarketingDeviceModel(
   return cleaned;
 }
 
-function expectedOcvMv(socPct: number): number {
-  const s = Math.max(0, Math.min(100, socPct));
-  const table: ReadonlyArray<readonly [number, number]> = [
-    [0, 3400],
-    [5, 3580],
-    [10, 3645],
-    [15, 3682],
-    [20, 3718],
-    [30, 3765],
-    [40, 3802],
-    [50, 3842],
-    [60, 3895],
-    [70, 3965],
-    [80, 4050],
-    [90, 4165],
-    [95, 4245],
-    [100, 4350],
-  ];
-  for (let i = 0; i < table.length - 1; i++) {
-    const [s0, v0] = table[i];
-    const [s1, v1] = table[i + 1];
-    if (s >= s0 && s <= s1) {
-      const t = (s - s0) / (s1 - s0);
-      return Math.round(v0 + t * (v1 - v0));
-    }
-  }
-  return 3850;
-}
-
-function calibrateServerBatteryHealth(
-  brand: string,
-  reportedPct: number | null,
-  batteryLevel: number | null,
+/**
+ * Validates battery health percentage reported by MobiMarket Diag / staff intake.
+ * Never fabricates or overrides calibrated Android measurements on the server,
+ * and never falls back to current charge level (battery_level).
+ */
+function resolveValidatedBatteryHealthPct(
+  intakePct: number | null | undefined,
   sysInfo: Record<string, unknown>
-): { healthPct: number | null; esrMohm: number | null; sourceNote: string | null } {
-  const designMah =
-    typeof sysInfo.batteryDesignMah === "number" ? sysInfo.batteryDesignMah : null;
-  const chargeCounterMah =
-    typeof sysInfo.batteryChargeCounterMah === "number"
-      ? sysInfo.batteryChargeCounterMah
-      : null;
-  const voltageMv =
-    typeof sysInfo.batteryVoltageMv === "number" ? sysInfo.batteryVoltageMv : null;
-  const currentMa =
-    typeof sysInfo.batteryCurrentMa === "number" ? sysInfo.batteryCurrentMa : null;
-  const statusStr =
-    typeof sysInfo.batteryStatus === "string" ? sysInfo.batteryStatus : "";
-  const isCharging = statusStr.toLowerCase().includes("charg");
-  const existingEsr =
-    typeof sysInfo.batteryInternalResistanceMohm === "number"
-      ? sysInfo.batteryInternalResistanceMohm
-      : null;
-
-  let esrMohm = existingEsr;
-  if (
-    esrMohm === null &&
-    batteryLevel !== null &&
-    batteryLevel >= 3 &&
-    batteryLevel <= 96 &&
-    voltageMv !== null &&
-    voltageMv >= 3100 &&
-    voltageMv <= 4600
-  ) {
-    const ocv = expectedOcvMv(batteryLevel);
-    const deltaMv = voltageMv - ocv;
-    const absCurrMa = Math.abs(currentMa ?? 0);
-    if (isCharging && deltaMv > 25) {
-      const effA = Math.max(350, absCurrMa) / 1000;
-      esrMohm = Math.min(2200, Math.max(40, Math.round(deltaMv / effA)));
-    } else if (!isCharging && deltaMv < -15 && absCurrMa >= 200) {
-      const effA = absCurrMa / 1000;
-      esrMohm = Math.min(2200, Math.max(40, Math.round(Math.abs(deltaMv) / effA)));
-    } else if (batteryLevel <= 45 && Math.abs(deltaMv) >= 220) {
-      const effA = Math.max(450, absCurrMa) / 1000;
-      esrMohm = Math.min(2200, Math.max(380, Math.round(Math.abs(deltaMv) / effA)));
-    }
+): number | null {
+  if (typeof intakePct === "number" && Number.isFinite(intakePct) && intakePct >= 1 && intakePct <= 100) {
+    return Math.round(intakePct);
   }
-
-  const rawGaugeFullMah =
-    chargeCounterMah !== null && batteryLevel !== null && batteryLevel >= 5
-      ? Math.round(chargeCounterMah / (batteryLevel / 100))
-      : null;
-
-  const isSamsung = brand.trim().toLowerCase() === "samsung";
-  const isSynthetic =
-    rawGaugeFullMah !== null &&
-    designMah !== null &&
-    designMah > 0 &&
-    rawGaugeFullMah / designMah >= 0.98 &&
-    rawGaugeFullMah / designMah <= 1.025 &&
-    !isSamsung;
-
-  // 1. If counter is synthetic (e.g. Vivo V2056A reporting 99-100% from SOC * DesignMah), use ESR/OCV model
-  if (isSynthetic && esrMohm !== null) {
-    let esrHealth =
-      esrMohm <= 90
-        ? 94
-        : esrMohm <= 140
-          ? 90
-          : esrMohm <= 200
-            ? 86
-            : esrMohm <= 280
-              ? 79
-              : esrMohm <= 380
-                ? 72
-                : esrMohm <= 520
-                  ? 63
-                  : esrMohm <= 700
-                    ? 54
-                    : esrMohm <= 950
-                      ? 46
-                      : 38;
-    if (
-      batteryLevel !== null &&
-      batteryLevel <= 25 &&
-      voltageMv !== null &&
-      voltageMv >= 4070 &&
-      Math.abs(currentMa ?? 0) <= 900
-    ) {
-      esrHealth = Math.min(esrHealth, 48);
-    }
-    return {
-      healthPct: esrHealth,
-      esrMohm,
-      sourceNote: `Електрохімічний OCV/ESR аналіз (${esrMohm} mΩ)`,
-    };
+  const sysPct = sysInfo.batteryHealthPct;
+  if (typeof sysPct === "number" && Number.isFinite(sysPct) && sysPct >= 1 && sysPct <= 100) {
+    return Math.round(sysPct);
   }
-
-  // 2. If Samsung with real Coulomb counter (uncalibrated 80-83% due to 9% safety buffer) and healthy ESR
-  if (
-    isSamsung &&
-    rawGaugeFullMah !== null &&
-    designMah !== null &&
-    designMah > 0 &&
-    (reportedPct === null || reportedPct <= 84) &&
-    (esrMohm === null || esrMohm <= 180)
-  ) {
-    const rawRatio = rawGaugeFullMah / designMah;
-    if (rawRatio >= 0.76 && rawRatio <= 0.88) {
-      const calibratedPct = Math.min(
-        100,
-        Math.max(1, Math.round((rawGaugeFullMah / 0.912 / designMah) * 100))
-      );
-      return {
-        healthPct: calibratedPct,
-        esrMohm,
-        sourceNote: "Samsung Coulomb Gauge + OCV калібрування",
-      };
-    }
-  }
-
-  return { healthPct: reportedPct, esrMohm, sourceNote: null };
+  return null;
 }
 
 function normalizeAlphaNum(s: string | null | undefined): string {
@@ -380,21 +271,96 @@ function mergeDevicePhotosWithCertificate(
   return existing.length > 0 ? existing : null;
 }
 
+async function resolveIntakePaymentSource(
+  admin: ReturnType<typeof createAdminClient>,
+  intake: z.infer<typeof deviceIntakeSchema> | null | undefined
+): Promise<{
+  sourceType: "cash_register" | "safe";
+  sourceId: string;
+  paymentMethod: "cash" | "cashless";
+} | null> {
+  const payMethod: "cash" | "cashless" =
+    intake?.payment_method === "cashless" ? "cashless" : "cash";
+
+  if (intake?.source_id) {
+    return {
+      sourceType: intake.source_type === "safe" ? "safe" : "cash_register",
+      sourceId: intake.source_id,
+      paymentMethod: payMethod,
+    };
+  }
+
+  const regType = payMethod === "cashless" ? "cashless" : "repairs";
+  const { data: activeReg } = await admin
+    .from("cash_registers")
+    .select("id")
+    .eq("type", regType)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (activeReg?.id) {
+    return {
+      sourceType: "cash_register",
+      sourceId: activeReg.id,
+      paymentMethod: payMethod,
+    };
+  }
+
+  if (regType !== "repairs") {
+    const { data: fallbackReg } = await admin
+      .from("cash_registers")
+      .select("id")
+      .eq("type", "repairs")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (fallbackReg?.id) {
+      return {
+        sourceType: "cash_register",
+        sourceId: fallbackReg.id,
+        paymentMethod: "cash",
+      };
+    }
+  }
+
+  return null;
+}
+
+async function deductReinvestFundAdmin(
+  admin: ReturnType<typeof createAdminClient>,
+  amount: number
+): Promise<void> {
+  const rounded = Math.round(amount);
+  if (!rounded || !Number.isFinite(rounded)) return;
+
+  const { data: sReinvest } = await admin
+    .from("settings")
+    .select("value")
+    .eq("key", "finance_reinvest_fund")
+    .maybeSingle();
+
+  const cur =
+    typeof sReinvest?.value === "object" &&
+    sReinvest?.value !== null &&
+    "amount" in sReinvest.value
+      ? Number((sReinvest.value as { amount?: unknown }).amount) || 0
+      : 0;
+
+  await admin
+    .from("settings")
+    .upsert(
+      { key: "finance_reinvest_fund", value: { amount: cur - rounded } },
+      { onConflict: "key" }
+    );
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const hasApiKey = verifyDiagnosticsApiKey(request);
-    if (!hasApiKey) {
-      const supabaseServer = await createClient();
-      const {
-        data: { user },
-      } = await supabaseServer.auth.getUser();
-      if (!user) {
-        return NextResponse.json(
-          { error: "Unauthorized: invalid diagnostics API key" },
-          { status: 401 }
-        );
-      }
-    }
+    const access = await checkDiagnosticsAccess(request, DIAG_WRITE_ROLES);
+    if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+    const authenticatedUserId = access.user.id;
 
     const body: unknown = await request.json();
     const parsed = diagnosticPayloadSchema.safeParse(body);
@@ -409,6 +375,14 @@ export async function POST(request: NextRequest) {
     }
 
     const data = parsed.data;
+    if (!canSeeMoney(access.role) &&
+        (data.intake?.create_device || data.intake?.cost_price || data.intake?.price)) {
+      return NextResponse.json(
+        { error: "Приймання на склад і зміна цін доступні власнику або менеджеру." },
+        { status: 403 }
+      );
+    }
+
     const passedCount = data.results.filter((r) => r.status === "passed").length;
     const failedCount = data.results.filter((r) => r.status === "failed").length;
     const skippedCount = data.results.filter(
@@ -431,13 +405,8 @@ export async function POST(request: NextRequest) {
       data.system_info
     );
 
-    const calibratedBattery = calibrateServerBatteryHealth(
-      data.device_brand,
-      data.intake?.battery_health_pct ??
-        (typeof data.system_info.batteryHealthPct === "number"
-          ? data.system_info.batteryHealthPct
-          : null),
-      data.battery_level ?? null,
+    const validatedBatteryHealthPct = resolveValidatedBatteryHealthPct(
+      data.intake?.battery_health_pct,
       data.system_info
     );
 
@@ -574,11 +543,7 @@ export async function POST(request: NextRequest) {
     const resolvedStorage =
       data.intake?.storage ??
       (data.storage_total_gb ? `${Math.round(data.storage_total_gb)} GB` : null);
-    const resolvedBatteryHealth =
-      calibratedBattery.healthPct ??
-      data.intake?.battery_health_pct ??
-      data.battery_level ??
-      null;
+    const resolvedBatteryHealth = validatedBatteryHealthPct;
 
     // 3A. Update existing device in `devices` (no duplication!)
     if (existingDevice) {
@@ -596,6 +561,71 @@ export async function POST(request: NextRequest) {
         existingDevice.model.toUpperCase().startsWith("SM-") ||
         /^V\d{4}[A-Z]{0,2}$/i.test(existingDevice.model.trim());
 
+      const nextCostPrice =
+        data.intake?.cost_price != null && data.intake.cost_price > 0
+          ? Math.round(data.intake.cost_price)
+          : existingDevice.cost_price;
+
+      // If existing device had 0 cost_price and now receives a purchase cost via intake,
+      // deduct funds if no purchase transaction exists yet for this device.
+      let paidOnUpdateSourceType: "cash_register" | "safe" | null = null;
+      let paidOnUpdateAmount = 0;
+      if (existingDevice.cost_price === 0 && nextCostPrice > 0) {
+        const { data: existingTx } = await admin
+          .from("transactions")
+          .select("id")
+          .eq("reference_id", existingDevice.id)
+          .in("reference_type", ["inventory", "device"])
+          .limit(1)
+          .maybeSingle();
+
+        if (!existingTx) {
+          const paymentSource = await resolveIntakePaymentSource(admin, data.intake);
+          if (!paymentSource) {
+            return NextResponse.json(
+              { error: "Не знайдено касу для списання собівартості пристрою" },
+              { status: 400 }
+            );
+          }
+
+          const { data: accData, error: accErr } = await admin.rpc("account_apply", {
+            p_type: paymentSource.sourceType,
+            p_id: paymentSource.sourceId,
+            p_amount: -nextCostPrice,
+            p_method: paymentSource.paymentMethod,
+          });
+
+          if (accErr) {
+            return NextResponse.json(
+              { error: parseError(accErr) },
+              { status: 400 }
+            );
+          }
+
+          const accRow = Array.isArray(accData) ? accData[0] : accData;
+          const descBase = `Закупівля техніки: ${data.device_brand} ${cleanMarketingModel}`;
+          const txDesc = cleanImei ? `${descBase} (IMEI: ${cleanImei})` : descBase;
+
+          await admin.from("transactions").insert({
+            amount: nextCostPrice,
+            from_type: paymentSource.sourceType,
+            from_id: paymentSource.sourceId,
+            to_type: "external",
+            to_id: null,
+            reference_type: "inventory",
+            reference_id: existingDevice.id,
+            description: txDesc,
+            created_by: authenticatedUserId,
+            payment_method: accRow?.o_method ?? paymentSource.paymentMethod,
+            from_balance_before: accRow?.o_balance_before ?? null,
+            from_balance_after: accRow?.o_balance_after ?? null,
+          });
+
+          paidOnUpdateSourceType = paymentSource.sourceType;
+          paidOnUpdateAmount = nextCostPrice;
+        }
+      }
+
       const deviceUpdate: Database["public"]["Tables"]["devices"]["Update"] = {
         ...(shouldUpdateModelToMarketing ? { model: cleanMarketingModel } : {}),
         imei: cleanImei ?? existingDevice.imei,
@@ -611,10 +641,7 @@ export async function POST(request: NextRequest) {
           existingDevice.condition_grade ??
           (failedCount === 0 ? "good" : "fair"),
         condition_description: autoDesc,
-        cost_price:
-          data.intake?.cost_price != null && data.intake.cost_price > 0
-            ? data.intake.cost_price
-            : existingDevice.cost_price,
+        cost_price: nextCostPrice,
         price:
           data.intake?.price != null && data.intake.price > 0
             ? data.intake.price
@@ -645,6 +672,10 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (paidOnUpdateAmount > 0 && paidOnUpdateSourceType === "cash_register") {
+        await deductReinvestFundAdmin(admin, paidOnUpdateAmount);
+      }
+
       resolvedDeviceId = updatedRow.id;
       savedDevice = { ...updatedRow, action: "updated" };
     }
@@ -654,50 +685,136 @@ export async function POST(request: NextRequest) {
         null,
         certificateUrl
       );
+      const intakeCostPrice = Math.round(data.intake.cost_price ?? 0);
+      const intakeSalePrice = Math.round(data.intake.price ?? 0);
+      const intakeConditionGrade =
+        data.intake.condition_grade ?? (failedCount === 0 ? "good" : "fair");
+      const intakeSource = data.intake.source ?? "other";
 
-      const deviceInsert: Database["public"]["Tables"]["devices"]["Insert"] = {
-        brand: data.device_brand,
-        model: cleanMarketingModel,
-        type: "phone",
-        imei: cleanImei,
-        serial_number: cleanSerial,
-        ram: resolvedRam,
-        storage: resolvedStorage,
-        cpu: data.intake.cpu ?? null,
-        screen_size: data.intake.screen_size ?? null,
-        color: data.intake.color ?? null,
-        battery_health: resolvedBatteryHealth,
-        condition_grade:
-          data.intake.condition_grade ?? (failedCount === 0 ? "good" : "fair"),
-        condition_description: autoDesc,
-        cost_price: data.intake.cost_price ?? 0,
-        price: data.intake.price ?? 0,
-        needs_repair: needsRepair,
-        status: "in_stock",
-        is_visible: false,
-        notes: data.notes ?? null,
-        photo_urls: initialPhotos,
-        source: "other",
-      };
+      if (intakeCostPrice > 0) {
+        const paymentSource = await resolveIntakePaymentSource(admin, data.intake);
+        if (!paymentSource) {
+          return NextResponse.json(
+            { error: "Не знайдено касу для списання собівартості пристрою" },
+            { status: 400 }
+          );
+        }
 
-      const { data: newDevice, error: deviceError } = await admin
-        .from("devices")
-        .insert(deviceInsert)
-        .select("id, brand, model, price")
-        .single();
+        // Atomic device insert + balance deduction + inventory transaction
+        // @ts-expect-error - register_device_purchase is missing from database.ts types
+        const { data: rpcDeviceId, error: rpcError } = await admin.rpc("register_device_purchase", {
+          p_type: "phone",
+          p_brand: data.device_brand,
+          p_model: cleanMarketingModel,
+          p_imei: cleanImei,
+          p_price: intakeSalePrice,
+          p_cost_price: intakeCostPrice,
+          p_ram: resolvedRam,
+          p_storage: resolvedStorage,
+          p_color: data.intake.color ?? null,
+          p_battery_health: resolvedBatteryHealth,
+          p_screen_size: data.intake.screen_size ?? null,
+          p_cpu: data.intake.cpu ?? null,
+          p_gpu: null,
+          p_needs_repair: needsRepair,
+          p_repair_node: null,
+          p_repair_cost: 0,
+          p_repair_np_ttn: null,
+          p_repair_status: "pending",
+          p_repair_parts_replaced: [],
+          p_description: null,
+          p_is_visible: false,
+          p_source: intakeSource,
+          p_source_reference: null,
+          p_purchased_from: data.intake.purchased_from ?? null,
+          p_condition_grade: intakeConditionGrade,
+          p_condition_description: autoDesc,
+          p_original_box: false,
+          p_accessories_included: null,
+          p_serial_number: cleanSerial,
+          p_warehouse_location: null,
+          p_photo_urls: initialPhotos ?? [],
+          p_safe_id: paymentSource.sourceType === "safe" ? paymentSource.sourceId : null,
+          p_user_id: authenticatedUserId,
+          p_payment_method: paymentSource.paymentMethod,
+          p_source_type: paymentSource.sourceType,
+          p_source_id: paymentSource.sourceId,
+        });
 
-      if (deviceError) {
-        return NextResponse.json(
-          {
-            error: "Failed to create device in inventory",
-            details: deviceError.message,
-          },
-          { status: 500 }
-        );
+        if (rpcError || typeof rpcDeviceId !== "string") {
+          return NextResponse.json(
+            {
+              error: rpcError ? parseError(rpcError) : "Failed to create device in inventory",
+              details: rpcError?.message ?? null,
+            },
+            { status: rpcError ? 400 : 500 }
+          );
+        }
+
+        if (data.notes) {
+          await admin
+            .from("devices")
+            .update({ notes: data.notes })
+            .eq("id", rpcDeviceId);
+        }
+
+        if (paymentSource.sourceType === "cash_register") {
+          await deductReinvestFundAdmin(admin, intakeCostPrice);
+        }
+
+        resolvedDeviceId = rpcDeviceId;
+        savedDevice = {
+          id: rpcDeviceId,
+          brand: data.device_brand,
+          model: cleanMarketingModel,
+          price: intakeSalePrice,
+          action: "created",
+        };
+      } else {
+        const deviceInsert: Database["public"]["Tables"]["devices"]["Insert"] = {
+          brand: data.device_brand,
+          model: cleanMarketingModel,
+          type: "phone",
+          imei: cleanImei,
+          serial_number: cleanSerial,
+          ram: resolvedRam,
+          storage: resolvedStorage,
+          cpu: data.intake.cpu ?? null,
+          screen_size: data.intake.screen_size ?? null,
+          color: data.intake.color ?? null,
+          battery_health: resolvedBatteryHealth,
+          condition_grade: intakeConditionGrade,
+          condition_description: autoDesc,
+          cost_price: 0,
+          price: intakeSalePrice,
+          needs_repair: needsRepair,
+          status: "in_stock",
+          is_visible: false,
+          notes: data.notes ?? null,
+          photo_urls: initialPhotos,
+          source: intakeSource,
+          purchased_from: data.intake.purchased_from ?? null,
+        };
+
+        const { data: newDevice, error: deviceError } = await admin
+          .from("devices")
+          .insert(deviceInsert)
+          .select("id, brand, model, price")
+          .single();
+
+        if (deviceError) {
+          return NextResponse.json(
+            {
+              error: "Failed to create device in inventory",
+              details: deviceError.message,
+            },
+            { status: 500 }
+          );
+        }
+
+        resolvedDeviceId = newDevice.id;
+        savedDevice = { ...newDevice, action: "created" };
       }
-
-      resolvedDeviceId = newDevice.id;
-      savedDevice = { ...newDevice, action: "created" };
     }
 
     const enrichedSystemInfo: Record<string, unknown> = {
@@ -708,14 +825,8 @@ export async function POST(request: NextRequest) {
           ? data.system_info.rawModelCode
           : data.device_model,
       model: cleanMarketingModel,
-      ...(calibratedBattery.healthPct !== null
-        ? { batteryHealthPct: calibratedBattery.healthPct }
-        : {}),
-      ...(calibratedBattery.esrMohm !== null
-        ? { batteryInternalResistanceMohm: calibratedBattery.esrMohm }
-        : {}),
-      ...(calibratedBattery.sourceNote
-        ? { batteryEstimateSource: calibratedBattery.sourceNote }
+      ...(validatedBatteryHealthPct !== null
+        ? { batteryHealthPct: validatedBatteryHealthPct }
         : {}),
       ...(certificateUrl ? { certificateUrl } : {}),
     };
@@ -785,6 +896,8 @@ export async function POST(request: NextRequest) {
     }
 
     revalidatePath("/admin/devices");
+    revalidatePath("/admin/finance");
+    revalidatePath("/admin");
     invalidateShopCache(["catalog"]);
 
     return NextResponse.json(
@@ -805,38 +918,43 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const hasApiKey = verifyDiagnosticsApiKey(request);
-    if (!hasApiKey) {
-      const supabaseServer = await createClient();
-      const {
-        data: { user },
-      } = await supabaseServer.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
-    }
-
     const { searchParams } = new URL(request.url);
     const mode = searchParams.get("mode");
+    const access = await checkDiagnosticsAccess(
+      request, mode === "inventory" ? DIAG_WRITE_ROLES : DIAG_READ_ROLES
+    );
+    if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+    const allowFinance = canSeeMoney(access.role);
     const admin = createAdminClient();
 
     // Inventory lookup mode for MobiMarket Diag app: lists active phones in database to avoid duplicates
     if (mode === "inventory") {
-      const { data: devices, error: devError } = await admin
-        .from("devices")
-        .select(
-          "id, brand, model, storage, ram, color, imei, serial_number, price, cost_price, condition_grade, battery_health, status"
-        )
-        .eq("type", "phone")
-        .in("status", ["in_stock", "service", "transit"])
-        .order("created_at", { ascending: false })
-        .limit(100);
+      const [{ data: devices, error: devError }, { data: accounts }] = await Promise.all([
+        admin
+          .from("devices")
+          .select(
+            "id, brand, model, storage, ram, color, imei, serial_number, price, cost_price, condition_grade, battery_health, status"
+          )
+          .eq("type", "phone")
+          .in("status", ["in_stock", "service", "transit"])
+          .order("created_at", { ascending: false })
+          .limit(100),
+        allowFinance
+          ? admin.from("cash_registers").select("id, name, type, balance").order("name", { ascending: true })
+          : Promise.resolve({ data: [] }),
+      ]);
 
       if (devError) {
         return NextResponse.json({ error: devError.message }, { status: 500 });
       }
 
-      return NextResponse.json({ devices: devices ?? [] });
+      return NextResponse.json({
+        devices: (devices ?? []).map((device) => ({
+          ...device,
+          cost_price: allowFinance ? device.cost_price : null,
+        })),
+        accounts: accounts ?? [],
+      });
     }
 
     const repairId = searchParams.get("repair_id");

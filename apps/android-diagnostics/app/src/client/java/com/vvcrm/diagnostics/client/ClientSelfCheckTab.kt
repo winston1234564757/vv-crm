@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -96,6 +97,10 @@ fun ClientSelfCheckTab(
     onReportIssue: (SelfCheckReport) -> Unit,
 ) {
     var activeCheck by remember { mutableStateOf(ActiveSelfCheck.NONE) }
+
+    BackHandler(enabled = activeCheck != ActiveSelfCheck.NONE) {
+        activeCheck = ActiveSelfCheck.NONE
+    }
 
     var screenStatus by remember { mutableStateOf(CheckStatus.UNTESTED) }
     var touchStatus by remember { mutableStateOf(CheckStatus.UNTESTED) }
@@ -828,6 +833,36 @@ private fun SimpleCameraTestScreen(
         hasPermission = granted
     }
     var useFront by remember { mutableStateOf(false) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { boundCameraProvider?.unbindAll() }
+        }
+    }
+
+    LaunchedEffect(hasPermission, useFront, previewViewRef) {
+        val previewView = previewViewRef ?: return@LaunchedEffect
+        if (!hasPermission) return@LaunchedEffect
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture.addListener({
+            runCatching {
+                val provider = cameraProviderFuture.get()
+                boundCameraProvider = provider
+                val preview = Preview.Builder().build().also {
+                    it.surfaceProvider = previewView.surfaceProvider
+                }
+                val selector = if (useFront) {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+                provider.unbindAll()
+                provider.bindToLifecycle(lifecycleOwner, selector, preview)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
 
     LaunchedEffect(Unit) {
         if (!hasPermission) {
@@ -884,34 +919,15 @@ private fun SimpleCameraTestScreen(
                     }
                 }
             } else {
-                key(useFront) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PreviewView(ctx).apply {
-                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            }
-                        },
-                        update = { previewView ->
-                            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-                            cameraProviderFuture.addListener({
-                                runCatching {
-                                    val provider = cameraProviderFuture.get()
-                                    val preview = Preview.Builder().build().also {
-                                        it.surfaceProvider = previewView.surfaceProvider
-                                    }
-                                    val selector = if (useFront) {
-                                        CameraSelector.DEFAULT_FRONT_CAMERA
-                                    } else {
-                                        CameraSelector.DEFAULT_BACK_CAMERA
-                                    }
-                                    provider.unbindAll()
-                                    provider.bindToLifecycle(lifecycleOwner, selector, preview)
-                                }
-                            }, ContextCompat.getMainExecutor(context))
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                AndroidView(
+                    factory = { ctx ->
+                        PreviewView(ctx).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            previewViewRef = this
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
 

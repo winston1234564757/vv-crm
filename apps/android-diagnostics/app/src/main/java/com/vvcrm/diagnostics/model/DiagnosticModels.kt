@@ -70,9 +70,20 @@ data class SystemInfoSnapshot(
     val batteryEnergyMwh: Int? = null,
     val batteryPlugged: String = "Battery",
     val batteryNegotiatedWatts: Double? = null,
+    val batteryBusVoltageV: Double? = null,
+    val batteryCurrentSource: String = "",
+    val batteryMaxDesignVoltageMv: Int? = null,
     val batteryEstimateSource: String = "",
     val batteryInternalResistanceMohm: Int? = null,
     val batteryIsSyntheticCounter: Boolean = false,
+    val batteryConfidenceGrade: String = "NONE",
+    val batteryMeasurementMethod: String = "",
+    val batteryDcirNormalizedMohm: Int? = null,
+    val batteryDcirPowerGrade: String = "",
+    val batteryCalibrationR2: Double? = null,
+    val batteryCalibrationDeltaPct: Int? = null,
+    val batteryIsDualCell: Boolean = false,
+    val batteryWarningFlags: List<String> = emptyList(),
     val isRooted: Boolean,
     val rootIndicators: List<String>,
     val bootloaderStatus: String,
@@ -113,7 +124,18 @@ data class DeviceIntakeDto(
     val cpu: String? = null,
     @SerialName("battery_health_pct") val batteryHealthPct: Int? = null,
     @SerialName("needs_repair") val needsRepair: Boolean? = null,
-    @SerialName("condition_description") val conditionDescription: String? = null
+    @SerialName("condition_description") val conditionDescription: String? = null,
+    @SerialName("source_type") val sourceType: String? = null,
+    @SerialName("source_id") val sourceId: String? = null,
+    @SerialName("payment_method") val paymentMethod: String? = null
+)
+
+@Serializable
+data class CrmAccountDto(
+    val id: String,
+    val name: String,
+    val type: String,
+    val balance: Int = 0
 )
 
 @Serializable
@@ -135,7 +157,8 @@ data class CrmInventoryDeviceDto(
 
 @Serializable
 data class CrmInventoryResponseDto(
-    val devices: List<CrmInventoryDeviceDto> = emptyList()
+    val devices: List<CrmInventoryDeviceDto> = emptyList(),
+    val accounts: List<CrmAccountDto> = emptyList()
 )
 
 @Serializable
