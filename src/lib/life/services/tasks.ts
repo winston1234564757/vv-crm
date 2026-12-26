@@ -259,7 +259,9 @@ export async function updateTask(
     const parentInput = input.parent_task_id ?? null;
     if (parentInput === null) {
       patch.parent_task_id = null;
-    } else {
+    } else if (parentInput !== existing.parent_task_id) {
+      // Only a genuinely new parent is validated and inherited; a supplied parent
+      // equal to existing.parent_task_id is treated as unchanged below.
       const parent = await assertValidParent(supabase, userId, parentInput, id);
       const { count: childrenCount, error: childrenError } = await supabase
         .from('life_tasks')
@@ -277,7 +279,14 @@ export async function updateTask(
       patch.project_id = parent.project_id;
       projectOverriddenByParent = true;
     }
-  } else if (hasProject && existing.parent_task_id !== null) {
+  }
+
+  const remainsSubtask =
+    patch.parent_task_id !== undefined
+      ? patch.parent_task_id !== null
+      : existing.parent_task_id !== null;
+
+  if (hasProject && !projectOverriddenByParent && remainsSubtask) {
     const requestedProject = input.project_id ?? null;
     if (requestedProject !== existing.project_id) {
       throw new LifeApiError('VALIDATION_ERROR', 'Підзадача успадковує проєкт батька', 400, {
@@ -359,7 +368,9 @@ export async function updateTask(
   const updated = data as LifeTaskRow;
 
   let nextTask: LifeTaskRow | null = null;
-  const shouldGenerate = prevStatus !== 'done' && nextStatus === 'done';
+  // Binding contract: the next occurrence is generated only on the actual
+  // todo -> done transition (cancelled -> done and done -> done generate nothing).
+  const shouldGenerate = prevStatus === 'todo' && nextStatus === 'done';
   const effectiveDue = updated.due_date;
   const effectiveAnchor = updated.recurrence_anchor_date;
   const effectiveSeries = updated.recurrence_series_id ?? updated.id;
