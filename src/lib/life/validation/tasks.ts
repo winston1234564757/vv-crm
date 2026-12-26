@@ -1,0 +1,164 @@
+import { z } from 'zod';
+import { isValidIsoDate } from '@/lib/life/domain/dates';
+
+const isoDate = z
+  .string({ error: 'Очікується дата у форматі YYYY-MM-DD' })
+  .refine(isValidIsoDate, 'Очікується дата у форматі YYYY-MM-DD');
+
+const isoDateTime = z.iso.datetime({ offset: true, error: 'Некоректна дата й час' });
+
+export const idSchema = z.uuid({ error: 'Некоректний ідентифікатор' });
+
+export const taskStatusSchema = z.enum(['todo', 'done', 'cancelled'], {
+  error: 'Некоректний статус задачі',
+});
+
+export const recurrenceRuleSchema = z
+  .object({
+    freq: z.enum(['daily', 'weekly', 'monthly', 'yearly'], {
+      error: 'Некоректна частота повторення',
+    }),
+    interval: z
+      .number({ error: 'Вкажіть інтервал повторення' })
+      .int('Інтервал має бути цілим числом')
+      .min(1, 'Інтервал від 1 до 99')
+      .max(99, 'Інтервал від 1 до 99'),
+  })
+  .strict();
+
+const projectName = z
+  .string({ error: 'Вкажіть назву проєкту' })
+  .trim()
+  .min(1, 'Вкажіть назву проєкту')
+  .max(200, 'Назва проєкту задовга');
+
+const taskTitle = z
+  .string({ error: 'Вкажіть назву задачі' })
+  .trim()
+  .min(1, 'Вкажіть назву задачі')
+  .max(500, 'Назва задачі задовга');
+
+const priority = z
+  .number({ error: 'Пріоритет має бути числом' })
+  .int('Пріоритет має бути цілим числом')
+  .min(0, 'Пріоритет від 0 до 3')
+  .max(3, 'Пріоритет від 0 до 3');
+
+const sortOrder = z.number({ error: 'Порядок має бути числом' }).int('Порядок має бути цілим числом');
+
+const timeBlockPairMessage = 'Вкажіть і початок, і завершення тайм-блоку';
+const timeBlockOrderMessage = 'Час завершення має бути пізніше за початок';
+
+export const projectCreateSchema = z.object({
+  id: idSchema,
+  name: projectName,
+  color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
+  sort_order: sortOrder.optional(),
+});
+
+export const projectUpdateSchema = z
+  .object({
+    name: projectName.optional(),
+    color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
+    sort_order: sortOrder.optional(),
+    archived: z.boolean({ error: 'Некоректне значення архіву' }).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), 'Немає змін');
+
+export const taskCreateSchema = z
+  .object({
+    id: idSchema,
+    title: taskTitle,
+    notes: z.string({ error: 'Некоректні нотатки' }).nullable().optional(),
+    project_id: idSchema.nullable().optional(),
+    parent_task_id: idSchema.nullable().optional(),
+    priority: priority.optional(),
+    due_date: isoDate.nullable().optional(),
+    remind_at: isoDateTime.nullable().optional(),
+    scheduled_start: isoDateTime.nullable().optional(),
+    scheduled_end: isoDateTime.nullable().optional(),
+    recurrence_rule: recurrenceRuleSchema.nullable().optional(),
+    sort_order: sortOrder.optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasStart = value.scheduled_start != null;
+    const hasEnd = value.scheduled_end != null;
+
+    if (hasStart !== hasEnd) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [hasStart ? 'scheduled_end' : 'scheduled_start'],
+        message: timeBlockPairMessage,
+      });
+    } else if (
+      hasStart &&
+      hasEnd &&
+      Date.parse(value.scheduled_end as string) <= Date.parse(value.scheduled_start as string)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scheduled_end'],
+        message: timeBlockOrderMessage,
+      });
+    }
+
+    if (value.recurrence_rule != null && value.due_date == null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['due_date'],
+        message: 'Для повторюваної задачі потрібна дата виконання',
+      });
+    }
+  });
+
+export const taskUpdateSchema = z
+  .object({
+    title: taskTitle,
+    notes: z.string({ error: 'Некоректні нотатки' }).nullable().optional(),
+    project_id: idSchema.nullable().optional(),
+    parent_task_id: idSchema.nullable().optional(),
+    priority: priority.optional(),
+    status: taskStatusSchema.optional(),
+    due_date: isoDate.nullable().optional(),
+    remind_at: isoDateTime.nullable().optional(),
+    scheduled_start: isoDateTime.nullable().optional(),
+    scheduled_end: isoDateTime.nullable().optional(),
+    recurrence_rule: recurrenceRuleSchema.nullable().optional(),
+    sort_order: sortOrder.optional(),
+  })
+  .partial()
+  .superRefine((value, ctx) => {
+    if (!Object.values(value).some((item) => item !== undefined)) {
+      ctx.addIssue({ code: 'custom', message: 'Немає змін' });
+      return;
+    }
+
+    // У PATCH перевіряємо тайм-блок лише коли обидва поля присутні в патчі;
+    // інакше сервіс звірить їх з ефективними значеннями наявної задачі.
+    if ('scheduled_start' in value && 'scheduled_end' in value) {
+      const start = value.scheduled_start;
+      const end = value.scheduled_end;
+
+      if ((start == null) !== (end == null)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [start == null ? 'scheduled_start' : 'scheduled_end'],
+          message: timeBlockPairMessage,
+        });
+      } else if (start != null && end != null && Date.parse(end) <= Date.parse(start)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['scheduled_end'],
+          message: timeBlockOrderMessage,
+        });
+      }
+    }
+  });
+
+export const taskQuerySchema = z.object({
+  project_id: idSchema.optional(),
+  parent_task_id: idSchema.optional(),
+  status: taskStatusSchema.optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+});
