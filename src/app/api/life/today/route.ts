@@ -2,6 +2,7 @@ import { errorResponse, ok } from '@/lib/life/api/response';
 import { requireLifeApiUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
+import { getTodayData } from '@/lib/life/services/today';
 import { todayQuerySchema } from '@/lib/life/validation/auth';
 
 export const dynamic = 'force-dynamic';
@@ -15,18 +16,8 @@ export async function GET(request: Request) {
     });
     const { settings } = await getOrCreateSettings(supabase, user.id);
     const date = query.date ?? dateInTimeZone(settings.timezone);
-    // Task domains (tasks_due, finance_summary, ...) are filled in M1–M4.
-    return ok({
-      date,
-      tasks_due: [],
-      tasks_overdue: [],
-      tasks_no_date: [],
-      time_blocks: [],
-      finance_summary: null,
-      recurring_due: [],
-      debts_upcoming: [],
-      net_worth_summary: null,
-    });
+    const data = await getTodayData(supabase, user.id, settings.timezone, date);
+    return ok(data);
   } catch (error) {
     return errorResponse(error);
   }
