@@ -30,6 +30,8 @@ class LifeStorage(private val context: Context) {
         val TODAY_AT = longPreferencesKey("cached_today_at")
         val BOOTSTRAP = stringPreferencesKey("cached_bootstrap_json")
         val BOOTSTRAP_AT = longPreferencesKey("cached_bootstrap_at")
+        val TASKS = stringPreferencesKey("cached_tasks_json")
+        val TASKS_AT = longPreferencesKey("cached_tasks_at")
     }
 
     suspend fun loadSession(): LifeSession? {
@@ -72,12 +74,27 @@ class LifeStorage(private val context: Context) {
         return CachedJson(raw, prefs[Keys.BOOTSTRAP_AT] ?: 0L)
     }
 
+    suspend fun saveTasks(raw: String) {
+        context.lifeDataStore.edit { prefs ->
+            prefs[Keys.TASKS] = raw
+            prefs[Keys.TASKS_AT] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun loadTasks(): CachedJson? {
+        val prefs = context.lifeDataStore.data.first()
+        val raw = prefs[Keys.TASKS] ?: return null
+        return CachedJson(raw, prefs[Keys.TASKS_AT] ?: 0L)
+    }
+
     suspend fun clearCache() {
         context.lifeDataStore.edit { prefs ->
             prefs.remove(Keys.TODAY)
             prefs.remove(Keys.TODAY_AT)
             prefs.remove(Keys.BOOTSTRAP)
             prefs.remove(Keys.BOOTSTRAP_AT)
+            prefs.remove(Keys.TASKS)
+            prefs.remove(Keys.TASKS_AT)
         }
     }
 }

@@ -4,7 +4,11 @@ import com.vvcrm.lifeos.BuildConfig
 import com.vvcrm.lifeos.data.ApiErrorEnvelope
 import com.vvcrm.lifeos.data.DataEnvelope
 import com.vvcrm.lifeos.data.LifeBootstrapResponse
+import com.vvcrm.lifeos.data.LifeProjectResponse
 import com.vvcrm.lifeos.data.LifeSession
+import com.vvcrm.lifeos.data.LifeTaskDetailResponse
+import com.vvcrm.lifeos.data.LifeTaskMutationResponse
+import com.vvcrm.lifeos.data.LifeTasksResponse
 import com.vvcrm.lifeos.data.LifeTodayResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -20,7 +25,12 @@ import java.net.URL
 
 sealed class ApiResult<out T> {
     data class Success<T>(val value: T) : ApiResult<T>()
-    data class Error(val code: String, val message: String, val httpStatus: Int = 0) : ApiResult<Nothing>() {
+    data class Error(
+        val code: String,
+        val message: String,
+        val httpStatus: Int = 0,
+        val fieldErrors: Map<String, String> = emptyMap(),
+    ) : ApiResult<Nothing>() {
         val isNetwork: Boolean get() = code == "NETWORK"
     }
 }
@@ -47,6 +57,48 @@ class LifeApiClient(
 
     suspend fun fetchToday(accessToken: String): ApiResult<Pair<LifeTodayResponse, String>> =
         fetchWithRaw("/api/life/today", accessToken)
+
+    suspend fun planning(accessToken:String):ApiResult<com.vvcrm.lifeos.data.DayPlan> =
+        requestJson("GET","/api/life/plan",null,accessToken)
+
+    suspend fun wallet(accessToken: String): ApiResult<com.vvcrm.lifeos.data.Wallet> =
+        requestJson("GET", "/api/life/overview", null, accessToken)
+
+    suspend fun undoPayment(accessToken:String, id:String):ApiResult<JsonObject> =
+        requestJson("DELETE", "/api/life/debt-payments/$id", null, accessToken)
+
+    suspend fun record(accessToken: String, path: String, body: JsonObject): ApiResult<JsonObject> =
+        requestJson("POST", "/api/life/$path", body.toString(), accessToken)
+
+    suspend fun fetchTasks(accessToken: String, query: String = ""): ApiResult<Pair<LifeTasksResponse, String>> =
+        fetchWithRaw("/api/life/tasks$query", accessToken)
+
+    suspend fun fetchTask(accessToken: String, id: String): ApiResult<LifeTaskDetailResponse> =
+        requestJson("GET", "/api/life/tasks/$id", null, accessToken)
+
+    suspend fun createTask(accessToken: String, body: JsonObject): ApiResult<LifeTaskMutationResponse> =
+        requestJson("POST", "/api/life/tasks", body.toString(), accessToken)
+
+    suspend fun updateTask(accessToken: String, id: String, body: JsonObject): ApiResult<LifeTaskMutationResponse> =
+        requestJson("PATCH", "/api/life/tasks/$id", body.toString(), accessToken)
+
+    suspend fun deleteTask(accessToken: String, id: String): ApiResult<Unit> =
+        when (val result = requestRaw("DELETE", "/api/life/tasks/$id", null, accessToken)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> result
+        }
+
+    suspend fun createProject(accessToken: String, body: JsonObject): ApiResult<LifeProjectResponse> =
+        requestJson("POST", "/api/life/projects", body.toString(), accessToken)
+
+    suspend fun updateProject(accessToken: String, id: String, body: JsonObject): ApiResult<LifeProjectResponse> =
+        requestJson("PATCH", "/api/life/projects/$id", body.toString(), accessToken)
+
+    suspend fun deleteProject(accessToken: String, id: String): ApiResult<Unit> =
+        when (val result = requestRaw("DELETE", "/api/life/projects/$id", null, accessToken)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> result
+        }
 
     private suspend inline fun <reified T> requestJson(
         method: String,
@@ -108,6 +160,7 @@ class LifeApiClient(
                     code = parsed?.code ?: "HTTP_$code",
                     message = parsed?.message ?: "Помилка сервера ($code)",
                     httpStatus = code,
+                    fieldErrors = parsed?.fieldErrors.orEmpty(),
                 )
             }
         } catch (e: CancellationException) {

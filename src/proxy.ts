@@ -34,6 +34,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/repair") ||
     pathname.startsWith("/diagnostics-app") ||
     pathname.startsWith("/care-app") ||
+    pathname.startsWith("/life-app") ||
     pathname.startsWith("/api/public") ||
     pathname.startsWith("/api/shop") ||
     pathname.startsWith("/api/client") ||

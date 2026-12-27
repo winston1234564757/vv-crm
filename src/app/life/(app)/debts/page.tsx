@@ -1,10 +1,58 @@
-export default function LifeDebtsPage() {
+import {parseMoneyToMinor} from '@/lib/life/domain/money';
+import { DebtsWorkspace } from '@/components/life/debts/DebtsWorkspace';
+import { requireLifePageUser } from '@/lib/life/auth';
+import { dateInTimeZone } from '@/lib/life/domain/dates';
+import { computeDebtSchedule } from '@/lib/life/domain/debts';
+import { getDebtDetail, getDebtsStrategy, listDebts } from '@/lib/life/services/debts';
+import { listAccountsWithBalances } from '@/lib/life/services/finance';
+import { getOrCreateSettings } from '@/lib/life/services/settings';
+
+export default async function LifeDebtsPage({searchParams}:{searchParams:Promise<{extra?:string}>}) {
+  const raw=(await searchParams).extra;
+  const extra=typeof raw==='string' ? parseMoneyToMinor(raw) : 0;
+  const { user, supabase } = await requireLifePageUser();
+  const { settings } = await getOrCreateSettings(supabase, user.id);
+  const today = dateInTimeZone(settings.timezone);
+
+  const [debts, accounts, snowball, avalanche] = await Promise.all([
+    listDebts(supabase, user.id),
+    listAccountsWithBalances(supabase, user.id),
+    getDebtsStrategy(supabase, user.id, 'snowball', extra??0),
+    getDebtsStrategy(supabase, user.id, 'avalanche', extra??0),
+  ]);
+
+  const details = await Promise.all(
+    debts.map((d) => getDebtDetail(supabase, user.id, d.id)),
+  );
+  const paymentsByDebt = Object.fromEntries(details.map((d) => [d.debt.id, d.payments]));
+
+  const schedulesByDebt = Object.fromEntries(
+    debts
+      .filter((d) => d.status === 'open')
+      .map((d) => {
+        const mode = d.minimum_payment_minor ? 'minimum' : 'annuity';
+        const res = computeDebtSchedule({
+          remaining_minor: d.remaining_minor,
+          interest_rate_bps: d.interest_rate_bps,
+          minimum_payment_minor: d.minimum_payment_minor,
+          payment_day: d.payment_day,
+          due_date: d.due_date,
+          today,
+          mode,
+        });
+        return [d.id, res];
+      }),
+  );
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Борги</h1>
-      <p className="mt-2 text-sm text-[#475569]">
-        Платіжні плани, графіки й стратегії зʼявляться у віхі M4.
-      </p>
-    </div>
+    <DebtsWorkspace invalidExtra={extra===null}
+      today={today}
+      debts={debts}
+      accounts={accounts.filter((a) => !a.archived_at)}
+      paymentsByDebt={paymentsByDebt}
+      schedulesByDebt={schedulesByDebt}
+      snowball={snowball}
+      avalanche={avalanche}
+    />
   );
 }

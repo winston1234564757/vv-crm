@@ -31,6 +31,19 @@ export function QuickAddTaskForm() {
   return (
     <form ref={formRef} action={formAction} onSubmit={handleSubmit} className="space-y-2">
       <input ref={idInputRef} type="hidden" name="id" />
+      <div className="mb-3 flex flex-wrap gap-2">
+        {[
+          ['5 хв · OLX','Оновити ціну в одному оголошенні OLX'],
+          ['10 хв · Фото','Сфотографувати один товар для сайту'],
+          ['15 хв · Допис','Написати короткий допис про новинки магазину'],
+          ['30 хв · Сайт','Оновити картку товару на сайті'],
+        ].map(([label, idea]) => <button type="button" key={label} disabled={pending}
+          className="min-h-10 rounded-xl bg-blue-50 px-3 text-sm font-medium text-blue-800 hover:bg-blue-100"
+          onClick={() => {
+            const el = formRef.current?.querySelector<HTMLInputElement>('#quick-add-title');
+            if (el) { el.value = idea; el.focus(); }
+          }}>{label}</button>)}
+      </div>
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="min-w-0 flex-1">
           <label htmlFor="quick-add-title" className="sr-only">

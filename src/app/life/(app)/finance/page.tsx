@@ -1,10 +1,83 @@
-export default function LifeFinancePage() {
+import { FinanceWorkspace } from '@/components/life/finance/FinanceWorkspace';
+import { requireLifePageUser } from '@/lib/life/auth';
+import { dateInTimeZone } from '@/lib/life/domain/dates';
+import { addMonthsToMonthStart, monthEndDate, toMonthStart } from '@/lib/life/domain/finance';
+import {
+  getBudgetsForMonth,
+  getFinanceAnalytics,
+  getFinanceForecast,
+  getFinanceSummary,
+  getNetWorth,
+  listAccountsWithBalances,
+  listAssetsWithValuations,
+  listCategories,
+  listRecurring,
+  listSinkingFundsWithProgress,
+  listTransactions,
+} from '@/lib/life/services/finance';
+import { getOrCreateSettings } from '@/lib/life/services/settings';
+
+export default async function LifeFinancePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const { user, supabase } = await requireLifePageUser();
+  const { settings } = await getOrCreateSettings(supabase, user.id);
+  const today = dateInTimeZone(settings.timezone);
+  const sp = await searchParams;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month ?? '') ? (sp.month as string) : today.slice(0, 7);
+  const monthStart = toMonthStart(month);
+  const analyticsFrom = addMonthsToMonthStart(monthStart, -5);
+  const analyticsTo = monthEndDate(monthStart);
+
+  const [
+    summary,
+    accounts,
+    categories,
+    transactions,
+    linkedPayments,
+    budget,
+    recurring,
+    forecast,
+    funds,
+    assets,
+    netWorth,
+    analyticsByCategory,
+    analyticsByMonth,
+  ] = await Promise.all([
+    getFinanceSummary(supabase, user.id, month),
+    listAccountsWithBalances(supabase, user.id),
+    listCategories(supabase, user.id, true),
+    listTransactions(supabase, user.id, { limit: 100 }),
+    supabase.from('life_debt_payments').select('transaction_id').eq('user_id',user.id).is('deleted_at',null).not('transaction_id','is',null),
+    getBudgetsForMonth(supabase, user.id, month),
+    listRecurring(supabase, user.id),
+    getFinanceForecast(supabase, user.id, month),
+    listSinkingFundsWithProgress(supabase, user.id),
+    listAssetsWithValuations(supabase, user.id, today),
+    getNetWorth(supabase, user.id, today, 6),
+    getFinanceAnalytics(supabase, user.id, monthStart, analyticsTo, 'category'),
+    getFinanceAnalytics(supabase, user.id, analyticsFrom, analyticsTo, 'month'),
+  ]);
+
   return (
-    <div className="mx-auto max-w-4xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Фінанси</h1>
-      <p className="mt-2 text-sm text-[#475569]">
-        Рахунки, транзакції, план/факт, аналітика, цілі та майно зʼявляться у віхах M2–M3.
-      </p>
-    </div>
+    <FinanceWorkspace
+      today={today}
+      month={month}
+      summary={summary}
+      accounts={accounts}
+      categories={categories}
+      transactions={transactions}
+      paymentIds={(linkedPayments.data ?? []).map(row=>String(row.transaction_id))}
+      budget={budget}
+      recurring={recurring}
+      forecast={forecast}
+      funds={funds}
+      assets={assets}
+      netWorth={netWorth}
+      analyticsByCategory={analyticsByCategory.group_by === 'category' ? analyticsByCategory.items : []}
+      analyticsByMonth={analyticsByMonth.group_by === 'month' ? analyticsByMonth.items : []}
+    />
   );
 }

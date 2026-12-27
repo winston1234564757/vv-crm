@@ -53,6 +53,11 @@ fun SettingsScreen(state: LifeUiState, onLogout: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Локальні нагадування оновлюються після кожного завантаження задач і після перезавантаження пристрою.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (profileZone != null && profileZone != deviceZone) {
                     Text(
                         "Часовий пояс пристрою ($deviceZone) відрізняється від профілю ($profileZone). Нагадування плануватимуться за часом пристрою.",

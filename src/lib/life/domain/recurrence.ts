@@ -23,8 +23,14 @@ function parseIsoDate(value: string, label: string): DateParts {
   return { year, month, day };
 }
 
-function daysInMonth(year: number, month: number): number {
+export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function addDaysIso(isoDate: string, days: number): string {
+  const parts = parseIsoDate(isoDate, 'isoDate');
+  const next = addDays(parts, days);
+  return formatIsoDate(next.year, next.month, next.day);
 }
 
 function formatIsoDate(year: number, month: number, day: number): string {

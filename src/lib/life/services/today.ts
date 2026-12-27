@@ -24,8 +24,10 @@ export async function getTodayData(
   timeZone: string,
   date: string,
 ): Promise<LifeTodayData> {
-  const { startUtc, endUtc } = zonedDayRangeUtc(timeZone, date);
+  return groupDay(await getOpenTasks(supabase, userId), timeZone, date);
+}
 
+export async function getOpenTasks(supabase: LifeSupabase, userId: string): Promise<LifeTaskRow[]> {
   const { data, error } = await supabase
     .from('life_tasks')
     .select(TASK_COLUMNS)
@@ -34,7 +36,11 @@ export async function getTodayData(
     .is('deleted_at', null);
   if (error) throw error;
 
-  const tasks = (data ?? []) as LifeTaskRow[];
+  return (data ?? []) as LifeTaskRow[];
+}
+
+export function groupDay(tasks: LifeTaskRow[], timeZone: string, date: string): LifeTodayData {
+  const { startUtc, endUtc } = zonedDayRangeUtc(timeZone, date);
   const { tasks_due, tasks_overdue, tasks_no_date } = groupTodayTasks(tasks, date);
 
   const startMs = Date.parse(startUtc);

@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CircleDollarSign, House, ListTodo, Settings, Wallet } from 'lucide-react';
+import { CircleDollarSign, House, Flag, ListTodo, Settings, Wallet } from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
 
 const NAV = [
   { href: '/life', label: 'Сьогодні', icon: House },
   { href: '/life/tasks', label: 'Задачі', icon: ListTodo },
+  { href: '/life/plans', label: 'Плани', icon: Flag },
   { href: '/life/finance', label: 'Фінанси', icon: Wallet },
   { href: '/life/debts', label: 'Борги', icon: CircleDollarSign },
 ];
@@ -69,8 +70,8 @@ export function LifeShell({ email, timezone, children }: Props) {
         </div>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-[#DDE4F0] bg-white px-4 py-3 md:hidden">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        {pathname!=='/life'&&<header className="flex items-center justify-between border-b border-[#DDE4F0] bg-white px-4 py-3 md:hidden">
           <Link href="/life" className="text-base font-semibold">Life OS</Link>
           <Link
             href="/life/settings"
@@ -79,10 +80,10 @@ export function LifeShell({ email, timezone, children }: Props) {
           >
             <Settings className="h-5 w-5" aria-hidden="true" />
           </Link>
-        </header>
+        </header>}
         <main className="flex-1 px-4 py-6 pb-24 md:px-8 md:pb-8">{children}</main>
         <nav
-          className="fixed inset-x-0 bottom-0 grid grid-cols-4 border-t border-[#DDE4F0] bg-white md:hidden"
+          className="fixed inset-x-0 bottom-0 grid grid-cols-5 border-t border-[#DDE4F0] bg-white md:hidden"
           aria-label="Нижня навігація"
         >
           {NAV.map((item) => {

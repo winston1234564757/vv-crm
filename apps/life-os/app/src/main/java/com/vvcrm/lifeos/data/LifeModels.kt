@@ -22,6 +22,7 @@ data class ApiErrorEnvelope(val error: ApiErrorBody)
 data class ApiErrorBody(
     val code: String = "INTERNAL",
     val message: String = "Помилка сервера",
+    val fieldErrors: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -32,21 +33,90 @@ data class LifeSettings(
 )
 
 @Serializable
+data class RecurrenceRule(
+    val freq: String = "daily",
+    val interval: Int = 1,
+)
+
+@Serializable
+data class LifeProject(
+    val id: String,
+    val name: String,
+    val color: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("archived_at") val archivedAt: String? = null,
+)
+
+@Serializable
+data class LifeTask(
+    val id: String,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("parent_task_id") val parentTaskId: String? = null,
+    val title: String,
+    val notes: String? = null,
+    val status: String = "todo",
+    val priority: Int = 0,
+    @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("remind_at") val remindAt: String? = null,
+    @SerialName("scheduled_start") val scheduledStart: String? = null,
+    @SerialName("scheduled_end") val scheduledEnd: String? = null,
+    @SerialName("recurrence_rule") val recurrenceRule: RecurrenceRule? = null,
+    @SerialName("recurrence_series_id") val recurrenceSeriesId: String? = null,
+    @SerialName("recurrence_anchor_date") val recurrenceAnchorDate: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = "",
+)
+
+@Serializable
+data class LifeTasksResponse(
+    val tasks: List<LifeTask> = emptyList(),
+)
+
+@Serializable
+data class LifeTaskDetailResponse(
+    val task: LifeTask,
+    val subtasks: List<LifeTask> = emptyList(),
+)
+
+@Serializable
+data class LifeTaskMutationResponse(
+    val task: LifeTask,
+    @SerialName("next_task") val nextTask: LifeTask? = null,
+)
+
+@Serializable
+data class LifeProjectsResponse(
+    val projects: List<LifeProject> = emptyList(),
+)
+
+@Serializable
+data class LifeProjectResponse(
+    val project: LifeProject,
+)
+
+@Serializable
+data class LifeDeleteResponse(
+    val deleted: Boolean = true,
+)
+
+@Serializable
 data class LifeBootstrapResponse(
     val settings: LifeSettings,
     val accounts: List<JsonElement> = emptyList(),
     val categories: List<JsonElement> = emptyList(),
-    val projects: List<JsonElement> = emptyList(),
+    val projects: List<LifeProject> = emptyList(),
     @SerialName("system_categories") val systemCategories: JsonElement? = null,
 )
 
 @Serializable
 data class LifeTodayResponse(
     val date: String,
-    @SerialName("tasks_due") val tasksDue: List<JsonElement> = emptyList(),
-    @SerialName("tasks_overdue") val tasksOverdue: List<JsonElement> = emptyList(),
-    @SerialName("tasks_no_date") val tasksNoDate: List<JsonElement> = emptyList(),
-    @SerialName("time_blocks") val timeBlocks: List<JsonElement> = emptyList(),
+    @SerialName("tasks_due") val tasksDue: List<LifeTask> = emptyList(),
+    @SerialName("tasks_overdue") val tasksOverdue: List<LifeTask> = emptyList(),
+    @SerialName("tasks_no_date") val tasksNoDate: List<LifeTask> = emptyList(),
+    @SerialName("time_blocks") val timeBlocks: List<LifeTask> = emptyList(),
     @SerialName("finance_summary") val financeSummary: JsonElement? = null,
     @SerialName("recurring_due") val recurringDue: List<JsonElement> = emptyList(),
     @SerialName("debts_upcoming") val debtsUpcoming: List<JsonElement> = emptyList(),

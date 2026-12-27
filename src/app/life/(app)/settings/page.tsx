@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
@@ -26,6 +27,18 @@ export default async function LifeSettingsPage() {
           <dd>{settings.week_starts_on}</dd>
         </div>
       </dl>
+      <div className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
+        <h2 className="text-sm font-semibold text-[#0B1220]">Android-застосунок</h2>
+        <p className="mt-1 text-xs text-[#64748B]">
+          Встановіть Life OS APK через QR-код або пряме завантаження.
+        </p>
+        <Link
+          href="/life-app"
+          className="mt-3 inline-flex items-center rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1E293B]"
+        >
+          Відкрити сторінку встановлення (/life-app)
+        </Link>
+      </div>
       <p className="text-xs text-[#64748B]">
         Редагування налаштувань, експорт і зміна пароля — поза Фазою 1 (див. спеку).
       </p>

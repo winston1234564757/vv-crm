@@ -1,6 +1,11 @@
 import Link from 'next/link';
+import {Day} from '@/components/life/Day';
+import {loadPlan} from '@/lib/life/services/plan';
+import {nextActions} from '@/lib/life/domain/next-action';
+import { walletForDay } from '@/lib/life/services/overview';
 import { Clock } from 'lucide-react';
 import { QuickAddTaskForm } from '@/components/life/tasks/QuickAddTaskForm';
+import { NextAction } from '@/components/life/tasks/NextAction';
 import { TaskItem } from '@/components/life/tasks/TaskItem';
 import { formatCalendarDateLabel, formatTimeBlockRange } from '@/components/life/tasks/types';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -8,7 +13,7 @@ import { dateInTimeZone } from '@/lib/life/domain/dates';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import { listProjects } from '@/lib/life/services/projects';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
-import { getTodayData } from '@/lib/life/services/today';
+import { getOpenTasks, groupDay } from '@/lib/life/services/today';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,13 +57,17 @@ function TodaySection({
 export default async function LifeTodayPage() {
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
-  const today = dateInTimeZone(settings.timezone);
   const timezone = settings.timezone;
 
-  const [data, projects] = await Promise.all([
-    getTodayData(supabase, user.id, timezone, today),
+  const [open, projects] = await Promise.all([
+    getOpenTasks(supabase, user.id),
     listProjects(supabase, user.id),
   ]);
+  const now = new Date();
+  const today = dateInTimeZone(timezone, now);
+  const data = groupDay(open, timezone, today);
+  const [wallet,day] = await Promise.all([walletForDay(supabase,user.id,today).catch(()=>null),loadPlan(supabase,user.id,today,timezone)]);
+  const first=nextActions(open,new Set(projects.filter(p=>p.archived_at).map(p=>p.id)),now,timezone).ready[0]?.task.title??'';
 
   const projectMap = new Map<string, LifeProjectRow>(projects.map((project) => [project.id, project]));
   const projectFor = (projectId: string | null): LifeProjectRow | null =>
@@ -71,21 +80,21 @@ export default async function LifeTodayPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-7">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm text-[#64748B]">{formatCalendarDateLabel(today)}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Сьогодні</h1>
-          <p className="mt-1 text-xs text-[#64748B]">
-            {today} · Часовий пояс профілю: {timezone}
-          </p>
-        </div>
-        <Link
-          href="/life/tasks"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDE4F0] bg-white px-3.5 py-2 text-sm font-medium text-[#1338BE] transition-colors hover:bg-[#EEF3FF]"
-        >
-          Всі задачі →
-        </Link>
-      </header>
+      <Day day={day} profile={user.id} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first}>
+
+      <NextAction
+        tasks={open.map(({ id, title, due_date, priority, scheduled_start, scheduled_end,
+          parent_task_id, project_id, sort_order, created_at }) => ({
+          id, title, due_date, priority, scheduled_start, scheduled_end,
+          parent_task_id, project_id, sort_order, created_at,
+        }))}
+        archived={projects.filter(p => p.archived_at).map(p => p.id)}
+        initialTime={now.getTime()}
+        timezone={timezone}
+      />
+
+      </Day>
+      <div className="flex items-center justify-between"><h2 className="text-xl font-bold">План дня</h2><Link className="font-semibold text-blue-700" href="/life/tasks">Усі задачі →</Link></div>
 
       <section
         aria-labelledby="quick-add-heading"

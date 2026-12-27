@@ -1,0 +1,349 @@
+'use client';
+
+import { useActionState, useState } from 'react';
+import {
+  termsAction,
+  createDebtAction,
+  createDebtPaymentAction,
+  deleteDebtAction,
+  deleteDebtPaymentAction,
+  type DebtActionState,
+} from '@/app/life/(app)/debts/actions';
+import { generateClientUuid } from '../tasks/types';
+import { isValidIsoDate } from '@/lib/life/domain/dates';
+import { interestQuote, splitPayment } from '@/lib/life/domain/settlement';
+import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
+import type {
+  DebtScheduleResult,
+  DebtStrategyResult,
+  DebtWithBalance,
+  LifeDebtPaymentRow,
+} from '@/lib/life/domain/debts';
+import type { LifeAccountRow } from '@/lib/life/domain/finance';
+
+type Props = {
+  invalidExtra?:boolean;
+  today: string;
+  debts: DebtWithBalance[];
+  accounts: Array<LifeAccountRow & { balance_minor: number }>;
+  paymentsByDebt: Record<string, LifeDebtPaymentRow[]>;
+  schedulesByDebt: Record<string, DebtScheduleResult>;
+  snowball: DebtStrategyResult;
+  avalanche: DebtStrategyResult;
+};
+
+const INITIAL: DebtActionState = {};
+
+function PaymentForm({d, accounts, payments, today}:{
+  d:DebtWithBalance; accounts:Props['accounts'];payments:LifeDebtPaymentRow[];today:string;
+}) {
+  const [amount,setAmount]=useState('');
+  const [fee,setFee]=useState('');
+  const [manual,setManual]=useState('');
+  const [account,setAccount]=useState(accounts[0]?.id ?? '');
+  const [date,setDate]=useState(today);
+  const [id,setId]=useState('');
+  const [result,submit,pending]=useActionState(createDebtPaymentAction,INITIAL);
+  const start=payments[0]?.paid_on && payments[0].paid_on>d.start_date ? payments[0].paid_on : d.start_date;
+  if (!accounts.length) return <a href="/life/finance" className="mt-4 block text-sm font-semibold text-blue-700">Додай рахунок для платежів →</a>;
+  if (today<start) return <p className="mt-4 text-sm">Перший платіж можна провести з {start}.</p>;
+  const quote=isValidIsoDate(date) && date>=start && date<=today ? interestQuote(d,payments,date) : null;
+  const charge=parseMoneyToMinor(fee||'0');
+  const due=manual.trim()?parseMoneyToMinor(manual):quote?.interest;
+  const total=parseMoneyToMinor(amount);
+  const split=quote && due!=null && charge!=null && total!=null ? splitPayment(total,due,charge,d.remaining_minor) : null;
+  const acc=accounts.find(a=>a.id===account);
+  const out=d.direction==='owe';
+  const input="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900";
+  return <details className="mt-4 rounded-2xl bg-slate-50 p-4">
+    <summary className="cursor-pointer font-semibold text-blue-700">{out?'Погасити з рахунку':'Отримати повернення'}</summary>
+    <form action={submit} className="mt-4 space-y-4 text-sm" onSubmit={e=>{
+      const el=e.currentTarget.elements.namedItem('id') as HTMLInputElement;
+      el.value=id || generateClientUuid();
+      setId(el.value);
+    }}>
+      <input type="hidden" name="id" value={id} readOnly/>
+      <input type="hidden" name="debt_id" value={d.id}/>
+      <input type="hidden" name="quoted_interest_minor" value={due??''}/>
+      <input type="hidden" name="quoted_balance_minor" value={d.remaining_minor}/>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="min-w-0">Рахунок
+          <select name="account_id" required className={input} value={account} onChange={e=>setAccount(e.target.value)}>
+            {accounts.map(a=><option key={a.id} value={a.id}>{a.name} · {formatMinor(a.balance_minor)}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0">Дата платежу<input type="date" required name="paid_on" value={date}
+          min={start} max={today} onChange={e=>setDate(e.target.value)} className={input}/></label>
+        <label>Уся сума платежу, ₴<input inputMode="decimal" name="amount" required value={amount} placeholder="0,00" onChange={e=>setAmount(e.target.value)} className={input}/></label>
+        <label>Комісія в сумі платежу, ₴<input inputMode="decimal" name="fee" value={fee} placeholder="0,00" onChange={e=>setFee(e.target.value)} className={input}/></label>
+      </div>
+      {quote && <p className="text-slate-600">Оцінка за {quote.days} дн. з урахуванням несплачених відсотків — <strong>{formatMinor(quote.interest)}</strong>. Використано річну ставку й 365 днів.</p>}
+      <label className="block">Нараховані відсотки за випискою, ₴
+        <input inputMode="decimal" name="interest" className={input} placeholder="Залиш порожнім для автоматичного розрахунку" value={manual} onChange={e=>setManual(e.target.value)}/>
+      </label>
+      {split && total!=null && acc ? <div aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-blue-950">
+        <p>Тіло {formatMinor(split.principal)} · Відсотки {formatMinor(split.interest)} · Комісія {formatMinor(charge??0)}</p>
+        <p>Залишок тіла після платежу <b>{formatMinor(d.remaining_minor-split.principal)}</b></p>
+        {split.carry>0 && <p>Несплачені відсотки {formatMinor(split.carry)}</p>}
+        <p>{acc.name} після операції <b>{formatMinor(acc.balance_minor+(out?-total:total))}</b></p>
+        {out && acc.balance_minor<total && <p className="text-red-700">Залишок стане від’ємним.</p>}
+      </div> : amount && <p role="alert">Перевір дату, комісію й суму. Погашення тіла не може перевищувати залишок.</p>}
+      {result.error && <p role="alert" className="text-red-700">{result.error}</p>}
+      <button type="submit" disabled={pending||!split||!acc} className="min-h-12 rounded-xl bg-blue-700 px-5 font-semibold text-white disabled:opacity-50">
+        {pending?'Записую…':(out?'Списати':'Зарахувати')+(total?' '+formatMinor(total):'')}
+      </button>
+    </form>
+  </details>;
+}
+
+export function DebtsWorkspace({invalidExtra,
+  today,
+  debts,
+  accounts,
+  paymentsByDebt,
+  schedulesByDebt,
+  snowball,
+  avalanche,
+}: Props) {
+  const [createState, createAction, createPending] = useActionState(createDebtAction, INITIAL);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const totalOwe = debts.filter((d) => d.direction === 'owe').reduce((s, d) => s + d.remaining_minor, 0);
+  const totalOwedToMe = debts.filter((d) => d.direction === 'owed_to_me').reduce((s, d) => s + d.remaining_minor, 0);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#0B1220]">Борги</h1>
+        <p className="mt-0.5 text-sm text-[#64748B]">
+          Платіж одразу змінює баланс рахунку. Залишок тіла зменшується на суму після відсотків і комісії. Графіки — орієнтовний місячний прогноз.
+        </p>
+      </div>
+
+      {/* KPI */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
+          <div className="text-xs font-medium text-[#64748B]">Я винен (залишок)</div>
+          <div className="mt-1 text-xl font-bold text-red-600">{formatMinor(totalOwe)}</div>
+        </div>
+        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
+          <div className="text-xs font-medium text-[#64748B]">Мені винні (залишок)</div>
+          <div className="mt-1 text-xl font-bold text-emerald-600">{formatMinor(totalOwedToMe)}</div>
+        </div>
+        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
+          <div className="text-xs font-medium text-[#64748B]">Сальдо</div>
+          <div className="mt-1 text-xl font-bold text-[#1338BE]">{formatMinor(totalOwedToMe - totalOwe)}</div>
+        </div>
+      </div>
+
+      <form className="flex flex-wrap items-end gap-3 rounded-2xl bg-blue-50 p-4">
+        <label className="grid gap-1 text-sm">Додатково щомісяця, ₴
+          <input name="extra" inputMode="decimal" defaultValue={snowball.extra_minor/100} className="rounded-xl bg-white p-3"/>
+        </label>
+        <button className="rounded-xl bg-blue-700 px-4 py-3 text-white">Перерахувати</button>
+        <p className="text-sm">Бюджет {formatMinor(snowball.budget_minor)} · відсотки за перший місяць {formatMinor(snowball.first_interest_minor)}. Це сценарій без списань. Без заданого платежу борг отримує кошти з вільного залишку.</p>
+        {invalidExtra&&<p role="alert">Введи невід’ємну суму до копійок. Показано базовий план.</p>}
+      </form>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <StrategyCard title="Snowball (найменший борг першим)" data={snowball} />
+        <StrategyCard title="Avalanche (найвища ставка першою)" data={avalanche} />
+      </div>
+
+      {/* Create Debt Form */}
+      <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
+        <h2 className="text-base font-semibold text-[#0B1220]">Новий борг</h2>
+        {createState.error ? (
+          <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">{createState.error}</p>
+        ) : null}
+        {createState.ok && createState.message ? (
+          <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700">{createState.message}</p>
+        ) : null}
+        <form action={createAction} className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <select name="direction" className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
+            <option value="owe">Я винен</option>
+            <option value="owed_to_me">Мені винні</option>
+          </select>
+          <input name="counterparty" required placeholder="Кому / хто винен" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="principal" required inputMode="decimal" placeholder="Сума, ₴" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="interest_rate_pct" inputMode="decimal" placeholder="Річна ставка % (необов.)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="minimum_payment" inputMode="decimal" placeholder="Мін. платіж, ₴ (необов.)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="payment_day" type="number" min={1} max={31} placeholder="День платежу (1–31)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="start_date" type="date" required defaultValue={today} className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="due_date" type="date" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <button
+            type="submit"
+            disabled={createPending}
+            className="rounded-xl bg-[#1338BE] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5FFF] disabled:opacity-60"
+          >
+            {createPending ? 'Додаємо…' : 'Додати борг'}
+          </button>
+        </form>
+      </section>
+
+
+
+      {/* Debts List */}
+      <div className="space-y-4">
+        {debts.length === 0 ? (
+          <div className="rounded-2xl border border-[#DDE4F0] bg-white p-6 text-sm text-[#64748B]">
+            Боргів поки немає.
+          </div>
+        ) : (
+          debts.map((d) => {
+            const payments = paymentsByDebt[d.id] ?? [];
+            const schedule = schedulesByDebt[d.id];
+            const progress = d.principal_minor > 0 ? Math.round((d.paid_minor / d.principal_minor) * 100) : 0;
+            const isOpen = expandedId === d.id;
+
+            return (
+              <section key={d.id} className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
+                {d.status==="open" && <Terms key={d.updated_at} d={d}/>}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base font-semibold text-[#0B1220]">{d.counterparty}</h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          d.direction === 'owe' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {d.direction === 'owe' ? 'Я винен' : 'Мені винні'}
+                      </span>
+                      <span className="rounded-full bg-[#F6F8FC] px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
+                        {d.status === 'closed' ? 'Закрито' : 'Відкрито'}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-[#64748B]">
+                      Залишок: <strong className="text-[#0B1220]">{formatMinor(d.remaining_minor)}</strong> із {formatMinor(d.principal_minor)} ({progress}%)
+                      {d.interest_rate_bps ? ` · ${(d.interest_rate_bps / 100).toFixed(2)}% річних` : ''}
+                      {d.due_date ? ` · до ${d.due_date}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isOpen ? null : d.id)}
+                      className="rounded-lg border border-[#DDE4F0] px-3 py-1.5 text-xs font-medium text-[#475569] hover:bg-[#F6F8FC]"
+                    >
+                      {isOpen ? 'Сховати деталі' : 'Графік та історія'}
+                    </button>
+                    {payments.length===0 && <form action={deleteDebtAction}>
+                      <input type="hidden" name="id" value={d.id} />
+                      <button type="submit" className="text-xs text-red-600 hover:underline">Видалити</button>
+                    </form>}
+                  </div>
+                </div>
+
+                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-[#EDF1FA]">
+                  <div
+                    className={`h-full rounded-full ${d.status === 'closed' ? 'bg-emerald-500' : 'bg-[#1338BE]'}`}
+                    style={{ width: `${Math.min(100, progress)}%` }}
+                  />
+                </div>
+
+                {d.status === 'open' ? (
+                  <PaymentForm key={payments[0]?.id??'start'} d={d} accounts={accounts} payments={payments} today={today}/>
+                ) : null}
+
+                {isOpen ? (
+                  <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[#DDE4F0] pt-4 lg:grid-cols-2">
+                    <div>
+                      <h4 className="text-xs font-semibold text-[#475569]">Історія платежів ({payments.length})</h4>
+                      {payments.length === 0 ? (
+                        <p className="mt-1 text-xs text-[#64748B]">Платежів поки немає.</p>
+                      ) : (
+                        <div className="mt-2 divide-y divide-[#DDE4F0] text-xs">
+                          {payments.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between py-1.5">
+                              <span>{p.paid_on} {p.account_id ? '· з рахунком' : ''}<br/>{p.interest_minor!=null ? <>Тіло {formatMinor(p.principal_minor??0)} · % {formatMinor(p.interest_minor)} · Комісія {formatMinor(p.fee_minor??0)}</> : 'Історичний платіж'}</span>
+                              <div className="flex items-center gap-2">
+                                <strong>{formatMinor(p.amount_minor)}</strong>
+                                {p.id===payments[0].id && <form action={deleteDebtPaymentAction} onSubmit={e=>{if(!window.confirm('Скасувати платіж і пов’язаний рух на рахунку?'))e.preventDefault();}}>
+                                  <input type="hidden" name="id" value={p.id} />
+                                  <button type="submit" className="text-red-600 hover:underline">Скасувати</button>
+                                </form>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-semibold text-[#475569]">Прогнозний графік погашення</h4>
+                      {!schedule ? (
+                        <p className="mt-1 text-xs text-[#64748B]">Борг закрито.</p>
+                      ) : !schedule.ok ? (
+                        <p className="mt-1 text-xs text-amber-700">{schedule.message}</p>
+                      ) : (
+                        <div className="mt-2 space-y-1 text-xs">
+                          <div className="text-[#64748B]">
+                            Місяців: <strong>{schedule.months}</strong> · Всього: <strong>{formatMinor(schedule.total_payment_minor)}</strong> · Відсотки: <strong>{formatMinor(schedule.total_interest_minor)}</strong>
+                          </div>
+                          <div className="max-h-48 overflow-y-auto divide-y divide-[#DDE4F0]">
+                            {schedule.rows.slice(0, 12).map((row) => (
+                              <div key={row.date} className="flex justify-between py-1">
+                                <span>{row.date}</span>
+                                <span>{formatMinor(row.payment_minor)}</span>
+                                <span className="text-[#64748B]">зал. {formatMinor(row.remaining_minor)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StrategyCard({ title, data }: { title: string; data: DebtStrategyResult }) {
+  return (
+    <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
+      <div className="text-sm font-semibold text-[#0B1220]">{title}</div>
+      {data.debts.length === 0 ? (
+        <p className="mt-1 text-xs text-[#64748B]">Немає відкритих боргів «Я винен».</p>
+      ) : (
+        <div className="mt-2 space-y-1.5 text-xs text-[#475569]">
+          {data.total_interest_minor!==null ?
+            <p className="text-base font-semibold text-emerald-700">{data.months} міс. · відсотки {formatMinor(data.total_interest_minor)}</p> :
+            <p className="text-sm font-medium text-amber-800">{data.reason==='shortfall'?
+              'Бракує '+formatMinor(data.shortfall_minor)+' на відсотки з урахуванням мінімальних платежів. Перевір річну ставку або збільш бюджет.':
+              data.reason==='no_progress'?'Тіло не зменшується. Задай більший щомісячний внесок.':'Строк довший за межу прогнозу. Збільш внесок.'}</p>}
+          <ol className="list-inside list-decimal space-y-0.5 pt-1 text-[#0B1220]">
+            {data.debts.map((d) => (
+              <li key={d.id}>
+                {d.counterparty} — {formatMinor(d.remaining_minor)}
+                {d.payoff_month ? ` (міс. ${d.payoff_month})` : ''}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Terms({d}:{d:DebtWithBalance}){
+  const [result,action,pending]=useActionState(termsAction,INITIAL);
+  const field="block w-full rounded-lg border border-slate-200 bg-white p-2";
+  return <details className="mb-3 text-sm">
+    <summary className="cursor-pointer font-medium text-blue-700">{d.interest_rate_bps?d.interest_rate_bps/100+'% річних':'Без відсотків'} · {d.minimum_payment_minor?formatMinor(d.minimum_payment_minor)+'/міс.':'Платіж не задано'} · Змінити умови</summary>
+    <form action={action} className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+      <input type="hidden" name="id" value={d.id}/>
+      <label>Річна ставка, %<input className={field} name="rate" inputMode="decimal" defaultValue={(d.interest_rate_bps??0)/100}/></label>
+      <label>Мінімум, ₴<input className={field} name="minimum" inputMode="decimal" defaultValue={d.minimum_payment_minor?d.minimum_payment_minor/100:''}/></label>
+      <label>День платежу<input className={field} name="day" type="number" min="1" max="31" defaultValue={d.payment_day??''}/></label>
+      <label>Погасити до<input className={field} name="due" type="date" min={d.start_date} defaultValue={d.due_date??''}/></label>
+      <p>Нова ставка діятиме з останнього платежу або від початку боргу. Записані платежі збережуться.</p>
+      <button disabled={pending} className="rounded-xl bg-blue-700 p-3 text-white">Зберегти умови</button>
+      <p role="status">{result.error||result.message}</p>
+    </form>
+  </details>
+}

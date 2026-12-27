@@ -78,12 +78,14 @@ function toActionResult(error: unknown): ActionResult {
 function revalidateTaskPaths(taskId?: string): void {
   revalidatePath('/life');
   revalidatePath('/life/tasks');
+  revalidatePath('/life/plans');
   if (taskId) revalidatePath(`/life/tasks/${taskId}`);
 }
 
 function revalidateProjectPaths(): void {
   revalidatePath('/life');
   revalidatePath('/life/tasks');
+  revalidatePath('/life/plans');
 }
 
 /** Converts an HTML datetime-local value in the profile timezone to UTC ISO; '' -> null, invalid -> error. */
@@ -222,7 +224,10 @@ export async function createQuickTaskAction(_prev: ActionResult, formData: FormD
     if (!id) return invalidIdResult();
     const title = fieldString(formData, 'title');
     const today = dateInTimeZone(settings.timezone);
-    const { task } = await createTask(supabase, user.id, { id, title, due_date: today });
+    const ref=fieldString(formData,'project_id');
+    const project_id=ref?parseUuid(ref):null;
+    if(ref&&!project_id) return invalidIdResult();
+    const { task } = await createTask(supabase, user.id, { id, title, project_id, due_date: today });
     revalidateTaskPaths(task.id);
     return { ok: true, taskId: task.id };
   } catch (error) {
