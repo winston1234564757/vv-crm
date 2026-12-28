@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {isValidIsoDate} from './dates';
+import {addDaysIso} from './recurrence';
 
 const id=z.string().uuid();
 const date=z.string().refine(s=>s===''||isValidIsoDate(s),'Невірна дата');
@@ -22,6 +23,29 @@ export const planSchema=z.object({
   && b.items.every(i=>i.kind==='dream'? !i.parent && !i.projects.length :
       !i.parent || b.items.some(p=>p.id===i.parent && p.kind==='dream')),'Перевір зв’язки цілей та мрій');
 export type Plan=z.infer<typeof planSchema>;
+
+// History is owned by the server. Older clients submit only the latest night.
+export function readStoredPlan(value: unknown, stored: unknown = {}) {
+  const history = z.record(z.string().refine(isValidIsoDate), z.number().int().min(1).max(1440)).parse(stored);
+  const plan = planSchema.parse(value);
+  return { plan, history: updateSleepHistory(history, plan) };
+}
+
+export function updateSleepHistory(previous: Record<string, number>, plan: Plan) {
+  const history = { ...previous };
+  if (plan.night) {
+    if (plan.sleep) history[plan.night] = plan.sleep;
+    else delete history[plan.night];
+  }
+  return history;
+}
+
+export function sleepWeek(history: Record<string, number>, today: string) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = addDaysIso(today, index - 6);
+    return { day, minutes: history[day] ?? null };
+  });
+}
 export type Aim=Plan['items'][number];
 export const emptyPlan:Plan={items:[],widgets:['money','shop','goals','debts','habits','discipline'],name:'',city:'',auto:true,limit:0,sleep:0,night:'',habits:[]};
 export function removeItem(plan:Plan,id:string):Plan {

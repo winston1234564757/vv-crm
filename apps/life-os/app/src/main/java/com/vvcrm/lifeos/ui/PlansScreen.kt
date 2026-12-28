@@ -2,7 +2,6 @@ package com.vvcrm.lifeos.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,14 +14,21 @@ import androidx.compose.ui.unit.sp
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
 import com.vvcrm.lifeos.data.*
+import com.vvcrm.lifeos.ui.theme.LocalRhythmDarkTheme
+import com.vvcrm.lifeos.ui.theme.Rhythm
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 import com.vvcrm.lifeos.util.Money
+import com.vvcrm.lifeos.network.ApiResult
 import java.time.LocalDate
+import java.util.UUID
+import kotlinx.coroutines.launch
 
 internal val widgetNames=linkedMapOf("money" to "Фінанси","shop" to "МобіМаркет","goals" to "Цілі й мрії","debts" to "Борги","habits" to "Звички","discipline" to "Дисципліна")
 
 @Composable
 private fun Field(label:String,value:String,max:Int=150,change:(String)->Unit) {
-    OutlinedTextField(value,{change(it.take(max))},Modifier.fillMaxWidth(),label={Text(label)},singleLine=max<=200)
+    OutlinedTextField(value,{change(it.take(max))},Modifier.fillMaxWidth(),label={Text(label)},singleLine=max<=200,
+        shape=MaterialTheme.shapes.small)
 }
 
 @Composable
@@ -30,8 +36,9 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     val day=state.plan
     if(state.offline || day==null){
         Column(Modifier.padding(20.dp)){
-            Text(if(state.offline) "Для планів потрібне підключення" else if(state.planError) "Плани не завантажились" else "Завантажую плани…")
-            TextButton({vm.refreshData()}){Text("Оновити")}
+            RhythmNotice(if(state.offline) "Для планів потрібне підключення" else if(state.planError) "Плани не завантажились" else "Завантажую плани…",
+                error=state.planError)
+            RhythmAction("Оновити", vm::refreshData, section = RhythmSection.Plans, enabled = !state.loading, secondary = true)
         }
         return
     }
@@ -43,7 +50,14 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     var project by remember { mutableStateOf<LifeProject?>(null) }
     var expanded by rememberSaveable { mutableStateOf("") }
     val enabled=!state.saving && !state.loading
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Rhythm.spaceLg),
+        verticalArrangement=Arrangement.spacedBy(Rhythm.spaceMd)) {
+        RhythmSummary(RhythmSection.Plans) {
+            Text(if (archive) "Архів планів" else "Мої плани", style = MaterialTheme.typography.labelLarge)
+            val listed = body.items.filter { it.archived == archive }
+            Text("${listed.count { it.done }} з ${listed.size} завершено", style = MaterialTheme.typography.headlineMedium)
+        }
+        if (!archive) AdaptiveDayPanel(vm, enabled)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             TextButton({settings=true}) { Text("Налаштувати день") }
             TextButton({archive=!archive}) { Text(if(archive)"Активні" else "Архів") }
@@ -58,10 +72,12 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
             if(rows.isEmpty()&&!archive) Text(if(dream)"Чого хочеш досягти? Додай мрію й пов’яжи її з цілями." else "Вкажи числову ціль або обери проєкти для автоматичного прогресу.")
             rows.forEach { a->
                 val score=day.progress[a.id]?:0
-                Card(onClick={editing=a},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+                Card(onClick={editing=a},modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,
+                    colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                         Text(a.title+"   ·   "+score+"%",fontSize=18.sp,fontWeight=FontWeight.Bold)
-                        LinearProgressIndicator({score/100f},Modifier.fillMaxWidth())
+                        LinearProgressIndicator({score/100f},Modifier.fillMaxWidth(),color=if (LocalRhythmDarkTheme.current)
+                            RhythmSection.Plans.darkAccent else RhythmSection.Plans.accent)
                         val links=if(dream)body.items.filter { it.parent==a.id }.map { it.title } else
                             listOfNotNull(body.items.find { it.id==a.parent }?.title)+projects.filter { it.id in a.projects }.map { it.name }
                         if(links.isNotEmpty())Text(links.joinToString("  ·  "))
@@ -84,6 +100,13 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(14.dp)) {
                     Text(p.name,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                    p.passport?.let { passport ->
+                        passport.result.takeIf(String::isNotBlank)?.let { Text(it) }
+                        passport.nextAction.takeIf(String::isNotBlank)?.let { Text("Наступна дія: $it") }
+                        if (passport.criteria.isNotEmpty()) Text("Критерії: ${passport.criteria.count { it.done }} з ${passport.criteria.size}")
+                        if (passport.stages.isNotEmpty()) Text("Етапи: ${passport.stages.count { it.done }} з ${passport.stages.size}")
+                        passport.budgetMinor?.let { Text("Бюджет: ${Money.formatMinor(it)}") }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState())){
                         TextButton({expanded=if(expanded==p.id)"" else p.id}){Text("Задачі  "+tasks.count { it.status=="done" }+"/"+tasks.size)}
                         if(!archive) TextButton({go("new/"+p.id)}){Text("+ Задача")}
@@ -101,19 +124,122 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     editing?.let { AimEditor(it,day,projects,vm,enabled){editing=null} }
     if(settings) BoardEditor(day,vm,enabled){settings=false}
     project?.let { p->
-        var name by remember { mutableStateOf(p.name) }
-        var confirm by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest={project=null},title={Text("Проєкт")},text={
-            Column{
-                Field("Назва",name,200){name=it}
-                if(p.id.isNotEmpty()){
-                    TextButton({vm.archiveProject(p.id,!archive);project=null},enabled=enabled){Text(if(archive)"Повернути" else "В архів")}
-                    if(archive)TextButton({if(confirm){vm.deleteProject(p.id);project=null}else confirm=true},enabled=enabled){Text(if(confirm)"Підтвердити видалення" else "Видалити")}
+        ProjectPassportEditor(p, vm, archive, enabled, state.actionMessage) { project = null }
+    }
+}
+
+@Composable
+private fun ProjectPassportEditor(
+    project: LifeProject, vm: LifeViewModel, archived: Boolean, enabled: Boolean, message: String?, close: () -> Unit,
+) {
+    val createId = rememberSaveable(project.id) { UUID.randomUUID().toString() }
+    var name by rememberSaveable(project.id) { mutableStateOf(project.name) }
+    var passport by remember(project.id) { mutableStateOf(project.passport ?: ProjectPassport()) }
+    var budget by rememberSaveable(project.id) {
+        mutableStateOf(project.passport?.budgetMinor?.let { Money.formatMinor(it).substringBefore("₴").trim() }.orEmpty())
+    }
+    var confirmDelete by rememberSaveable(project.id) { mutableStateOf(false) }
+    val budgetMinor = Money.parseToMinor(budget)?.takeIf { it <= 1_000_000_000_000L }
+    val validDate = passport.deadline.isBlank() || (passport.deadline.length == 10 && runCatching { LocalDate.parse(passport.deadline) }.isSuccess)
+    val valid = name.isNotBlank() && validDate && (budget.isBlank() || budgetMinor != null) &&
+        (passport.criteria + passport.stages).all { it.title.isNotBlank() }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Паспорт проєкту") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+                Field("Назва", name, 200) { name = it }
+                Field("Опис", passport.description, 1500) { passport = passport.copy(description = it) }
+                Field("Очікуваний результат", passport.result, 1500) { passport = passport.copy(result = it) }
+                ProjectChecklist("Критерії завершення", passport.criteria) { passport = passport.copy(criteria = it) }
+                ProjectChecklist("Етапи", passport.stages) { passport = passport.copy(stages = it) }
+                Field("Бюджет, ₴", budget, 18) { budget = it }
+                Field("Строк · РРРР-ММ-ДД", passport.deadline, 10) { passport = passport.copy(deadline = it) }
+                Field("Наступна дія", passport.nextAction, 500) { passport = passport.copy(nextAction = it) }
+                Field("Показник результату", passport.metric, 500) { passport = passport.copy(metric = it) }
+                Field("Ресурси", passport.resources, 1500) { passport = passport.copy(resources = it) }
+                Field("Ризики", passport.risks, 1500) { passport = passport.copy(risks = it) }
+                Field("Нотатки", passport.notes, 1500) { passport = passport.copy(notes = it) }
+                Field("Причина паузи", passport.pauseReason, 500) { passport = passport.copy(pauseReason = it) }
+                if (!valid) RhythmNotice("Перевір назву, дати, бюджет та заповнення пунктів.", error = true)
+                message?.let { RhythmNotice(it, error = true) }
+                if (project.id.isNotEmpty()) {
+                    TextButton({ vm.archiveProject(project.id, !archived); close() }, enabled = enabled) {
+                        Text(if (archived) "Повернути" else "В архів")
+                    }
+                    if (archived) TextButton({
+                        if (confirmDelete) { vm.deleteProject(project.id); close() } else confirmDelete = true
+                    }, enabled = enabled) { Text(if (confirmDelete) "Підтвердити видалення" else "Видалити") }
                 }
             }
-        },confirmButton={Button({
-            if(p.id.isEmpty())vm.createProject(name){project=null} else vm.renameProject(p.id,name){project=null}
-        },enabled=enabled&&name.isNotBlank()){Text("Зберегти")}},dismissButton={TextButton({project=null}){Text("Назад")}})
+        },
+        confirmButton = {
+            RhythmAction("Зберегти", {
+                val body = passport.copy(budgetMinor = budgetMinor)
+                if (project.id.isEmpty()) vm.createProject(name, body, createId, close)
+                else vm.renameProject(project.id, name, body, close)
+            }, section = RhythmSection.Plans, enabled = enabled && valid)
+        },
+        dismissButton = { TextButton(close) { Text("Назад") } },
+    )
+}
+
+@Composable
+private fun ProjectChecklist(label: String, rows: List<ProjectCheckpoint>, update: (List<ProjectCheckpoint>) -> Unit) {
+    Text(label, style = MaterialTheme.typography.titleSmall)
+    rows.forEachIndexed { index, entry ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(entry.done, { checked -> update(rows.mapIndexed { i, item -> if (i == index) item.copy(done = checked) else item }) })
+            OutlinedTextField(entry.title, { value ->
+                update(rows.mapIndexed { i, item -> if (i == index) item.copy(title = value.take(200)) else item })
+            }, Modifier.weight(1f), label = { Text("Пункт ${index + 1}") }, singleLine = true)
+            TextButton({ update(rows.filterIndexed { i, _ -> i != index }) }) { Text("Прибрати") }
+        }
+    }
+    TextButton({ update(rows + ProjectCheckpoint("")) }, enabled = rows.size < 50) { Text("Додати пункт") }
+}
+
+@Composable
+private fun AdaptiveDayPanel(vm: LifeViewModel, enabled: Boolean) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var endTime by rememberSaveable { mutableStateOf("19:00") }
+    var busyMinutes by rememberSaveable { mutableStateOf("0") }
+    var strategicMinutes by rememberSaveable { mutableStateOf("30") }
+    var response by remember { mutableStateOf<ApiResult<AdaptiveDay>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    RhythmAction(if (expanded) "Згорнути сценарії дня" else "Розрахувати варіанти дня", { expanded = !expanded },
+        section = RhythmSection.Plans, secondary = true)
+    if (!expanded) return
+
+    val occupied = busyMinutes.toIntOrNull()?.takeIf { it in 0..1440 }
+    val strategic = strategicMinutes.toIntOrNull()?.takeIf { it in 0..1440 }
+    val validTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]").matches(endTime)
+    Text("Попередній перегляд. Поточні задачі та їхні строки збережуться.", style = MaterialTheme.typography.bodyMedium)
+    Field("Кінець роботи · ГГ:ХХ", endTime, 5) { endTime = it; response = null }
+    Field("Перерви й зустрічі, хв", busyMinutes, 4) { busyMinutes = it.filter(Char::isDigit); response = null }
+    Field("Час на стратегічні справи, хв", strategicMinutes, 4) { strategicMinutes = it.filter(Char::isDigit); response = null }
+    RhythmAction(if (busy) "Розраховую…" else "Показати сценарії", {
+        val request = AdaptiveDayRequest(endTime, occupied ?: return@RhythmAction, strategic ?: return@RhythmAction)
+        busy = true
+        scope.launch {
+            try {
+                response = vm.adaptiveDay(request) ?: ApiResult.Error("UNAVAILABLE", "Сценарії дня недоступні.")
+            } finally { busy = false }
+        }
+    }, section = RhythmSection.Plans, enabled = enabled && !busy && validTime && occupied != null && strategic != null)
+    when (val result = response) {
+        is ApiResult.Success -> {
+            val preview = result.value
+            Text("Доступно ${preview.freeMinutes} хв · на стратегічні справи ${preview.strategicMinutes} хв")
+            if (preview.conflict) RhythmNotice("Заданий стратегічний час не вміщується у вільне вікно.", error = false)
+            preview.scenarios.forEach { scenario ->
+                Text(scenario.label, style = MaterialTheme.typography.titleSmall)
+                Text("Стратегічні справи: ${scenario.strategyMinutes} хв · гнучкий час: ${scenario.flexibleMinutes} хв")
+            }
+        }
+        is ApiResult.Error -> RhythmNotice(result.message, error = true)
+        null -> Unit
     }
 }
 

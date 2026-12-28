@@ -1,7 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
+import rhythm from '@/components/life/rhythm.module.css';
+import { generateClientUuid } from '@/components/life/tasks/types';
+import { BudgetPlan, type BudgetPlanData } from './BudgetPlan';
+import { CrmPayouts, type CrmPayoutData } from './CrmPayouts';
 import {
   addAssetValuationAction,
   addFundContributionAction,
@@ -79,6 +84,8 @@ type Props = {
   netWorth: { series: NetWorthPoint[]; current: NetWorthPoint };
   analyticsByCategory: AnalyticsCategoryItem[];
   analyticsByMonth: AnalyticsMonthItem[];
+  budgetPlan?: BudgetPlanData | null;
+  crmPayouts?: CrmPayoutData | null;
 };
 
 type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'funds' | 'assets' | 'analytics';
@@ -122,8 +129,37 @@ export function FinanceWorkspace(props: Props) {
   const [tab, setTab] = useState<Tab>('overview');
   const [txKind, setTxKind] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [recKind, setRecKind] = useState<'expense' | 'income'>('expense');
+  const [draft, setDraft] = useState({ amount: '', account: '', destination: '', category: '', date: props.today, note: '' });
+  const draftId = useRef<string | null>(null);
+  const draftIdInput = useRef<HTMLInputElement | null>(null);
+  const amountInput = useRef<HTMLInputElement | null>(null);
 
-  const [txState, txAction, txPending] = useActionState(createTransactionAction, INITIAL);
+  function clearDraft() {
+    draftId.current = null;
+    if (draftIdInput.current) draftIdInput.current.value = '';
+    setDraft((current) => ({ ...current, amount: '', date: props.today, note: '' }));
+  }
+
+  const [txState, txAction, txPending] = useActionState(async (previous: FinanceActionState, fields: FormData | null) => {
+    if (!fields) {
+      clearDraft();
+      return INITIAL;
+    }
+    const postedId = fields.get('id');
+    const id = (typeof postedId === 'string' && postedId) || (draftId.current ||= generateClientUuid());
+    if (!id) return { ok: false, error: 'Не вдалося підготувати операцію. Спробуйте оновити сторінку.' };
+    fields.set('id', id);
+    let result: FinanceActionState;
+    try {
+      result = await createTransactionAction(previous, fields);
+    } catch {
+      return { ok: false, error: 'Не вдалося підтвердити запис. Повторіть спробу з цією ж чернеткою.' };
+    }
+    if (result.ok && draftId.current === id) {
+      clearDraft();
+    }
+    return result;
+  }, INITIAL);
   const [accState, accAction, accPending] = useActionState(createAccountAction, INITIAL);
   const [catState, catAction, catPending] = useActionState(createCategoryAction, INITIAL);
   const [budgetState, budgetAction, budgetPending] = useActionState(upsertBudgetAction, INITIAL);
@@ -140,55 +176,69 @@ export function FinanceWorkspace(props: Props) {
 
   const txCategories = activeCategories.filter((c) => c.kind === (txKind === 'income' ? 'income' : 'expense'));
   const recCategories = activeCategories.filter((c) => c.kind === recKind);
+  const sourceAccount = activeAccounts.find((a) => a.id === draft.account) ?? activeAccounts[0];
+  const destinationAccounts = activeAccounts.filter((a) => a.id !== sourceAccount?.id);
+  const destinationAccount = destinationAccounts.find((a) => a.id === draft.destination) ?? destinationAccounts[0];
+  const selectedCategory = txCategories.find((c) => c.id === draft.category) ?? txCategories[0];
+  const canSave = Boolean(sourceAccount && (txKind === 'transfer' ? destinationAccount : selectedCategory));
+
+  function selectExpense() {
+    setTxKind('expense');
+    setTab(sourceAccount ? 'overview' : 'accounts');
+    if (sourceAccount) requestAnimationFrame(() => amountInput.current?.focus());
+  }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div data-life-area="finance" className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#0B1220]">Фінанси</h1>
-          <p className="mt-0.5 text-sm text-[#64748B]">
-            Валюта UAH · точні суми в копійках · місяць {props.month}
-          </p>
+          <h1 className={rhythm.screenTitle}>Фінанси</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <nav aria-label="Місяць фінансів" className="flex flex-wrap items-center gap-2">
           <Link
             href={`/life/finance?month=${shiftMonth(props.month, -1)}`}
-            className="rounded-xl border border-[#DDE4F0] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:bg-[#F6F8FC]"
+            className={`${rhythm.action} text-xs`} data-variant="quiet"
           >
             ← Попередній
           </Link>
-          <span className="rounded-xl bg-[#EEF3FF] px-3 py-1.5 text-xs font-semibold text-[#1338BE]">
+          <span className="px-1 text-sm font-semibold">
             {props.month}
           </span>
           <Link
             href={`/life/finance?month=${shiftMonth(props.month, 1)}`}
-            className="rounded-xl border border-[#DDE4F0] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:bg-[#F6F8FC]"
+            className={`${rhythm.action} text-xs`} data-variant="quiet"
           >
             Наступний →
           </Link>
-        </div>
+        </nav>
       </div>
 
-      {/* KPI Summary */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard label="Ліквідний баланс" value={formatMinor(props.summary.liquid_minor)} />
+      <section aria-labelledby="finance-balance" className={`${rhythm.summary} grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end`}>
+        <div className="min-w-0">
+          <h2 id="finance-balance" className="font-medium">На активних рахунках</h2>
+          <p className={rhythm.metric}>{formatMinor(props.summary.liquid_minor)}</p>
+        </div>
+        <button type="button" className={rhythm.action} data-variant="quiet" onClick={selectExpense}>
+          <Plus size={18} aria-hidden="true" />
+          {sourceAccount ? 'Додати витрату' : 'Додати рахунок'}
+        </button>
+      </section>
+      <dl className={`${rhythm.panel} grid grid-cols-2 gap-3 sm:grid-cols-3`}>
         <KpiCard label="Доходи місяця" value={formatMinor(props.summary.income_minor)} tone="positive" />
-        <KpiCard label="Витрати місяця" value={formatMinor(props.summary.expense_minor)} tone="negative" />
-        <KpiCard label="Чистий капітал (Net Worth)" value={formatMinor(props.netWorth.current.net_minor)} tone="accent" />
-      </div>
+        <KpiCard label="Витрати місяця" value={formatMinor(props.summary.expense_minor)} />
+        <KpiCard label="Чистий капітал" value={formatMinor(props.netWorth.current.net_minor)} />
+      </dl>
 
       {/* Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      <div role="group" aria-label="Розділи фінансів" className="flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-              tab === t.id
-                ? 'bg-[#1338BE] text-white'
-                : 'border border-[#DDE4F0] bg-white text-[#475569] hover:bg-[#F6F8FC]'
-            }`}
+            aria-pressed={tab === t.id}
+            className={`${rhythm.action} text-xs`}
+            data-variant={tab === t.id ? 'secondary' : 'quiet'}
           >
             {t.label}
           </button>
@@ -198,7 +248,93 @@ export function FinanceWorkspace(props: Props) {
       {/* OVERVIEW & BUDGET */}
       {tab === 'overview' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+          <section className={rhythm.panel} aria-labelledby="finance-operation">
+            <h2 id="finance-operation" className={rhythm.sectionTitle}>Швидка операція</h2>
+            <div id="finance-operation-feedback"><ActionFeedback state={txState} /></div>
+            {txState.code === 'CONFLICT' && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className={rhythm.action} data-variant="quiet" onClick={() => setTab('transactions')}>Історія операцій</button>
+                <button type="button" className={rhythm.action} data-variant="quiet" disabled={txPending} onClick={() => startTransition(() => txAction(null))}>Нова чернетка</button>
+              </div>
+            )}
+            <div role="group" aria-label="Тип операції" className="mt-3 flex flex-wrap gap-1.5">
+              {(['expense', 'income', 'transfer'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={txKind === k}
+                  disabled={txPending}
+                  onClick={() => setTxKind(k)}
+                  className={`${rhythm.action} flex-1 !px-2 text-xs`}
+                  data-variant={txKind === k ? 'secondary' : 'quiet'}
+                >
+                  {k === 'expense' ? 'Витрата' : k === 'income' ? 'Дохід' : 'Переказ'}
+                </button>
+              ))}
+            </div>
+            {!sourceAccount ? (
+              <p className={`${rhythm.notice} mt-3 text-sm`}>Спочатку створіть хоча б один рахунок.</p>
+            ) : (
+              <form action={txAction} onSubmit={() => {
+                draftId.current ||= generateClientUuid();
+                if (draftIdInput.current) draftIdInput.current.value = draftId.current;
+              }} className="mt-3" aria-busy={txPending} aria-describedby={txState.error ? 'finance-operation-feedback' : undefined}>
+                <input type="hidden" ref={draftIdInput} name="id" />
+                <input type="hidden" name="kind" value={txKind} />
+                <fieldset disabled={txPending} className="min-w-0 space-y-3">
+                  <label className="block space-y-1">
+                    <span className="block text-sm font-medium">Сума, ₴</span>
+                    <input
+                      ref={amountInput}
+                      name="amount"
+                      type="text"
+                      inputMode="decimal"
+                      required
+                      placeholder="1250,50"
+                      value={draft.amount}
+                      onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
+                      className={rhythm.field}
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="block text-sm font-medium">{txKind === 'transfer' ? 'З рахунку' : 'Рахунок'}</span>
+                    <select name="account_id" required className={rhythm.field} value={sourceAccount.id} onChange={(event) => setDraft({ ...draft, account: event.target.value })}>
+                      {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({formatMinor(a.balance_minor)})</option>)}
+                    </select>
+                  </label>
+                  {txKind === 'transfer' ? (
+                    <label className="block space-y-1">
+                      <span className="block text-sm font-medium">На рахунок</span>
+                      <select name="to_account_id" required className={rhythm.field} value={destinationAccount?.id ?? ''} onChange={(event) => setDraft({ ...draft, destination: event.target.value })}>
+                        {destinationAccounts.length === 0 && <option value="">Додайте другий рахунок</option>}
+                        {destinationAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="block space-y-1">
+                      <span className="block text-sm font-medium">Категорія</span>
+                      <select name="category_id" required className={rhythm.field} value={selectedCategory?.id ?? ''} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>
+                        {txCategories.length === 0 && <option value="">Додайте категорію</option>}
+                        {txCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="block space-y-1">
+                    <span className="block text-sm font-medium">Дата</span>
+                    <input name="occurred_on" type="date" required value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className={rhythm.field} />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="block text-sm font-medium">Нотатка (необов’язково)</span>
+                    <input name="note" type="text" maxLength={500} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} className={rhythm.field} />
+                  </label>
+                  <button type="submit" disabled={!canSave || txPending} className={`${rhythm.action} w-full`}>
+                    {txPending ? 'Зберігаємо…' : 'Записати'}
+                  </button>
+                </fieldset>
+              </form>
+            )}
+          </section>
+          <div className="min-w-0 space-y-4 lg:col-span-2">
             <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#0B1220]">План / факт ({props.budget.month})</h2>
@@ -256,79 +392,12 @@ export function FinanceWorkspace(props: Props) {
             </section>
           </div>
 
-          <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
-            <h2 className="text-base font-semibold text-[#0B1220]">Швидка операція</h2>
-            <ActionFeedback state={txState} />
-            <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[#F6F8FC] p-1 text-xs font-medium">
-              {(['expense', 'income', 'transfer'] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setTxKind(k)}
-                  className={`rounded-lg py-1.5 transition ${txKind === k ? 'bg-white text-[#1338BE] shadow-sm' : 'text-[#64748B]'}`}
-                >
-                  {k === 'expense' ? 'Витрата' : k === 'income' ? 'Дохід' : 'Переказ'}
-                </button>
-              ))}
-            </div>
-            {activeAccounts.length === 0 ? (
-              <p className="mt-3 text-xs text-[#64748B]">Спочатку створіть хоча б один рахунок.</p>
-            ) : (
-              <form action={txAction} className="mt-3 space-y-2.5">
-                <input type="hidden" name="kind" value={txKind} />
-                <input
-                  name="amount"
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  placeholder="Сума, ₴ (напр. 1250,50)"
-                  className="w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm"
-                />
-                <select name="account_id" required className="w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                  {activeAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {txKind === 'transfer' ? 'З: ' : ''}{a.name} ({formatMinor(a.balance_minor)})
-                    </option>
-                  ))}
-                </select>
-                {txKind === 'transfer' ? (
-                  <select name="to_account_id" required className="w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                    {activeAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>На: {a.name}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <select name="category_id" required className="w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                    {txCategories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                )}
-                <input
-                  name="occurred_on"
-                  type="date"
-                  required
-                  defaultValue={props.today}
-                  className="w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm"
-                />
-                <input
-                  name="note"
-                  type="text"
-                  placeholder="Нотатка (необовʼязково)"
-                  className="w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={txPending}
-                  className="w-full rounded-xl bg-[#1338BE] py-2.5 text-sm font-semibold text-white hover:bg-[#0B5FFF] disabled:opacity-60"
-                >
-                  {txPending ? 'Зберігаємо…' : 'Записати'}
-                </button>
-              </form>
-            )}
-          </section>
         </div>
       ) : null}
+
+      {tab === 'overview' && props.budgetPlan && <BudgetPlan plan={props.budgetPlan} today={props.today} />}
+      {tab === 'overview' && props.budgetPlan === null && <p className={rhythm.notice}>План бюджету тимчасово недоступний.</p>}
+      {tab === 'overview' && props.crmPayouts !== undefined && <CrmPayouts payouts={props.crmPayouts} accounts={activeAccounts} categories={activeCategories.filter((category) => category.kind === 'income' && !category.is_system)} />}
 
       {/* TRANSACTIONS */}
       {tab === 'transactions' ? (
@@ -352,6 +421,7 @@ export function FinanceWorkspace(props: Props) {
                       </div>
                       <div className="text-xs text-[#64748B]">
                         {tx.occurred_on} · {acc?.name ?? '?'}
+                        {tx.crm_payout_id ? ' · Виплата з CRM' : ''}
                         {tx.note ? ` · ${tx.note}` : ''}
                       </div>
                     </div>
@@ -364,7 +434,7 @@ export function FinanceWorkspace(props: Props) {
                         {tx.kind === 'income' ? '+' : tx.kind === 'expense' ? '−' : ''}
                         {formatMinor(tx.amount_minor)}
                       </span>
-                      {props.paymentIds.includes(tx.id) ? <a href="/life/debts" className="text-xs font-medium text-blue-700">До платежу →</a> : <form action={deleteTransactionAction}>
+                      {props.paymentIds.includes(tx.id) ? <a href="/life/debts" className="text-xs font-medium text-blue-700">До платежу →</a> : !tx.crm_payout_id && <form action={deleteTransactionAction}>
                         <input type="hidden" name="id" value={tx.id} />
                         <button type="submit" className="text-xs text-red-600 hover:underline">Видалити</button>
                       </form>}
@@ -719,29 +789,21 @@ export function FinanceWorkspace(props: Props) {
   );
 }
 
-function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 'positive' | 'negative' | 'accent' }) {
-  const color =
-    tone === 'positive'
-      ? 'text-emerald-600'
-      : tone === 'negative'
-        ? 'text-red-600'
-        : tone === 'accent'
-          ? 'text-[#1338BE]'
-          : 'text-[#0B1220]';
+function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 'positive' }) {
   return (
-    <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
-      <div className="text-xs font-medium text-[#64748B]">{label}</div>
-      <div className={`mt-1 text-lg font-bold tracking-tight ${color}`}>{value}</div>
+    <div className="min-w-0">
+      <dt className={`${rhythm.muted} text-xs font-medium`}>{label}</dt>
+      <dd className={`mt-1 break-words text-lg font-semibold tracking-tight ${tone === 'positive' ? 'text-[var(--life-positive)]' : ''}`}>{value}</dd>
     </div>
   );
 }
 
 function ActionFeedback({ state }: { state: FinanceActionState }) {
   if (state.error) {
-    return <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">{state.error}</p>;
+    return <p role="alert" className={`${rhythm.notice} mt-2 text-sm`} data-tone="error">{state.error}</p>;
   }
   if (state.ok && state.message) {
-    return <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700">{state.message}</p>;
+    return <p role="status" className={`${rhythm.notice} mt-2 text-sm`} data-tone="positive">{state.message}</p>;
   }
   return null;
 }

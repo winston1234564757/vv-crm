@@ -26,7 +26,15 @@ import java.util.UUID
 }
 @Serializable data class Turnover(val total:Long,val count:Int,val week:List<Long>)
 @Serializable data class Weather(val place:String,val degrees:Int,val sky:String)
+@Serializable data class SleepDay(val day: String, val minutes: Int? = null)
+@Serializable data class AdaptiveDayRequest(val endTime: String, val busyMinutes: Int, val strategicMinutes: Int)
+@Serializable data class AdaptiveDay(
+    val date: String, val freeMinutes: Int, val strategicMinutes: Int, val conflict: Boolean,
+    val scenarios: List<AdaptiveDayScenario>,
+)
+@Serializable data class AdaptiveDayScenario(val id: String, val label: String, val strategyMinutes: Int, val flexibleMinutes: Int)
 @Serializable data class DayPlan(
     val body:Board,val revision:Int,val date:String,val progress:Map<String,Int>,val completed:Int,
-    val available:Long?=null,val shop:Turnover?=null,val weather:Weather?=null
+    val available:Long?=null,val shop:Turnover?=null,val weather:Weather?=null,
+    val sleepWeek: List<SleepDay> = emptyList(),
 )

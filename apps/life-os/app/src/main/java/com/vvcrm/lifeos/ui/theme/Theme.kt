@@ -5,33 +5,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF125BE4),
-    primaryContainer = Color(0xFFE5EFFF),
-    onPrimaryContainer = Color(0xFF094CC6),
-    secondaryContainer = Color(0xFFE3EEFF),
-    onSecondaryContainer = Color(0xFF154DBB),
-    surfaceContainer = Color.White,
-    surfaceContainerLow = Color.White,
-    surfaceContainerHigh = Color.White,
-    surfaceContainerHighest = Color.White,
-    surfaceVariant = Color(0xFFEBF1FC),
+    primary = Rhythm.focus,
+    onPrimary = Rhythm.onAccent,
+    primaryContainer = RhythmSection.Finance.tint,
+    onPrimaryContainer = RhythmSection.Finance.accent,
+    secondary = RhythmSection.Settings.accent,
+    onSecondary = Rhythm.onAccent,
+    secondaryContainer = RhythmSection.Settings.tint,
+    onSecondaryContainer = RhythmSection.Settings.accent,
+    surfaceContainer = Rhythm.surface,
+    surfaceContainerLow = Rhythm.surface,
+    surfaceContainerHigh = Rhythm.surfaceMuted,
+    surfaceContainerHighest = Rhythm.surfaceMuted,
+    surfaceVariant = Rhythm.surfaceMuted,
     surfaceTint = Color.Transparent,
-    outline = Color(0xFFA9BBD4),
-    outlineVariant = Color(0xFFE0E9F7),
-    onPrimary = Color.White,
-    secondary = Color(0xFF0B5FFF),
-    background = Color(0xFFF6F8FC),
-    surface = Color.White,
-    onBackground = Color(0xFF0B1220),
-    onSurface = Color(0xFF0B1220),
-    onSurfaceVariant = Color(0xFF475569),
-    error = Color(0xFFB42318),
+    outline = Rhythm.controlBorder,
+    outlineVariant = Rhythm.separator,
+    background = Rhythm.canvas,
+    surface = Rhythm.surface,
+    onBackground = Rhythm.text,
+    onSurface = Rhythm.text,
+    onSurfaceVariant = Rhythm.textMuted,
+    error = Rhythm.error,
+    onError = Rhythm.onAccent,
     tertiaryContainer = Color(0xFFFFF3CD),
     onTertiaryContainer = Color(0xFF5C4400),
 )
+
+internal val LocalRhythmDarkTheme = staticCompositionLocalOf { false }
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF8AA4FF),
@@ -52,8 +58,12 @@ fun LifeOsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content,
-    )
+    CompositionLocalProvider(LocalRhythmDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = rhythmTypography,
+            shapes = rhythmShapes,
+            content = content,
+        )
+    }
 }

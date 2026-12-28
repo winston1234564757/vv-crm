@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, type ChangeEvent } from 'react';
 import { Plus } from 'lucide-react';
+import rhythm from '@/components/life/rhythm.module.css';
 import { createTaskAction } from '@/app/life/(app)/tasks/actions';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import {
@@ -15,10 +16,9 @@ import {
 
 const INITIAL_STATE: ActionResult = {};
 
-const INPUT_CLASS =
-  'w-full rounded-xl border border-[#DDE4F0] bg-white px-3.5 py-2.5 text-base outline-none placeholder:text-[#94A3B8] focus:border-[#1338BE] focus:ring-2 focus:ring-[#1338BE]/20 disabled:cursor-not-allowed disabled:bg-[#F6F8FC] disabled:text-[#94A3B8]';
-const LABEL_CLASS = 'mb-1 block text-sm font-medium text-[#0B1220]';
-const ERROR_CLASS = 'mt-1 text-xs text-red-600';
+const INPUT_CLASS = rhythm.field;
+const LABEL_CLASS = 'mb-1 block text-sm font-medium';
+const ERROR_CLASS = 'mt-1 text-xs text-[var(--life-error)]';
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -83,10 +83,10 @@ export function TaskComposer({ projects, timezone }: Props) {
   return (
     <section
       aria-labelledby="task-composer-heading"
-      className="rounded-2xl border border-[#DDE4F0] bg-white p-4 md:p-5"
+      className={rhythm.panel}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="task-composer-heading" className="text-base font-semibold">
+        <h2 id="task-composer-heading" className={rhythm.sectionTitle}>
           Нова задача
         </h2>
         <span className="text-xs text-[#64748B]">Час у часовому поясі профілю: {timezone}</span>
@@ -299,7 +299,7 @@ export function TaskComposer({ projects, timezone }: Props) {
         </div>
 
         {state.error ? (
-          <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className={rhythm.notice} data-tone="error">
             {state.error}
           </p>
         ) : null}
@@ -309,7 +309,7 @@ export function TaskComposer({ projects, timezone }: Props) {
             type="submit"
             disabled={pending}
             aria-busy={pending || undefined}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1338BE] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0B5FFF] disabled:cursor-not-allowed disabled:opacity-60"
+            className={rhythm.action}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             {pending ? 'Створюємо…' : 'Створити'}

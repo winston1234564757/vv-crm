@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import rhythm from '@/components/life/rhythm.module.css';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { SubtaskSection } from '@/components/life/tasks/SubtaskSection';
@@ -37,22 +38,23 @@ export default async function LifeTaskDetailPage({
   const { task, subtasks } = detail;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div data-life-area="tasks" className="mx-auto max-w-3xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/life/tasks"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#475569] transition hover:text-[#1338BE]"
+          className={rhythm.action}
+          data-variant="quiet"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           До списку задач
         </Link>
-        <span className="rounded-full bg-[#EEF3FF] px-3 py-1 text-xs font-semibold text-[#1338BE]">
+        <span className="rounded-full bg-[var(--life-accent-tint)] px-3 py-1 text-xs font-semibold text-[var(--life-accent)]">
           {STATUS_LABELS[task.status]}
         </span>
       </div>
 
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#0B1220]">{task.title}</h1>
+        <h1 className={rhythm.screenTitle}>{task.title}</h1>
         {task.parent_task_id ? (
           <Link
             href={`/life/tasks/${task.parent_task_id}`}

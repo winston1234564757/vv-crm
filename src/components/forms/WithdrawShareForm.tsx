@@ -161,6 +161,11 @@ export function WithdrawShareForm({
         />
       </div>
 
+      <label className="flex min-h-11 items-center gap-3 text-sm text-text-primary">
+        <input type="checkbox" name="life_payout_self" />
+        Я отримувач цієї виплати й хочу звірити її в Life OS (для виплат з 01.01.2027)
+      </label>
+
       <button
         type="submit"
         disabled={pending || isInvalid || !selectedRegisterId}

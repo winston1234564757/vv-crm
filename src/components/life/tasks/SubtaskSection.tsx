@@ -1,5 +1,6 @@
 'use client';
 
+import rhythm from '@/components/life/rhythm.module.css';
 import { useActionState, useState } from 'react';
 import { createTaskAction } from '@/app/life/(app)/tasks/actions';
 import { TaskItem } from '@/components/life/tasks/TaskItem';
@@ -39,9 +40,9 @@ export function SubtaskSection({ task, subtasks, timezone, today }: Props) {
   }
 
   return (
-    <section className="space-y-3 rounded-2xl border border-[#DDE4F0] bg-white p-5">
+    <section className={`${rhythm.panel} space-y-3`}>
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-[#0B1220]">Підзадачі ({subtasks.length})</h2>
+        <h2 className={rhythm.sectionTitle}>Підзадачі ({subtasks.length})</h2>
       </div>
 
       {subtasks.length > 0 ? (
@@ -70,12 +71,12 @@ export function SubtaskSection({ task, subtasks, timezone, today }: Props) {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="Нова підзадача…"
-          className="flex-1 rounded-xl border border-[#C5D1E5] px-3.5 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+          className={`${rhythm.field} flex-1`}
         />
         <button
           type="submit"
           disabled={pending || title.trim().length === 0}
-          className="rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1E293B] disabled:opacity-60"
+          className={rhythm.action}
         >
           {pending ? 'Додаємо…' : 'Додати підзадачу'}
         </button>

@@ -1,0 +1,185 @@
+.screenTitle,
+.sectionTitle,
+.metric {
+  color: var(--life-text);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.screenTitle {
+  font-size: var(--life-type-screen);
+  line-height: var(--life-line-screen);
+}
+
+.sectionTitle {
+  font-size: var(--life-type-section);
+  line-height: var(--life-line-section);
+}
+
+.metric {
+  font-size: var(--life-type-metric);
+  line-height: var(--life-line-metric);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--life-text-muted);
+}
+
+.panel {
+  min-inline-size: 0;
+  border: 1px solid var(--life-separator);
+  border-radius: var(--life-radius-summary);
+  background: var(--life-surface);
+  padding: var(--life-space-4);
+}
+
+.summary {
+  min-inline-size: 0;
+  border-radius: var(--life-radius-summary);
+  background: var(--life-accent);
+  color: var(--life-on-accent);
+  padding: var(--life-space-4);
+}
+
+.summary .metric,
+.summary .sectionTitle,
+.summary .screenTitle {
+  color: inherit;
+}
+
+.summary :focus-visible {
+  outline-color: var(--life-on-accent);
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--life-space-2);
+  min-block-size: var(--life-touch-min);
+  min-inline-size: var(--life-touch-min);
+  padding: var(--life-space-2) var(--life-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--life-radius-control);
+  background: var(--life-accent);
+  color: var(--life-on-accent);
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--life-accent) 86%, var(--life-text));
+}
+
+.action[data-variant='secondary'] {
+  background: var(--life-accent-tint);
+  color: var(--life-accent);
+}
+
+.action[data-variant='quiet'] {
+  background: var(--life-surface);
+  border-color: var(--life-control-border);
+  color: var(--life-text);
+}
+
+.action[data-variant='danger'] {
+  background: color-mix(in srgb, var(--life-error) 8%, var(--life-surface));
+  color: var(--life-error);
+}
+
+.action[data-variant='danger']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--life-error) 13%, var(--life-surface));
+}
+
+.action[data-variant='secondary']:hover:not(:disabled),
+.action[data-variant='quiet']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--life-accent-tint) 90%, var(--life-accent));
+}
+
+.action:disabled {
+  background: var(--life-surface-muted);
+  border-color: var(--life-separator);
+  color: var(--life-text-muted);
+  cursor: not-allowed;
+}
+
+.field {
+  min-block-size: var(--life-touch-min);
+  min-inline-size: 0;
+  inline-size: 100%;
+  padding: var(--life-space-2) var(--life-space-3);
+  border: 1px solid var(--life-control-border);
+  border-radius: var(--life-radius-control);
+  background: var(--life-surface);
+  color: var(--life-text);
+  font-size: max(1rem, var(--life-type-body));
+}
+
+.field::placeholder {
+  color: var(--life-text-muted);
+}
+
+.field[aria-invalid='true'] {
+  border-color: var(--life-error);
+}
+
+.field:disabled {
+  background: var(--life-surface-muted);
+  color: var(--life-text-muted);
+}
+
+.notice {
+  padding: var(--life-space-2) var(--life-space-3);
+  border-radius: var(--life-radius-control);
+  background: var(--life-surface-muted);
+  color: var(--life-text);
+  overflow-wrap: anywhere;
+}
+
+.notice[data-tone='error'] {
+  background: color-mix(in srgb, var(--life-error) 8%, var(--life-surface));
+  color: var(--life-error);
+}
+
+.notice[data-tone='positive'] {
+  background: color-mix(in srgb, var(--life-positive) 8%, var(--life-surface));
+  color: var(--life-positive);
+}
+
+.item + .item {
+  border-block-start: 1px solid var(--life-separator);
+}
+
+.navigation {
+  min-block-size: var(--life-touch-min);
+  border-radius: var(--life-radius-control);
+  color: var(--life-text-muted);
+  font-weight: 550;
+}
+
+.navigation:hover {
+  background: var(--life-surface-muted);
+}
+
+.navigation[aria-current='page'] {
+  background: var(--life-accent-tint);
+  color: var(--life-accent);
+  font-weight: 700;
+}
+
+@media (min-width: 64rem) {
+  .panel,
+  .summary {
+    padding: var(--life-space-5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action {
+    transition: none;
+  }
+}

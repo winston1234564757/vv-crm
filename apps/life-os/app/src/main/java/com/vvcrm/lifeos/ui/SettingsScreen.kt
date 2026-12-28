@@ -1,34 +1,57 @@
 package com.vvcrm.lifeos.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import com.vvcrm.lifeos.BuildConfig
 import com.vvcrm.lifeos.LifeUiState
+import com.vvcrm.lifeos.security.AppLockUiState
+import com.vvcrm.lifeos.system.QuickCapturePreferences
+import com.vvcrm.lifeos.system.QuickCapturePresetCard
+import com.vvcrm.lifeos.ui.theme.Rhythm
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 import java.util.TimeZone
 
 @Composable
-fun SettingsScreen(state: LifeUiState, onLogout: () -> Unit) {
+internal fun SettingsScreen(
+    state: LifeUiState,
+    onLogout: () -> Unit,
+    onOpenHealth: () -> Unit,
+    lockState: AppLockUiState,
+    onProtectionChanged: (Boolean) -> Unit,
+    onOpenDeviceSecurity: () -> Unit,
+    capturePreferences: QuickCapturePreferences,
+    quickActionsEnabled: Boolean,
+    onQuickActionsChanged: (Boolean) -> Unit,
+) {
     val deviceZone = TimeZone.getDefault().id
     val profileZone = state.bootstrap?.settings?.timezone
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(Rhythm.spaceLg),
+        verticalArrangement = Arrangement.spacedBy(Rhythm.spaceMd),
     ) {
+        RhythmSummary(RhythmSection.Settings) {
+            Text("Особистий простір", style = MaterialTheme.typography.labelLarge)
+            Text("Налаштування", style = MaterialTheme.typography.headlineMedium)
+        }
+        RhythmAction("Здоров’я та звички", onOpenHealth, Modifier.fillMaxWidth(), RhythmSection.Health, secondary = true)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Акаунт", style = MaterialTheme.typography.titleMedium)
@@ -67,8 +90,41 @@ fun SettingsScreen(state: LifeUiState, onLogout: () -> Unit) {
                 }
             }
         }
-        Button(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
-            Text("Вийти")
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Доступ до Life OS", style = MaterialTheme.typography.titleMedium)
+                Text("Підтверджуй доступ після блокування пристрою й під час нового запуску.")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("PIN або біометрія", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = lockState.enabled,
+                        onCheckedChange = onProtectionChanged,
+                        enabled = lockState.credentialAvailable && !lockState.checking,
+                    )
+                }
+                if (!lockState.credentialAvailable) {
+                    TextButton(onClick = onOpenDeviceSecurity) { Text("Налаштувати блокування Android") }
+                }
+                lockState.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
         }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Швидкі дії в сповіщеннях", modifier = Modifier.weight(1f))
+                Switch(checked = quickActionsEnabled, onCheckedChange = onQuickActionsChanged)
+            }
+        }
+
+        QuickCapturePresetCard(state.wallet, capturePreferences)
+        RhythmAction("Вийти", onLogout, Modifier.fillMaxWidth(), RhythmSection.Settings, enabled = !state.saving, secondary = true)
     }
 }

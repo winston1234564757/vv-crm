@@ -38,7 +38,7 @@ import {
   uuidSchema,
 } from '@/lib/life/validation/finance';
 
-export type FinanceActionState = { ok?: boolean; error?: string; message?: string };
+export type FinanceActionState = { ok?: boolean; error?: string; message?: string; code?: string };
 
 function str(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -47,7 +47,7 @@ function str(fd: FormData, key: string): string {
 
 function handleError(error: unknown): FinanceActionState {
   if (error instanceof LifeApiError) {
-    return { ok: false, error: error.message };
+    return { ok: false, error: error.message, code: error.code };
   }
   if (error instanceof ZodError) {
     const first = Object.values(zodFieldErrors(error))[0];

@@ -35,6 +35,7 @@ export type LifeCategoryRow = {
 };
 
 export type LifeTransactionRow = {
+  crm_payout_id?: string | null;
   id: string;
   user_id: string;
   kind: TransactionKind;

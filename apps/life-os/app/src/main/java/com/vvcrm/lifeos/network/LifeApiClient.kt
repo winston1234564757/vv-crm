@@ -64,6 +64,21 @@ class LifeApiClient(
     suspend fun wallet(accessToken: String): ApiResult<com.vvcrm.lifeos.data.Wallet> =
         requestJson("GET", "/api/life/overview", null, accessToken)
 
+    suspend fun debtForecast(accessToken: String, strategy: String, extraMinor: Long): ApiResult<com.vvcrm.lifeos.data.DebtForecast> =
+        requestJson("GET", "/api/life/debts/strategy?strategy=$strategy&extra_minor=$extraMinor", null, accessToken)
+
+    suspend fun debtPaymentHistory(accessToken: String, id: String): ApiResult<com.vvcrm.lifeos.data.DebtPaymentHistory> =
+        requestJson("GET", "/api/life/debts/$id", null, accessToken)
+
+    suspend fun budget(accessToken: String): ApiResult<com.vvcrm.lifeos.data.BudgetPlan> =
+        requestJson("GET", "/api/life/budget", null, accessToken)
+
+    suspend fun saveBudget(accessToken: String, draft: com.vvcrm.lifeos.data.BudgetDraft): ApiResult<com.vvcrm.lifeos.data.BudgetRevision> =
+        requestJson("POST", "/api/life/budget", json.encodeToString(com.vvcrm.lifeos.data.BudgetDraft.serializer(), draft), accessToken)
+
+    suspend fun adaptiveDay(accessToken: String, request: com.vvcrm.lifeos.data.AdaptiveDayRequest): ApiResult<com.vvcrm.lifeos.data.AdaptiveDay> =
+        requestJson("POST", "/api/life/adaptive-day", json.encodeToString(com.vvcrm.lifeos.data.AdaptiveDayRequest.serializer(), request), accessToken)
+
     suspend fun undoPayment(accessToken:String, id:String):ApiResult<JsonObject> =
         requestJson("DELETE", "/api/life/debt-payments/$id", null, accessToken)
 

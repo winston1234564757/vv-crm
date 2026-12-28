@@ -54,6 +54,7 @@ export async function createProject(
       id: input.id,
       user_id: userId,
       name: input.name,
+      passport: input.passport ?? null,
       color: input.color ?? null,
       sort_order: input.sort_order ?? 0,
       archived_at: null,
@@ -104,21 +105,27 @@ export async function updateProject(
   const patch: Record<string, unknown> = { updated_at: now };
 
   if (input.name !== undefined) patch.name = input.name;
+  if (input.passport !== undefined) {
+    patch.passport = input.passport === null
+      ? null
+      : { ...existingProject.passport, ...input.passport };
+  }
   if (input.color !== undefined) patch.color = input.color;
   if (input.sort_order !== undefined) patch.sort_order = input.sort_order;
   if (input.archived !== undefined) {
     patch.archived_at = input.archived ? (existingProject.archived_at ?? now) : null;
   }
 
-  const { data, error } = await supabase
+  const query = supabase
     .from('life_projects')
     .update(patch)
     .eq('id', id)
     .eq('user_id', userId)
-    .is('deleted_at', null)
-    .select(PROJECT_COLUMNS)
-    .single();
+    .is('deleted_at', null);
+  if (input.passport !== undefined) query.eq('updated_at',existingProject.updated_at);
+  const { data, error } = await query.select(PROJECT_COLUMNS).maybeSingle();
   if (error) throw error;
+  if (!data) throw new LifeApiError('STALE_PROJECT','Проєкт змінився. Онови його й повтори зміни.',409);
 
   return data as LifeProjectRow;
 }

@@ -14,8 +14,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -23,17 +26,18 @@ import androidx.compose.ui.unit.sp
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
 import com.vvcrm.lifeos.data.*
+import com.vvcrm.lifeos.network.ApiResult
+import com.vvcrm.lifeos.ui.theme.LocalRhythmDarkTheme
+import com.vvcrm.lifeos.ui.theme.Rhythm
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 import com.vvcrm.lifeos.util.Money
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private fun money(amount: Long) = Money.formatMinor(amount).replace(",00 ₴", " ₴")
-private val blue = Color(0xFF0759EB)
-private val violet = Color(0xFF7951E8)
-private val white = Color.White
-private val curve = RoundedCornerShape(24.dp)
 
 @Composable
 private fun Stripe(label:String, value:String, tint:Color = MaterialTheme.colorScheme.onSurface) {
@@ -44,69 +48,77 @@ private fun Stripe(label:String, value:String, tint:Color = MaterialTheme.colorS
 }
 
 @Composable
-private fun Hero(start:Color, end:Color, body:@Composable ColumnScope.()->Unit) {
-    CompositionLocalProvider(LocalContentColor provides white) {
-        Column(Modifier.fillMaxWidth().clip(curve).background(Brush.linearGradient(listOf(start,end))).padding(18.dp),
-            verticalArrangement=Arrangement.spacedBy(7.dp),content=body)
-    }
-}
-
-@Composable
-private fun MoneyHero(w:Wallet, full:Boolean, pick:(String)->Unit) {
-    Hero(Color(0xFF102960),blue) {
-        Text(if (w.accounts.isEmpty()) "Особисті фінанси" else "На активних рахунках",color=Color(0xFFCBE8FF))
-        Text(if (w.accounts.isEmpty()) "З чого починаємо?" else money(w.balance),
-            style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+private fun MoneyHero(w: Wallet, canEdit: Boolean, canRecord: Boolean, pick: (String) -> Unit) {
+    val section = RhythmSection.Finance
+    RhythmSummary(section) {
         if (w.accounts.isEmpty()) {
-            Text("Додай картку або готівку з фактичним залишком. Його не зарахуємо до доходу.",style=MaterialTheme.typography.bodyMedium)
-            Button({pick("account")}, colors=ButtonDefaults.buttonColors(containerColor=white,contentColor=blue)) { Text("+ Перший рахунок") }
+            Text("Особисті фінанси", style = MaterialTheme.typography.labelLarge)
+            Text("З чого починаємо?", style = MaterialTheme.typography.headlineMedium)
+            Text("Додай картку або готівку з фактичним залишком. Його не зарахуємо до доходу.", style = MaterialTheme.typography.bodyMedium)
         } else {
-            Text("Витрати за 7 днів", style=MaterialTheme.typography.labelLarge)
+            Text("На активних рахунках", style = MaterialTheme.typography.labelLarge)
+            val balance = Money.formatMinor(w.balance)
+            val metricStyle = if (balance.length > 14) MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "'tnum' 1")
+                else MaterialTheme.typography.displaySmall
+            Text(balance, style = metricStyle)
+            Text("Витрати за 7 днів", style = MaterialTheme.typography.labelLarge)
             val high = w.week.maxOrNull()?.coerceAtLeast(1L) ?: 1L
             val day = LocalDate.parse(w.date)
-            val fmt = DateTimeFormatter.ofPattern("EE",Locale.forLanguageTag("uk-UA"))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                w.week.forEachIndexed { i, sum ->
-                    Column(Modifier.weight(1f), horizontalAlignment=Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().height(48.dp),contentAlignment=Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth().height((3+45f*sum/high).dp).clip(RoundedCornerShape(6.dp))
-                                .background(if (sum == 0L) white.copy(.3f) else if (i==6) Color(0xFF65F3D1) else Color(0xFF96CFFF)))
+            val labels = w.week.indices.map { day.minusDays((w.week.lastIndex - it).toLong()) }
+            val shortDate = DateTimeFormatter.ofPattern("EE", Locale.forLanguageTag("uk-UA"))
+            val details = labels.zip(w.week).joinToString("; ") { (date, sum) ->
+                "${date.format(shortDate)}: ${Money.formatMinor(sum)}"
+            }
+            Row(
+                Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = details },
+                horizontalArrangement = Arrangement.spacedBy(Rhythm.spaceSm),
+            ) {
+                w.week.forEachIndexed { index, sum ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height(Rhythm.minimumTarget), contentAlignment = Alignment.BottomCenter) {
+                            Box(
+                                Modifier.fillMaxWidth().height((3 + 45f * sum / high).dp)
+                                    .clip(MaterialTheme.shapes.extraSmall)
+                                    .background(Rhythm.onAccent.copy(alpha = when {
+                                        sum == 0L -> 0.3f
+                                        index == w.week.lastIndex -> 1f
+                                        else -> 0.64f
+                                    })),
+                            )
                         }
-                        Text(day.minusDays((6-i).toLong()).format(fmt),fontSize=12.sp)
+                        Text(labels[index].format(shortDate), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
-            Text("Сьогодні  " + money(w.week.lastOrNull() ?: 0),fontWeight=FontWeight.SemiBold)
-            if (full) {
-                HorizontalDivider(color=white.copy(.2f))
-                Stripe("Доходи за місяць",money(w.income),Color(0xFF88FFDC))
-                Stripe("Витрати за місяць",money(w.expense),white)
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                Button({pick("expense")},Modifier.weight(1f).heightIn(min=48.dp),
-                    colors=ButtonDefaults.buttonColors(containerColor=white,contentColor=blue),contentPadding=PaddingValues(6.dp)) {Text("− Витрата")}
-                Button({pick("income")},Modifier.weight(1f).heightIn(min=48.dp),
-                    colors=ButtonDefaults.buttonColors(containerColor=white.copy(.18f),contentColor=white),contentPadding=PaddingValues(6.dp)) {Text("+ Дохід")}
-            }
+            Text("Сьогодні  ${money(w.week.lastOrNull() ?: 0)}", style = MaterialTheme.typography.labelLarge)
+            HorizontalDivider(color = Rhythm.onAccent.copy(alpha = 0.28f))
+            Stripe("Доходи за місяць", money(w.income), Rhythm.onAccent)
+            Stripe("Витрати за місяць", money(w.expense), Rhythm.onAccent)
+        }
+    }
+    if (w.accounts.isEmpty()) {
+        RhythmAction("Додати перший рахунок", { pick("account") }, section = section, enabled = canEdit)
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+            RhythmAction("− Витрата", { pick("expense") }, Modifier.weight(1f), section, canRecord)
+            RhythmAction("+ Дохід", { pick("income") }, Modifier.weight(1f), section, canRecord, secondary = true)
         }
     }
 }
 
 @Composable
-private fun DebtHero(w:Wallet, full:Boolean, open:()->Unit) {
-    Hero(Color(0xFF372267),violet) {
-        Text("Мої борги",color=Color(0xFFE1D9FF))
+private fun DebtHero(w: Wallet, canEdit: Boolean, open: () -> Unit) {
+    RhythmSummary(RhythmSection.Debts) {
+        Text("Мої борги", style = MaterialTheme.typography.labelLarge)
         if (w.principal > 0) {
-            Text(money(w.owed),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            Text(Money.formatMinor(w.owed), style = MaterialTheme.typography.headlineMedium)
             val progress = (1.0 - w.owed.toDouble()/w.principal).toFloat().coerceIn(0f,1f)
-            LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth().height(8.dp).clip(curve),
-                color=Color(0xFF7CFFD9),trackColor=white.copy(.2f))
+            LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth().height(Rhythm.spaceSm),
+                color=Rhythm.onAccent,trackColor=Rhythm.onAccent.copy(alpha = 0.25f))
             Text("Погашено ${(100*progress).toInt()}%  ·  з ${money(w.principal)}",style=MaterialTheme.typography.bodyMedium)
         } else Text("Додай борг, щоб бачити залишок і прогрес погашення.")
-        Button(open, colors=ButtonDefaults.buttonColors(containerColor=white,contentColor=Color(0xFF5031A7))) {
-            Text(if (full || w.principal==0L) "+ Додати борг" else "До боргів  →")
-        }
     }
+    RhythmAction("Додати борг", open, section = RhythmSection.Debts, enabled = canEdit)
 }
 
 @Composable
@@ -145,47 +157,87 @@ private fun DayMoney(w:Wallet, navigate:(String)->Unit, pick:(String)->Unit) {
                 w.principal==0L -> "Переглянути позики"
                 w.owed==0L -> "Погашено"
                 else -> money(w.owed)
-            },if(palette.surface==white) Color(0xFF6446DB) else Color(0xFFBBABFF)) {
+            },if(LocalRhythmDarkTheme.current) Color(0xFFBBABFF) else Color(0xFF6446DB)) {
                 if(w.debts.isEmpty()) pick("debt") else navigate("debts")
             }
             if (w.principal>0 && w.owed>0) {
                 LinearProgressIndicator(progress={1f-w.owed.toFloat()/w.principal},
-                    modifier=Modifier.fillMaxWidth().padding(bottom=10.dp).height(6.dp).clip(curve),
-                    color=violet,trackColor=palette.primaryContainer)
+                    modifier=Modifier.fillMaxWidth().padding(bottom=10.dp).height(6.dp).clip(MaterialTheme.shapes.small),
+                    color=RhythmSection.Debts.accent,trackColor=palette.primaryContainer)
             }
         }
     }
 }
 
 @Composable
-internal fun WalletPanel(state:LifeUiState, vm:LifeViewModel, mode:String, navigate:(String)->Unit = {}) {
+internal fun WalletPanel(
+    state: LifeUiState, vm: LifeViewModel, mode: String,
+    requestedOperation: String? = null, onRequestedOperationHandled: () -> Unit = {},
+    navigate: (String) -> Unit = {},
+) {
     var sheet by rememberSaveable { mutableStateOf("") }
     var debtId by rememberSaveable { mutableStateOf("") }
     var undo by rememberSaveable { mutableStateOf<String?>(null) }
+    var historyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var clearQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
     val w = state.wallet
     val home = mode=="today"
+    val idle = !state.loading && !state.walletBusy && !state.saving
+    val canEdit = idle && !state.offline && state.walletError == null
+    val canRecord = idle && (canEdit || state.offline && w?.accounts?.isNotEmpty() == true)
+    val openEditor: (String) -> Unit = {
+        if (canEdit || canRecord && it in setOf("expense", "income")) {
+            vm.clearWalletSaveError()
+            sheet = it
+        }
+    }
+    LaunchedEffect(requestedOperation, canRecord, w) {
+        val operation = requestedOperation
+        if (mode == "finance" && canRecord && w?.accounts?.isNotEmpty() == true && operation in setOf("expense", "income")) {
+            openEditor(operation.orEmpty())
+            onRequestedOperationHandled()
+        }
+    }
     val base = if (home) Modifier.fillMaxWidth() else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
-    Column(base,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if (state.offline || w==null) {
-            if (state.walletBusy || state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else OutlinedButton({vm.refreshData()}) { Text(if (state.offline) "Фінанси офлайн · Оновити" else "Завантажити фінанси") }
-            state.walletError?.let { Text(it) }
+    Column(base,verticalArrangement=Arrangement.spacedBy(Rhythm.spaceMd)) {
+        if (state.walletBusy || (state.loading && w == null)) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.offline) {
+            RhythmNotice(if (w == null) "Для офлайн-запису спочатку завантаж рахунки з мережі." else
+                "Офлайн. Фінанси станом на ${formatCacheTime(state.walletCacheAt)}. Нові записи потраплять у чергу.", error = false)
+        } else if (state.walletError != null) {
+            RhythmNotice(state.walletError, error = true)
+        }
+        if (w == null || state.offline || state.walletError != null) {
+            RhythmAction(
+                "Оновити фінанси",
+                { if (state.offline) vm.refreshData() else vm.refreshWallet() },
+                enabled = !state.loading && !state.walletBusy && !state.saving,
+                secondary = true,
+            )
+        }
+        if (w == null) {
+            if (mode == "finance") WalletQueue(state, { vm.refreshWallet() }, { clearQueuedId = it })
             return@Column
         }
-        if (home) DayTiles(state,vm,navigate){sheet=it}
+        if (mode == "finance") {
+            state.walletSaveError?.takeIf { sheet.isEmpty() }?.let { RhythmNotice(it, error = true) }
+            WalletQueue(state, { vm.refreshWallet() }, { clearQueuedId = it })
+        }
+        if (home) DayTiles(state,vm,navigate,openEditor)
         else if (mode=="finance") {
-            MoneyHero(w,true) { sheet=it }
+            MoneyHero(w, canEdit, canRecord, openEditor)
+            RhythmAction("План бюджету", { navigate("budget") }, secondary = true)
             if (w.accounts.isNotEmpty()) {
                 Text("Рахунки",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 w.accounts.forEach { Stripe(it.name,money(it.balance)) }
-                OutlinedButton({sheet="account"}) {Text("+ Рахунок")}
+                RhythmAction("+ Рахунок", { openEditor("account") }, enabled = canEdit, secondary = true)
                 Text("Останні операції",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 if (w.recent.isEmpty()) Text("Тут з’являться твої надходження й витрати.")
                 w.recent.forEach {
                     val sign = when(it.kind) { "income" -> "+"; "expense" -> "−"; else -> "↔ " }
-                    Stripe(it.label,sign+money(it.amount),when(it.kind) {
-                        "income" -> Color(0xFF079F77)
-                        "expense" -> MaterialTheme.colorScheme.error
+                    Stripe(it.label,sign+Money.formatMinor(it.amount),when(it.kind) {
+                        "income" -> if (LocalRhythmDarkTheme.current) Rhythm.positiveDark else Rhythm.positive
+                        "expense" -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.primary
                     })
                     Text(it.day.takeLast(5).split("-").reversed().joinToString(".")+"  ·  "+it.account,style=MaterialTheme.typography.bodySmall)
@@ -193,12 +245,16 @@ internal fun WalletPanel(state:LifeUiState, vm:LifeViewModel, mode:String, navig
                 }
             }
         } else {
-            DebtHero(w,true) { sheet="debt" }
+            DebtHero(w,canEdit) { openEditor("debt") }
+            if (w.debts.any { it.direction == "owe" && it.remaining > 0 }) {
+                DebtForecastPanel(w, vm, !state.offline && !state.saving && !state.walletBusy && !state.loading)
+            }
             if (w.accounts.isEmpty() && w.debts.isNotEmpty()) {
-                OutlinedButton({sheet="account"}) { Text("+ Рахунок для платежів") }
+                RhythmAction("+ Рахунок для платежів", { openEditor("account") }, section = RhythmSection.Debts,
+                    enabled = canEdit, secondary = true)
             }
             w.debts.forEach { d ->
-                Card(shape=curve) {
+                Card(shape=MaterialTheme.shapes.medium) {
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                         Text(if(d.direction=="owe") "Я винен" else "Мені винні",style=MaterialTheme.typography.labelMedium)
                         Stripe(d.name,money(d.remaining))
@@ -212,16 +268,17 @@ internal fun WalletPanel(state:LifeUiState, vm:LifeViewModel, mode:String, navig
                                 Text("Орієнтовно за місяць  "+money(charge))
                                 if ((d.minimum?:0)<=charge) Text("За такого внеску тіло не зменшується. Перевір річну ставку й суму платежу.",color=MaterialTheme.colorScheme.error)
                             }
-                            TextButton({debtId=d.id;sheet="terms"}) {Text("Змінити умови")}
+                            TextButton({debtId=d.id;openEditor("terms")}, enabled = canEdit) {Text("Змінити умови")}
                             d.interest?.let { Text("Нараховано до сьогодні  "+money(it),fontWeight=FontWeight.SemiBold) }
                             if(d.interest==null) Text("Онови дані або перевір дату початку боргу.")
-                            Button({debtId=d.id;sheet="payment"},enabled=w.accounts.isNotEmpty() && d.interest!=null) {
+                            Button({debtId=d.id;openEditor("payment")},enabled=canEdit && w.accounts.isNotEmpty() && d.interest!=null) {
                                 Text(if(d.direction=="owe") "Погасити з рахунку" else "Отримати повернення")
                             }
                         }
                         else Text("Погашено",fontWeight=FontWeight.Bold)
+                        TextButton({historyId=d.id}, enabled = !state.offline) { Text("Історія платежів") }
                         d.lastPayment?.let { last ->
-                            TextButton({undo=last},enabled=!state.saving && !state.walletBusy && !state.loading) {
+                            TextButton({undo=last},enabled=canEdit) {
                                 Text("Скасувати останній платіж")
                             }
                         }
@@ -229,16 +286,28 @@ internal fun WalletPanel(state:LifeUiState, vm:LifeViewModel, mode:String, navig
                 }
             }
         }
-        if (!home) {
+        if (!home && !state.offline && state.walletError == null) {
             TextButton({vm.refreshWallet()},enabled=!state.walletBusy && !state.saving){Text("Оновити дані")}
             Spacer(Modifier.height(72.dp))
         }
+    }
+    w?.debts?.firstOrNull { it.id == historyId }?.let { debt ->
+        DebtHistoryDialog(debt, vm) { historyId = null }
+    }
+    clearQueuedId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { clearQueuedId = null },
+            title = { Text("Прибрати запис із черги?") },
+            text = { Text("Це прибере місцеву копію. Якщо операція вже є в історії, перевір її там.") },
+            confirmButton = { TextButton({ vm.removeBlockedWalletRecord(id); clearQueuedId = null }) { Text("Прибрати") } },
+            dismissButton = { TextButton({ clearQueuedId = null }) { Text("Залишити") } },
+        )
     }
     w?.debts?.firstOrNull { undo!=null && it.lastPayment==undo }?.let { debt ->
         AlertDialog(onDismissRequest={undo=null},title={Text("Скасувати платіж?")},
             text={Text("Борг «"+debt.name+"» і пов’язаний рахунок повернуться до стану перед останнім платежем.")},
             dismissButton={TextButton({undo=null}){Text("Залишити")}},
-            confirmButton={TextButton({undo?.let(vm::undoPayment);undo=null}){Text("Скасувати платіж")}})
+            confirmButton={TextButton({undo?.let(vm::undoPayment);undo=null}, enabled = canEdit){Text("Скасувати платіж")}})
     }
     if (sheet.isNotEmpty() && w!=null) key(sheet,debtId) {
         if(sheet=="terms") w.debts.find { it.id==debtId }?.let { TermsEditor(it,w,state,vm){sheet=""} }
@@ -247,9 +316,126 @@ internal fun WalletPanel(state:LifeUiState, vm:LifeViewModel, mode:String, navig
 }
 
 @Composable
-private fun ChoiceRow(items:List<String>, selected:String, change:(String)->Unit) {
+private fun DebtForecastPanel(wallet: Wallet, vm: LifeViewModel, enabled: Boolean) {
+    var strategy by rememberSaveable { mutableStateOf("snowball") }
+    var extra by rememberSaveable { mutableStateOf("") }
+    var result by remember(wallet) { mutableStateOf<ApiResult<DebtForecast>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val extraMinor = Money.parseToMinor(extra.ifBlank { "0" })?.takeIf { it <= 9_007_199_254_740_991L }
+    Card(shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(Rhythm.spaceLg), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+            Text("Прогноз погашення", style = MaterialTheme.typography.titleMedium)
+            val methods = linkedMapOf("snowball" to "Найменший борг", "avalanche" to "Найвища ставка")
+            ChoiceRow(methods.values.toList(), methods.getValue(strategy), enabled && !busy) { label ->
+                strategy = methods.entries.first { it.value == label }.key
+                result = null
+            }
+            OutlinedTextField(
+                extra, { extra = it.take(17); result = null }, Modifier.fillMaxWidth(),
+                label = { Text("Додатковий внесок на місяць, ₴") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = MaterialTheme.shapes.small,
+                enabled = enabled && !busy, isError = extraMinor == null,
+            )
+            RhythmAction(
+                if (busy) "Розраховую…" else "Розрахувати прогноз",
+                {
+                    val value = extraMinor ?: return@RhythmAction
+                    busy = true
+                    result = null
+                    scope.launch {
+                        try {
+                            result = vm.debtForecast(strategy, value)
+                                ?: ApiResult.Error("UNAVAILABLE", "Прогноз недоступний. Спробуй ще раз.")
+                        } finally { busy = false }
+                    }
+                }, section = RhythmSection.Debts, enabled = enabled && !busy && extraMinor != null, secondary = true,
+            )
+            when (val current = result) {
+                is ApiResult.Success -> {
+                    val forecast = current.value
+                    Stripe("Бюджет на місяць", money(forecast.budgetMinor))
+                    if (forecast.feasible && forecast.months != null) {
+                        Stripe("Кількість місяців", forecast.months.toString())
+                        forecast.interestMinor?.let { Stripe("Відсотки за прогнозом", money(it)) }
+                        forecast.totalMinor?.let { Stripe("Усього за прогнозом", money(it)) }
+                    } else {
+                        val reason = when (forecast.reason) {
+                            "shortfall" -> "Бракує ${money(forecast.shortfallMinor)} для першого місяця."
+                            "no_progress" -> "За такого внеску залишок боргу не зменшується."
+                            else -> "Погашення не вміщується в розрахунковий період."
+                        }
+                        RhythmNotice(reason, error = false)
+                    }
+                }
+                is ApiResult.Error -> RhythmNotice(current.message, error = true)
+                null -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebtHistoryDialog(debt: Obligation, vm: LifeViewModel, close: () -> Unit) {
+    var request by rememberSaveable(debt.id) { mutableIntStateOf(0) }
+    var result by remember(debt.id, request) { mutableStateOf<ApiResult<DebtPaymentHistory>?>(null) }
+    LaunchedEffect(debt.id, request) {
+        result = vm.debtPaymentHistory(debt.id) ?: ApiResult.Error("UNAVAILABLE", "Історія недоступна.")
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Історія · ${debt.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+                when (val current = result) {
+                    is ApiResult.Success -> {
+                        if (current.value.payments.isEmpty()) Text("Платежів ще немає.")
+                        current.value.payments.forEach { payment ->
+                            Stripe(payment.paidOn, Money.formatMinor(payment.amountMinor))
+                            payment.principalMinor?.let { Stripe("Тіло боргу", Money.formatMinor(it)) }
+                            payment.interestMinor?.let { Stripe("Відсотки", Money.formatMinor(it)) }
+                            payment.feeMinor?.takeIf { it > 0 }?.let { Stripe("Комісія", Money.formatMinor(it)) }
+                            payment.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            HorizontalDivider()
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        RhythmNotice(current.message, error = true)
+                        TextButton({request++}) { Text("Повторити") }
+                    }
+                    null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Закрити") } },
+    )
+}
+
+@Composable
+private fun WalletQueue(state: LifeUiState, sync: () -> Unit, remove: (String) -> Unit) {
+    if (state.walletQueue.isEmpty()) return
+    Text("Черга записів (${state.walletQueue.size})", style = MaterialTheme.typography.titleMedium)
+    RhythmNotice("До підтвердження сервером ці записи не впливають на баланс.", error = false)
+    state.walletQueue.forEach { item ->
+        Text(item.label, style = MaterialTheme.typography.bodyMedium)
+        if (item.blocked != null) {
+            RhythmNotice(item.blocked, error = true)
+            TextButton({ remove(item.id) }, enabled = !state.walletBusy && !state.saving) { Text("Прибрати з черги") }
+        }
+    }
+    if (state.walletQueue.any { it.blocked == null }) RhythmAction(
+        if (state.walletBusy) "Синхронізую…" else "Синхронізувати записи", sync,
+        enabled = !state.offline && !state.saving && !state.loading && !state.walletBusy, secondary = true,
+    )
+}
+
+@Composable
+private fun ChoiceRow(items:List<String>, selected:String, enabled: Boolean = true, change:(String)->Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-        items.forEach { label -> FilterChip(selected==label,{change(label)},label={Text(label)}) }
+        items.forEach { label ->
+            FilterChip(selected==label,{change(label)},label={Text(label)},
+                modifier=Modifier.heightIn(min = Rhythm.minimumTarget),enabled=enabled)
+        }
     }
 }
 
@@ -280,10 +466,18 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
     val known = existing.find { it.name.equals(cat,ignoreCase=true) }
     val draft = WalletDraft(kind,id,amount,name,acc,if(cat.isBlank()) "" else known?.id ?: catId,cash,rate,
         debt?.remaining ?: 0,due,minimum,note,if(direction=="Я винен") "owe" else "owed_to_me",fee,manual,debt?.interest,start)
-    val enabled = draft.payload(w.date)!=null && !state.saving && !state.walletBusy && !state.loading && !state.offline &&
+    val locked = state.saving
+    val enabled = draft.payload(w.date)!=null && !locked && !state.walletBusy && !state.loading &&
+        (transaction && state.offline || !state.offline && state.walletError == null) &&
         ((!transaction && kind!="payment") || w.accounts.any { it.id==acc })
+    val invalidAmount = transaction && amount.isNotBlank() &&
+        Money.parseToMinor(amount)?.takeIf { it in 1L..9_007_199_254_740_991L } == null
+    val amountFocus = remember { FocusRequester() }
     val decimal = KeyboardOptions(keyboardType=KeyboardType.Decimal)
     val modal = rememberModalBottomSheetState(skipPartiallyExpanded=true)
+    LaunchedEffect(modal.isVisible) {
+        if (modal.isVisible && transaction && !locked) amountFocus.requestFocus()
+    }
     ModalBottomSheet(onDismissRequest={ if(!state.saving) close() },sheetState=modal) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -316,9 +510,11 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
                      style=MaterialTheme.typography.bodyMedium)
                 Text("Річна ставка × дні / 365. Якщо кредитор нарахував іншу суму, вкажи її нижче.",style=MaterialTheme.typography.bodySmall)
             }
-            OutlinedTextField(amount,{amount=it.take(17)},Modifier.fillMaxWidth(),label={Text(
+            OutlinedTextField(amount,{amount=it.take(17)},Modifier.fillMaxWidth().focusRequester(amountFocus),label={Text(
                 when(kind) {"account" -> "Початковий залишок, ₴"; "debt" -> "Початкове тіло, ₴"; "payment" -> "Увесь платіж із комісією, ₴";else -> "Сума, ₴"})},
-                textStyle=MaterialTheme.typography.headlineSmall,keyboardOptions=decimal,singleLine=true)
+                textStyle=MaterialTheme.typography.headlineSmall,keyboardOptions=decimal,singleLine=true,
+                enabled=!locked,isError=invalidAmount,shape=MaterialTheme.shapes.small,
+                supportingText=if (invalidAmount) {{ Text("Вкажи додатну суму з точністю до копійок.") }} else null)
             if(kind=="payment" && debt!=null) {
                 OutlinedTextField(manual,{manual=it.take(17)},Modifier.fillMaxWidth(),label={Text("Нараховано фактично, ₴")},
                     placeholder={Text("Автоматично")},singleLine=true,keyboardOptions=decimal)
@@ -347,14 +543,16 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
             if(transaction) {
                 Text("Рахунок",fontWeight=FontWeight.Bold)
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    w.accounts.forEach { a -> FilterChip(acc==a.id,{acc=a.id},label={Text(a.name+" · "+money(a.balance))}) }
+                    w.accounts.forEach { a -> FilterChip(acc==a.id,{acc=a.id},label={Text(a.name+" · "+money(a.balance))},
+                        modifier=Modifier.heightIn(min = Rhythm.minimumTarget),enabled=!locked) }
                 }
                 Text("Категорія",fontWeight=FontWeight.Bold)
-                ChoiceRow((existing.map {it.name}+defaults+"Своя…").distinct(),category){category=it}
+                ChoiceRow((existing.map {it.name}+defaults+"Своя…").distinct(),category,enabled=!locked){category=it}
                 if (category=="Своя…") OutlinedTextField(custom,{custom=it.take(120)},Modifier.fillMaxWidth(),
-                    label={Text("Назва категорії")},singleLine=true)
+                    label={Text("Назва категорії")},singleLine=true,enabled=!locked,shape=MaterialTheme.shapes.small)
                 if (cat.isNotBlank() && known==null) Text("Разом із записом створиться категорія «$cat».",style=MaterialTheme.typography.bodySmall)
-                OutlinedTextField(note,{note=it.take(500)},Modifier.fillMaxWidth(),label={Text("Нотатка · необов’язково")},singleLine=true)
+                OutlinedTextField(note,{note=it.take(500)},Modifier.fillMaxWidth(),label={Text("Нотатка · необов’язково")},
+                    singleLine=true,enabled=!locked,shape=MaterialTheme.shapes.small)
             }
             if(kind=="debt") {
                 OutlinedTextField(start,{start=it.take(10)},Modifier.fillMaxWidth(),label={Text("Початок нарахування · РРРР-ММ-ДД")},singleLine=true)
@@ -363,13 +561,28 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
                 OutlinedTextField(minimum,{minimum=it.take(17)},Modifier.fillMaxWidth(),label={Text("Мінімальний платіж, ₴")},keyboardOptions=decimal,singleLine=true)
                 OutlinedTextField(due,{due=it.take(10)},Modifier.fillMaxWidth(),label={Text("Погасити до · РРРР-ММ-ДД")},singleLine=true)
             }
-            if(kind!="payment" && amount.isNotBlank() && !enabled && !state.saving && (!transaction || cat.isNotEmpty())) Text(
+            if(kind!="payment" && !transaction && amount.isNotBlank() && !enabled && !state.saving) Text(
                 "Перевір суму, назву й додаткові поля.",color=MaterialTheme.colorScheme.error)
-            if(state.actionMessage!=null) Text(state.actionMessage)
-            Button({
-                vm.recordMoney(draft,if(transaction && known==null) cat else null,debt?.id,close)
-            },Modifier.fillMaxWidth().heightIn(min=52.dp),enabled=enabled) {
-                Text(if (state.saving) "Зберігаю…" else (if(kind=="payment") (if(debt?.direction=="owe") "Списати  ·  " else "Зарахувати  ·  ") else "Підтвердити  ·  ")+money(Money.parseToMinor(amount)?.coerceIn(0,9_007_199_254_740_991L) ?: 0))
+            state.walletSaveError?.let { RhythmNotice(it, error = true) }
+            state.walletError?.let { RhythmNotice(it, error = true) }
+            if (state.offline) RhythmNotice(if (transaction) "Запис буде збережено на пристрої й підтверджено після підключення."
+                else "Для цього запису потрібне підключення.", error = false)
+            RhythmAction(
+                if (state.saving) "Зберігаю…" else if (state.offline && transaction) "Додати до черги" else when (kind) {
+                    "expense" -> "Записати витрату"
+                    "income" -> "Записати надходження"
+                    "payment" -> if(debt?.direction=="owe") "Списати платіж" else "Зарахувати платіж"
+                    else -> "Зберегти"
+                },
+                { vm.recordMoney(draft, if(transaction && known==null) cat else null, debt?.id, close) },
+                Modifier.fillMaxWidth(),
+                section = if (kind == "payment" || kind == "debt") RhythmSection.Debts else RhythmSection.Finance,
+                enabled = enabled,
+            )
+            if (transaction && state.walletError != null) {
+                TextButton({ vm.refreshWallet() }, enabled = !state.saving && !state.walletBusy && !state.offline) {
+                    Text("Оновити фінанси")
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -392,7 +605,7 @@ private fun TermsEditor(d:Obligation,w:Wallet,state:LifeUiState,vm:LifeViewModel
             OutlinedTextField(day,{day=it},label={Text("День платежу (1–31)")},keyboardOptions=keyboard,singleLine=true)
             OutlinedTextField(due,{due=it},label={Text("Погасити до · РРРР-ММ-ДД")},singleLine=true)
             if(draft.payload(w.date)==null) Text("Перевір суму, ставку, день та дату",color=MaterialTheme.colorScheme.error)
-            state.actionMessage?.let { Text(it) }
+            state.walletSaveError?.let { RhythmNotice(it, error = true) }
         }
     },confirmButton={Button({vm.recordMoney(draft,null,d.id,close)},enabled=!state.saving && draft.payload(w.date)!=null){Text("Зберегти")}},
       dismissButton={TextButton(close){Text("Скасувати")}})

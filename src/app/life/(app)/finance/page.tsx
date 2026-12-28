@@ -16,6 +16,8 @@ import {
   listTransactions,
 } from '@/lib/life/services/finance';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
+import { loadReserves } from '@/lib/life/services/reserves';
+import { pendingPayouts } from '@/lib/life/services/payouts';
 
 export default async function LifeFinancePage({
   searchParams,
@@ -45,6 +47,8 @@ export default async function LifeFinancePage({
     netWorth,
     analyticsByCategory,
     analyticsByMonth,
+    budgetPlan,
+    crmPayouts,
   ] = await Promise.all([
     getFinanceSummary(supabase, user.id, month),
     listAccountsWithBalances(supabase, user.id),
@@ -59,6 +63,8 @@ export default async function LifeFinancePage({
     getNetWorth(supabase, user.id, today, 6),
     getFinanceAnalytics(supabase, user.id, monthStart, analyticsTo, 'category'),
     getFinanceAnalytics(supabase, user.id, analyticsFrom, analyticsTo, 'month'),
+    loadReserves(supabase, user.id, today).catch(() => null),
+    pendingPayouts(supabase, user.id).catch(() => null),
   ]);
 
   return (
@@ -78,6 +84,8 @@ export default async function LifeFinancePage({
       netWorth={netWorth}
       analyticsByCategory={analyticsByCategory.group_by === 'category' ? analyticsByCategory.items : []}
       analyticsByMonth={analyticsByMonth.group_by === 'month' ? analyticsByMonth.items : []}
+      budgetPlan={budgetPlan}
+      crmPayouts={crmPayouts}
     />
   );
 }

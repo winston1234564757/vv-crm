@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
+import rhythm from '@/components/life/rhythm.module.css';
 import { createQuickTaskAction } from '@/app/life/(app)/tasks/actions';
 import { generateClientUuid, type ActionResult } from './types';
 
@@ -29,7 +30,7 @@ export function QuickAddTaskForm() {
   const titleError = state.fieldErrors?.title;
 
   return (
-    <form ref={formRef} action={formAction} onSubmit={handleSubmit} className="space-y-2">
+    <form data-life-area="tasks" ref={formRef} action={formAction} onSubmit={handleSubmit} className="space-y-2">
       <input ref={idInputRef} type="hidden" name="id" />
       <div className="mb-3 flex flex-wrap gap-2">
         {[
@@ -38,7 +39,7 @@ export function QuickAddTaskForm() {
           ['15 хв · Допис','Написати короткий допис про новинки магазину'],
           ['30 хв · Сайт','Оновити картку товару на сайті'],
         ].map(([label, idea]) => <button type="button" key={label} disabled={pending}
-          className="min-h-10 rounded-xl bg-blue-50 px-3 text-sm font-medium text-blue-800 hover:bg-blue-100"
+          className={`${rhythm.action} text-sm`} data-variant="secondary"
           onClick={() => {
             const el = formRef.current?.querySelector<HTMLInputElement>('#quick-add-title');
             if (el) { el.value = idea; el.focus(); }
@@ -59,14 +60,14 @@ export function QuickAddTaskForm() {
             placeholder="Що зробити сьогодні?"
             aria-invalid={titleError ? true : undefined}
             aria-describedby={titleError ? 'quick-add-title-error' : undefined}
-            className="w-full rounded-xl border border-[#DDE4F0] bg-white px-3.5 py-2.5 text-base outline-none placeholder:text-[#94A3B8] focus:border-[#1338BE] focus:ring-2 focus:ring-[#1338BE]/20"
+            className={rhythm.field}
           />
         </div>
         <button
           type="submit"
           disabled={pending}
           aria-busy={pending || undefined}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1338BE] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0B5FFF] disabled:cursor-not-allowed disabled:opacity-60"
+          className={rhythm.action}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           {pending ? 'Додаємо…' : 'Додати'}
@@ -78,7 +79,7 @@ export function QuickAddTaskForm() {
         </p>
       ) : null}
       {state.error && !titleError ? (
-        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className={rhythm.notice} data-tone="error">
           {state.error}
         </p>
       ) : null}

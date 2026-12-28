@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import Link from 'next/link';
+import rhythm from '@/components/life/rhythm.module.css';
 import {
   Bell,
   CalendarDays,
@@ -30,13 +31,13 @@ const INITIAL_STATE: ActionResult = {};
 const BADGE_BASE = 'inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium';
 
 const STATUS_BADGE_CLASS: Record<LifeTaskStatus, string> = {
-  todo: 'bg-[#EEF3FF] text-[#1338BE]',
-  done: 'bg-emerald-50 text-emerald-700',
-  cancelled: 'bg-slate-100 text-[#475569]',
+  todo: 'bg-[var(--life-accent-tint)] text-[var(--life-accent)]',
+  done: 'bg-emerald-50 text-[var(--life-positive)]',
+  cancelled: 'bg-[var(--life-surface-muted)] text-[var(--life-text-muted)]',
 };
 
 const PRIORITY_BADGE_CLASS: Record<number, string> = {
-  1: 'bg-[#EEF3FF] text-[#1338BE]',
+  1: 'bg-[var(--life-accent-tint)] text-[var(--life-accent)]',
   2: 'bg-amber-50 text-amber-700',
   3: 'bg-red-50 text-red-700',
 };
@@ -46,6 +47,7 @@ type Props = {
   project?: Pick<LifeProjectRow, 'name' | 'color' | 'archived_at'> | null;
   timezone?: string;
   compact?: boolean;
+  listRow?: boolean;
   showDueDate?: boolean;
   /** Current date (YYYY-MM-DD) in the profile timezone; used to highlight overdue tasks. */
   today?: string;
@@ -57,6 +59,7 @@ export function TaskItem({
   project,
   timezone,
   compact = false,
+  listRow = false,
   showDueDate = true,
   today,
   showTimeBlock = true,
@@ -76,11 +79,11 @@ export function TaskItem({
 
   return (
     <div
+      data-life-area="tasks"
       className={[
-        'flex items-start gap-3 rounded-2xl border border-[#DDE4F0]',
-        compact ? 'px-3 py-2.5' : 'px-4 py-3',
-        isFinished ? 'bg-[#FBFCFE]' : 'bg-white',
-        task.parent_task_id ? 'ml-4 border-l-[3px] border-l-[#C5D1E5] md:ml-8' : '',
+        'flex items-start gap-3 py-2.5',
+        listRow ? '' : 'rounded-[var(--life-radius-summary)] border border-[var(--life-separator)] bg-[var(--life-surface)] px-3',
+        task.parent_task_id ? 'ml-3 md:ml-6' : '',
       ].join(' ')}
     >
       <form action={formAction} className="shrink-0">
@@ -92,14 +95,8 @@ export function TaskItem({
           aria-busy={pending || undefined}
           aria-label={toggleLabel}
           title={toggleTitle}
-          className={[
-            'flex h-8 w-8 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-            task.status === 'todo'
-              ? 'text-[#94A3B8] hover:bg-[#EEF3FF] hover:text-[#1338BE]'
-              : task.status === 'done'
-                ? 'text-emerald-600 hover:bg-emerald-50'
-                : 'text-[#64748B] hover:bg-[#F6F8FC] hover:text-[#1338BE]',
-          ].join(' ')}
+          className={`${rhythm.action} !p-0`}
+          data-variant={task.status === 'done' ? 'secondary' : 'quiet'}
         >
           {pending ? (
             <span
@@ -120,8 +117,8 @@ export function TaskItem({
         <Link
           href={`/life/tasks/${task.id}`}
           className={[
-            'block break-words text-sm font-medium leading-6 transition-colors hover:text-[#1338BE] hover:underline',
-            isFinished ? 'text-[#64748B] line-through decoration-[#94A3B8]' : 'text-[#0B1220]',
+            'inline-flex min-h-[var(--life-touch-min)] max-w-full items-center break-words text-sm font-medium leading-5 [overflow-wrap:anywhere] hover:underline',
+            isFinished ? 'text-[var(--life-text-muted)] line-through' : 'text-[var(--life-text)]',
           ].join(' ')}
         >
           {task.title}

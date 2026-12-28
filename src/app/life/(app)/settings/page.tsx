@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import rhythm from '@/components/life/rhythm.module.css';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
@@ -7,12 +8,12 @@ export default async function LifeSettingsPage() {
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Налаштування</h1>
-      <dl className="divide-y divide-[#DDE4F0] rounded-2xl border border-[#DDE4F0] bg-white px-5 text-sm">
+    <div data-life-area="settings" className="mx-auto max-w-2xl space-y-4">
+      <h1 className={rhythm.screenTitle}>Налаштування</h1>
+      <dl className={`${rhythm.panel} divide-y divide-[var(--life-separator)] text-sm`}>
         <div className="flex justify-between gap-4 py-3">
           <dt className="text-[#64748B]">Email</dt>
-          <dd className="truncate">{user.email}</dd>
+          <dd className="min-w-0 break-all text-right">{user.email}</dd>
         </div>
         <div className="flex justify-between gap-4 py-3">
           <dt className="text-[#64748B]">Часовий пояс</dt>
@@ -27,16 +28,16 @@ export default async function LifeSettingsPage() {
           <dd>{settings.week_starts_on}</dd>
         </div>
       </dl>
-      <div className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
-        <h2 className="text-sm font-semibold text-[#0B1220]">Android-застосунок</h2>
+      <div className={rhythm.panel}>
+        <h2 className={rhythm.sectionTitle}>Android-застосунок</h2>
         <p className="mt-1 text-xs text-[#64748B]">
           Встановіть Life OS APK через QR-код або пряме завантаження.
         </p>
         <Link
           href="/life-app"
-          className="mt-3 inline-flex items-center rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1E293B]"
+          className={`${rhythm.action} mt-3`}
         >
-          Відкрити сторінку встановлення (/life-app)
+          Відкрити сторінку встановлення
         </Link>
       </div>
       <p className="text-xs text-[#64748B]">

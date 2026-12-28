@@ -7,6 +7,7 @@ import { ArrowRight, Check, Crosshair, LifeBuoy, RefreshCw } from 'lucide-react'
 import { setTaskStatusAction } from '@/app/life/(app)/tasks/actions';
 import { dateInTimeZone, formatDateTimeInTimeZone } from '@/lib/life/domain/dates';
 import { nextActions, type FocusTask, type Suggestion } from '@/lib/life/domain/next-action';
+import rhythm from '@/components/life/rhythm.module.css';
 
 const reasons = {
   ACTIVE: 'Зараз за планом',
@@ -22,12 +23,12 @@ function Step({ item, change }: { item: Suggestion; change?: () => void }) {
   const { task, parent, reason } = item;
   return (
     <>
-      <div className="flex items-center gap-2 text-sm font-semibold text-[#054aca]">
+      <div className="flex items-center gap-2 text-sm font-semibold text-[var(--life-accent)]">
         <Crosshair size={17} aria-hidden />
         {reasons[reason]}{Math.max(task.priority ?? 0, parent?.priority ?? 0) === 3 && ' · Високий пріоритет'}
       </div>
       {parent && <p className="mt-3 text-sm text-slate-600 [overflow-wrap:anywhere]">{parent.title}</p>}
-      <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#102543] [overflow-wrap:anywhere]">{task.title}</h2>
+      <h2 className={`${rhythm.sectionTitle} mt-2`}>{task.title}</h2>
       {stuck && (
         <p className="mt-3 max-w-prose text-[15px] text-slate-700" role="status">
           {parent ? 'Зосередься тільки на цьому кроці. Решту залиш на потім.'
@@ -36,16 +37,16 @@ function Step({ item, change }: { item: Suggestion; change?: () => void }) {
       )}
       <div className="mt-5 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
         <Link href={`/life/tasks/${task.id}`}
-          className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#075cee] px-5 text-sm font-semibold text-white hover:bg-[#0646c4]">
+          className={`${rhythm.action} col-span-2`}>
           До справи <ArrowRight size={17} aria-hidden />
         </Link>
         <button type="button" onClick={() => setStuck(!stuck)} aria-expanded={stuck}
-          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl text-sm font-semibold text-[#12438d] hover:bg-white sm:px-3">
+          className={rhythm.action} data-variant="secondary">
           <LifeBuoy size={18} aria-hidden />{stuck ? 'До плану' : 'Я застряг'}
         </button>
         {stuck && change && (
           <button type="button" onClick={change} disabled={pending}
-            className="order-last col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-3 text-sm font-semibold text-[#12438d] hover:bg-white sm:order-none">
+            className={`${rhythm.action} order-last col-span-2 sm:order-none`} data-variant="quiet">
             <RefreshCw size={16} aria-hidden />Інша справа
           </button>
         )}
@@ -53,7 +54,7 @@ function Step({ item, change }: { item: Suggestion; change?: () => void }) {
           <input type="hidden" name="id" value={task.id} />
           <input type="hidden" name="status" value="done" />
           <button type="submit" disabled={pending} aria-label={`Завершити «${task.title}»`}
-            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-semibold text-[#00624c] ring-1 ring-[#c5e5df] hover:bg-emerald-50 disabled:opacity-60 sm:px-4">
+            className={`${rhythm.action} w-full`} data-variant="quiet">
             <Check size={18} aria-hidden />{pending ? 'Зберігаю…' : 'Готово'}
           </button>
         </form>
@@ -104,8 +105,7 @@ export function NextAction({ tasks, archived, initialTime, timezone }: Props) {
     [tasks, archived, clock, timezone],
   );
   return (
-    <section aria-label="Наступна дія"
-      className="rounded-3xl border border-sky-100 bg-linear-to-br from-white via-white to-sky-100 p-5 sm:p-6">
+    <section aria-label="Наступна дія" data-life-area="tasks" className={rhythm.panel}>
       {ready.length > 0 ? <Choices key={ready[0].task.id} ready={ready} /> : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">{upcoming ? 'До наступного блоку немає доступних справ.' : 'На зараз немає доступних справ.'}</h2>

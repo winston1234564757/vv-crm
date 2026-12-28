@@ -1,5 +1,6 @@
 'use client';
 
+import rhythm from '@/components/life/rhythm.module.css';
 import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
@@ -54,7 +55,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DDE4F0] bg-white px-5 py-3.5">
+      <div className={`${rhythm.panel} flex flex-wrap items-center justify-between gap-3`}>
         <div className="text-xs text-[#64748B]">
           {task.completed_at ? (
             <span>Виконано: {formatZonedDateTime(task.completed_at, timezone)}</span>
@@ -69,7 +70,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
             <button
               type="submit"
               disabled={statusPending}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#C5D1E5] bg-white px-3.5 py-2 text-xs font-semibold text-[#0B1220] transition hover:bg-[#EEF3FF] disabled:opacity-60"
+              className={rhythm.action} data-variant="quiet"
             >
               {task.status === 'done' ? (
                 <>
@@ -97,7 +98,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
             <button
               type="submit"
               disabled={deletePending}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+              className={rhythm.action} data-variant="danger"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Видалити
@@ -119,17 +120,17 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
           await formAction(formData);
           setSavedFlag(true);
         }}
-        className="space-y-4 rounded-2xl border border-[#DDE4F0] bg-white p-5"
+        className={`${rhythm.panel} space-y-4`}
       >
         <input type="hidden" name="id" value={task.id} />
 
         {state.error ? (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          <div role="alert" className={rhythm.notice} data-tone="error">
             {state.error}
           </div>
         ) : null}
         {state.ok && savedFlag ? (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          <div role="status" className={rhythm.notice} data-tone="positive">
             Зміни збережено
           </div>
         ) : null}
@@ -144,7 +145,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
             type="text"
             required
             defaultValue={task.title}
-            className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3.5 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+            className={`${rhythm.field} mt-1`}
           />
           {state.fieldErrors?.title ? (
             <p className="mt-1 text-xs text-red-600">{state.fieldErrors.title}</p>
@@ -160,7 +161,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
             name="notes"
             rows={3}
             defaultValue={task.notes ?? ''}
-            className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3.5 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+            className={`${rhythm.field} mt-1`}
           />
         </div>
 
@@ -173,7 +174,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               id="status"
               name="status"
               defaultValue={task.status}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             >
               <option value="todo">В роботі</option>
               <option value="done">Виконано</option>
@@ -189,7 +190,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               id="priority"
               name="priority"
               defaultValue={String(task.priority)}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             >
               <option value="0">Без пріоритету</option>
               <option value="1">Низький</option>
@@ -207,7 +208,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               name="project_id"
               defaultValue={task.project_id ?? ''}
               disabled={task.parent_task_id !== null}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE] disabled:bg-[#F6F8FC] disabled:text-[#64748B]"
+              className={`${rhythm.field} mt-1`}
             >
               <option value="">Без проєкту</option>
               {visibleProjects.map((project) => (
@@ -233,7 +234,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               name="due_date"
               type="date"
               defaultValue={task.due_date ?? ''}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             />
             {state.fieldErrors?.due_date ? (
               <p className="mt-1 text-xs text-red-600">{state.fieldErrors.due_date}</p>
@@ -249,7 +250,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               name="remind_at"
               type="datetime-local"
               defaultValue={remindDefault}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             />
           </div>
         </div>
@@ -264,7 +265,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               name="scheduled_start"
               type="datetime-local"
               defaultValue={startDefault}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             />
           </div>
           <div>
@@ -276,7 +277,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
               name="scheduled_end"
               type="datetime-local"
               defaultValue={endDefault}
-              className="mt-1 w-full rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+              className={`${rhythm.field} mt-1`}
             />
             {state.fieldErrors?.scheduled_end ? (
               <p className="mt-1 text-xs text-red-600">{state.fieldErrors.scheduled_end}</p>
@@ -304,7 +305,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
                 id="recurrence_freq"
                 name="recurrence_freq"
                 defaultValue={task.recurrence_rule?.freq ?? ''}
-                className="mt-1 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+                className={`${rhythm.field} mt-1`}
               >
                 <option value="">Без повторення</option>
                 <option value="daily">Щодня</option>
@@ -324,7 +325,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
                 min={1}
                 max={99}
                 defaultValue={task.recurrence_rule?.interval ?? 1}
-                className="mt-1 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm text-[#0B1220] outline-none focus:border-[#1338BE]"
+                className={`${rhythm.field} mt-1`}
               />
             </div>
           </div>
@@ -337,7 +338,7 @@ export function TaskDetailForm({ task, projects, timezone }: Props) {
           <button
             type="submit"
             disabled={pending}
-            className="rounded-xl bg-[#1338BE] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0B5FFF] disabled:opacity-60"
+            className={rhythm.action}
           >
             {pending ? 'Зберігаємо…' : 'Зберегти'}
           </button>

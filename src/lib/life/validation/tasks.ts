@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidIsoDate } from '@/lib/life/domain/dates';
+import { projectPassportSchema } from '../domain/project-passport';
 
 const isoDate = z
   .string({ error: 'Очікується дата у форматі YYYY-MM-DD' })
@@ -52,6 +53,7 @@ const timeBlockOrderMessage = 'Час завершення має бути пі�
 export const projectCreateSchema = z.object({
   id: idSchema,
   name: projectName,
+  passport: projectPassportSchema.nullable().optional(),
   color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
   sort_order: sortOrder.optional(),
 });
@@ -59,6 +61,7 @@ export const projectCreateSchema = z.object({
 export const projectUpdateSchema = z
   .object({
     name: projectName.optional(),
+    passport: projectPassportSchema.nullable().optional(),
     color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
     sort_order: sortOrder.optional(),
     archived: z.boolean({ error: 'Некоректне значення архіву' }).optional(),

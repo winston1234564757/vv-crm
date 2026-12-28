@@ -2,7 +2,7 @@ import {z} from 'zod';
 import type {LifeSupabase} from '../supabase/server';
 import {dateInTimeZone,zonedDayRangeUtc} from '../domain/dates';
 import {addDaysIso} from '../domain/recurrence';
-import {planSchema,emptyPlan,progress} from '../domain/plan';
+import {planSchema,emptyPlan,progress,readStoredPlan,sleepWeek,updateSleepHistory} from '../domain/plan';
 import {parseMoneyToMinor} from '../domain/money';
 import {LifeApiError} from '../api/response';
 import {listProjects} from './projects';
@@ -44,11 +44,11 @@ async function weather(city:string){
 
 export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:string){
   const [row,projects,tasks,shop]=await Promise.all([
-    db.from('life_plans').select('body,revision').eq('user_id',uid).maybeSingle(),
+    db.from('life_plans').select('body,revision,sleep_history').eq('user_id',uid).maybeSingle(),
     listProjects(db,uid),listTasks(db,uid),sales(db,uid,date,zone).catch(()=>null)
   ]);
   if(row.error)throw row.error;
-  const body=row.data?planSchema.parse(row.data.body):emptyPlan;
+  const {plan: body, history}=readStoredPlan(row.data?.body ?? emptyPlan,row.data?.sleep_history);
   const ids=new Set(projects.map(p=>p.id));
   const clean={...body,items:body.items.map(i=>({...i,projects:i.projects.filter(id=>ids.has(id))}))};
   const active=new Set(projects.filter(p=>!p.archived_at).map(p=>p.id));
@@ -58,7 +58,7 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
     .eq('user_id',uid).eq('kind','expense').eq('occurred_on',date).is('deleted_at',null):null;
   const available=spending?.data && spending.data.length===spending.count?
     body.limit-spending.data.reduce((sum,row)=>sum+Number(row.amount_minor),0):null;
-  return {available,body:clean,revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:await weather(clean.city),completed};
+  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:await weather(clean.city),completed};
 }
 export type DayPlan=Awaited<ReturnType<typeof loadPlan>>;
 
@@ -66,7 +66,15 @@ export async function savePlan(db:LifeSupabase,uid:string,input:unknown){
   const {body,revision}=z.object({body:planSchema,revision:z.number().int().min(0)}).strict().parse(input);
   const projects=new Set((await listProjects(db,uid)).map(p=>p.id));
   if(body.items.some(i=>i.projects.some(id=>!projects.has(id))))throw new LifeApiError('PROJECT_MISSING','Проєкт недоступний. Онови плани.',409);
-  const row={body,revision:revision+1,updated_at:new Date().toISOString()};
+  let history: Record<string, number> = {};
+  if (revision > 0) {
+    const previous = await db.from('life_plans').select('body,sleep_history')
+      .eq('user_id', uid).eq('revision', revision).maybeSingle();
+    if (previous.error) throw previous.error;
+    if (!previous.data) throw new LifeApiError('STALE_PLAN','Плани змінилися на іншому пристрої. Онови й повтори зміни.',409);
+    history = readStoredPlan(previous.data.body,previous.data.sleep_history).history;
+  }
+  const row={body,sleep_history:updateSleepHistory(history,body),revision:revision+1,updated_at:new Date().toISOString()};
   const query=revision===0?db.from('life_plans').insert({...row,user_id:uid}):
     db.from('life_plans').update(row).eq('user_id',uid).eq('revision',revision);
   const {data,error}=await query.select('revision').maybeSingle();

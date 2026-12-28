@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -18,20 +19,17 @@ import com.vvcrm.lifeos.data.*
 import com.vvcrm.lifeos.util.Money
 import java.time.LocalDate
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.vvcrm.lifeos.R
+import com.vvcrm.lifeos.ui.theme.Rhythm
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,11 +45,9 @@ private fun DayPlan.conditions():String=listOfNotNull(
 ).joinToString("   ·   ")
 
 @Composable
-private fun Town(modifier:Modifier,moving:Boolean=false,cloudy:Boolean=false){
-    val scale=remember { Animatable(if(moving)1.09f else 1f) }
-    LaunchedEffect(moving){if(moving)scale.animateTo(1f,tween(2700))}
+private fun Town(modifier:Modifier,cloudy:Boolean=false){
     Box(modifier.background(Color(0xffabebff))){
-        Image(painterResource(R.drawable.life_town),null,Modifier.matchParentSize().graphicsLayer {scaleX=scale.value;scaleY=scale.value},
+        Image(painterResource(R.drawable.life_town),null,Modifier.matchParentSize(),
             contentScale=ContentScale.Crop,alignment=Alignment.CenterEnd)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
             if(cloudy)Color(0xB7B3CEE8) else Color(0x669CE9FF),Color(0x44FAFFFF),Color.Transparent))))
@@ -59,7 +55,7 @@ private fun Town(modifier:Modifier,moving:Boolean=false,cloudy:Boolean=false){
 }
 
 @Composable
-internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,archived:Set<String>,go:(String)->Unit,onNew:()->Unit,focus:@Composable ()->Unit){
+internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,archived:Set<String>,go:(String)->Unit,onOpenTask:(String)->Unit,focus:@Composable ()->Unit){
     val day=state.plan
     val date=now.atZone(zone).toLocalDate().toString()
     val label=now.atZone(zone).format(DateTimeFormatter.ofPattern("EEEE, d MMMM",Locale.forLanguageTag("uk-UA"))).replaceFirstChar { it.titlecase() }
@@ -67,7 +63,7 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
     val key="brief-"+state.email.hashCode()
     var show by rememberSaveable(date){ mutableStateOf(false) }
     var config by remember { mutableStateOf(false) }
-    LaunchedEffect(day?.date,date){
+    LaunchedEffect(day?.date,date,day?.body?.auto,state.offline){
         if(day?.date==date && day.body.auto && prefs.getString(key,null)!=date && !state.offline){
             show=true
             prefs.edit().putString(key,date).apply()
@@ -77,70 +73,43 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
     val count=state.today?.tasksDue.orEmpty().size
     val first=remember(state.tasks,archived,now,zone){nextActions(state.tasks,archived,now,zone).ready.firstOrNull()?.task}
     val cloudy=day?.weather?.sky?.let {it!="Сонячно"}?:false
-    Box(Modifier.fillMaxWidth()) {
-        Town(Modifier.fillMaxWidth().height(251.dp),cloudy=cloudy)
-        Column(Modifier.fillMaxWidth().padding(horizontal=12.dp)){
-            Row(Modifier.fillMaxWidth().padding(top=5.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Outlined.WbSunny,null,tint=azure)
-                Text(" Life OS",fontWeight=FontWeight.ExtraBold,fontSize=20.sp,color=ink,modifier=Modifier.weight(1f))
-                TextButton({show=true},colors=ButtonDefaults.textButtonColors(containerColor=Color.White.copy(alpha=.75f),contentColor=ink)){
-                    Icon(Icons.Outlined.PlayArrow,null); Text("Ранок")
-                }
-                IconButton({if(day!=null&&!state.offline)config=true else vm.refreshData()}){Icon(Icons.Outlined.Tune,"Налаштувати день",tint=ink)}
-                IconButton({go("settings")}){Icon(Icons.Outlined.Settings,"Налаштування",tint=ink)}
+    Column(Modifier.fillMaxWidth().padding(horizontal = Rhythm.spaceLg), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Сьогодні", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton({show=true}) { Icon(Icons.Outlined.PlayArrow, "Відкрити ранковий брифінг") }
+            IconButton({if(day!=null)config=true}, enabled = day != null && !state.offline) {
+                Icon(Icons.Outlined.Tune, "Налаштувати день")
             }
-            Column(Modifier.heightIn(min=158.dp).padding(start=6.dp,top=10.dp,end=6.dp)){
-                Text(label,color=ink,fontWeight=FontWeight.Medium,fontSize=14.sp)
-                Text("Твій день"+name,fontSize=27.sp,lineHeight=32.sp,letterSpacing=(-1).sp,fontWeight=FontWeight.ExtraBold,color=ink,maxLines=2,overflow=TextOverflow.Ellipsis)
-                Spacer(Modifier.height(10.dp))
-                Surface(shape=shape,color=Color.White.copy(alpha=.86f)){
-                    Text(listOfNotNull(day?.conditions()?.ifBlank { null },"На сьогодні  "+count).joinToString("   ·   "),Modifier.padding(horizontal=10.dp,vertical=6.dp),fontSize=12.sp,lineHeight=16.sp,color=ink,fontWeight=FontWeight.SemiBold)
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                    FilledIconButton(onNew,enabled=!state.offline){Icon(Icons.Outlined.Add,"Нова задача")}
-                }
-            }
-            focus()
+            IconButton({go("settings")}) { Icon(Icons.Outlined.Settings, "Налаштування") }
         }
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        focus()
     }
     if(config&&day!=null)BoardEditor(day,vm,!state.saving){config=false}
     if(show) {
-        val goals=day?.body?.items.orEmpty().filter { !it.archived&&!it.done }
         val wallet=state.wallet
-        val scenes=listOf(
-            Triple(label,"Доброго ранку"+name, listOfNotNull(day?.conditions()?.ifBlank { null },"Справ на сьогодні  "+count,
-                state.today?.tasksOverdue?.size?.takeIf { it>0 }?.let { "Прострочено  "+it }).joinToString("\n")),
-            Triple("Твої орієнтири",goals.firstOrNull()?.title?:"Фінанси й цілі",listOfNotNull(
-                wallet?.takeIf { !state.offline&&it.principal>0 }?.let { "Залишок боргів  "+amount(it.owed) },
-                day?.available?.let { "З ліміту на день  "+amount(it) },
-                goals.take(3).joinToString("\n"){it.title+"  ·  "+(day?.progress?.get(it.id)?:0)+"%"}.ifEmpty { "Додай орієнтир у «Планах»" }
-            ).joinToString("\n")),
-            Triple("Перший крок",first?.title?:"Обери справу на сьогодні",first?.notes?.take(180)?.ifBlank { null }?:"Почни з однієї дії. Решту плану побачиш на головній.")
-        )
-        var step by rememberSaveable {mutableIntStateOf(0)}
-        Dialog({show=false},DialogProperties(usePlatformDefaultWidth=false)){
-            Box(Modifier.fillMaxSize().background(Color(0xffeef7ff))){
-                Town(Modifier.fillMaxWidth().fillMaxHeight(.58f),true,cloudy)
-                TextButton({show=false},Modifier.align(Alignment.TopEnd).padding(14.dp),colors=ButtonDefaults.textButtonColors(containerColor=Color.White,contentColor=ink)){Text("Пропустити")}
-                Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).heightIn(min=320.dp).fillMaxHeight(.52f),color=Color.White,shape=RoundedCornerShape(32.dp)){
-                    Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-                        LinearProgressIndicator({(step+1)/3f},Modifier.fillMaxWidth(),color=azure)
-                        AnimatedContent(step,modifier=Modifier.weight(1f),label="Ранок"){i->
-                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                                Text(scenes[i].first,color=azure,fontWeight=FontWeight.Bold)
-                                Text(scenes[i].second,color=ink,fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.ExtraBold)
-                                Text(scenes[i].third,color=ink,lineHeight=25.sp)
-                                if(day?.weather!=null&&i==0)Text("Погода від Open-Meteo",fontSize=12.sp,color=ink)
-                            }
-                        }
-                        Row(verticalAlignment=Alignment.CenterVertically){
-                            if(step>0) TextButton({step--}){Text("Назад",color=azure)}
-                            Button({if(step<2)step++ else show=false},Modifier.weight(1f).height(52.dp),colors=ButtonDefaults.buttonColors(containerColor=azure,contentColor=Color.White)){Text(if(step==2)"Почати день" else "Далі")}
-                        }
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("Доброго ранку$name", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
+                    Town(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium), cloudy = cloudy)
+                    Text(label, style = MaterialTheme.typography.bodySmall)
+                    Text("Наступна дія", style = MaterialTheme.typography.labelLarge)
+                    Text(first?.title ?: "Відкрий план дня", style = MaterialTheme.typography.titleMedium)
+                    Text("Справ на сьогодні: $count", style = MaterialTheme.typography.bodyMedium)
+                    day?.conditions()?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    wallet?.takeUnless { state.offline || state.walletError != null }?.let {
+                        Text("На рахунках: ${Money.formatMinor(it.balance)}")
                     }
+                    day?.shop?.let { Text("МобіМаркет: ${amount(it.total)}") }
                 }
-            }
-        }
+            },
+            confirmButton = {
+                RhythmAction("До справи", { show = false; first?.let { onOpenTask(it.id) } }, section = RhythmSection.Tasks)
+            },
+            dismissButton = { TextButton({show=false}) { Text("Пропустити") } },
+        )
     }
 }
 

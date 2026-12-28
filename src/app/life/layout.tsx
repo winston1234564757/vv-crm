@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { LifePwaRegister } from '@/components/life/LifePwaRegister';
+import styles from './life-theme.module.css';
 
 export const metadata: Metadata = {
   title: { default: 'Life OS', template: '%s · Life OS' },
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function LifeRootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[#F6F8FC] text-[#0B1220] antialiased">
+    <div className={`${styles.root} min-h-screen antialiased`}>
       <LifePwaRegister />
       {children}
     </div>

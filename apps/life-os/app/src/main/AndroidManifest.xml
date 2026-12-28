@@ -37,6 +37,59 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".system.NextActionWidget" android:exported="false" android:label="@string/life_widget_next_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_next" />
+        </receiver>
+        <receiver android:name=".system.MoneyWidget" android:exported="false" android:label="@string/life_widget_money_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_money" />
+        </receiver>
+        <receiver android:name=".system.GoalsWidget" android:exported="false" android:label="@string/life_widget_goals_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_goals" />
+        </receiver>
+        <receiver android:name=".system.CaptureWidget" android:exported="false" android:label="@string/life_widget_capture_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_capture" />
+        </receiver>
+        <receiver android:name=".system.TodayWidget" android:exported="false" android:label="@string/life_widget_today_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_today" />
+        </receiver>
+        <receiver android:name=".system.StuckWidget" android:exported="false" android:label="@string/life_widget_stuck_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_stuck" />
+        </receiver>
+        <receiver android:name=".system.UniversalWidget" android:exported="false" android:label="@string/life_widget_universal_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/life_widget_universal" />
+        </receiver>
+
+        <service
+            android:name=".system.LifeQuickTile"
+            android:exported="true"
+            android:icon="@drawable/ic_life_quick_access"
+            android:label="@string/life_quick_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseError } from "@/lib/utils/errors";
 import type { ActionState } from "./types";
+import { isLifeEmailAllowed } from "@/lib/life/config";
 
 const transferSchema = z.object({
   // Сейф має дві половини; каса — ні. Для переказу між касами значення просто
@@ -395,6 +396,10 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
     };
 
     const parsed = withdrawSchema.parse(data);
+    const recipient = formData.get("life_payout_self") === "on";
+    if (recipient && !isLifeEmailAllowed(user.email)) {
+      return { success: false, error: "Цей акаунт не пов’язаний із Life OS" };
+    }
     const supabase = await createClient();
     const adminSupabase = createAdminClient();
 
@@ -442,7 +447,7 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
     const trimmedDesc = (parsed.description ?? "").trim();
     const withdrawDescription = !trimmedDesc
       ? "Вилучення чистого прибутку власником"
-      : trimmedDesc.includes("Вилучення чистого прибутку")
+      : trimmedDesc.startsWith("Вилучення чистого прибутку")
         ? trimmedDesc
         : `Вилучення чистого прибутку: ${trimmedDesc}`;
 
@@ -455,6 +460,7 @@ export async function withdrawOwnerShareAction(prevState: ActionState | null, fo
       reference_type: "distribution",
       payment_method: parsed.payment_method,
       description: withdrawDescription,
+      ...(recipient ? { life_payout_recipient: user.id } : {}),
       created_by: user.id,
       from_balance_before: reg.balance,
       from_balance_after: newBal,

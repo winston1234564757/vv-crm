@@ -1,0 +1,91 @@
+.root {
+  --life-canvas: #efeee9;
+  --life-surface: #fffefa;
+  --life-surface-muted: #f1f0ec;
+  --life-text: #1b2128;
+  --life-text-muted: #535b65;
+  --life-separator: #dedfdc;
+  --life-control-border: #7e8389;
+  --life-on-accent: #ffffff;
+  --life-positive: #007650;
+  --life-error: #b62539;
+  --life-focus: #1646cb;
+
+  --life-finance-accent: #1646cb;
+  --life-finance-tint: #eaf0ff;
+  --life-tasks-accent: #a63812;
+  --life-tasks-tint: #fff0e7;
+  --life-health-accent: #00684e;
+  --life-health-tint: #e4f4ed;
+  --life-debts-accent: #6c3cce;
+  --life-debts-tint: #f2ecff;
+  --life-plans-accent: #9b2763;
+  --life-plans-tint: #ffebf3;
+  --life-settings-accent: #314865;
+  --life-settings-tint: #ecf1f7;
+
+  --life-accent: var(--life-finance-accent);
+  --life-accent-tint: var(--life-finance-tint);
+
+  --life-type-body: 0.9375rem;
+  --life-line-body: 1.375rem;
+  --life-type-small: 0.75rem;
+  --life-line-small: 1.0625rem;
+  --life-type-section: 1.125rem;
+  --life-line-section: 1.5rem;
+  --life-type-screen: 1.75rem;
+  --life-line-screen: 2.125rem;
+  --life-type-metric: clamp(1.75rem, 1.25rem + 4vw, 2.5rem);
+  --life-line-metric: clamp(2.125rem, 1.5rem + 4.4vw, 2.875rem);
+
+  --life-space-1: 0.25rem;
+  --life-space-2: 0.5rem;
+  --life-space-3: 0.75rem;
+  --life-space-4: 1rem;
+  --life-space-5: 1.5rem;
+  --life-radius-control: 9px;
+  --life-radius-summary: 12px;
+  --life-touch-min: 48px;
+
+  background-color: var(--life-canvas);
+  color: var(--life-text);
+  font-family: 'Onest Variable', system-ui, sans-serif;
+  font-size: var(--life-type-body);
+  line-height: var(--life-line-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.root [data-life-area='finance'] {
+  --life-accent: var(--life-finance-accent);
+  --life-accent-tint: var(--life-finance-tint);
+}
+
+.root [data-life-area='tasks'] {
+  --life-accent: var(--life-tasks-accent);
+  --life-accent-tint: var(--life-tasks-tint);
+}
+
+.root [data-life-area='health'] {
+  --life-accent: var(--life-health-accent);
+  --life-accent-tint: var(--life-health-tint);
+}
+
+.root [data-life-area='debts'] {
+  --life-accent: var(--life-debts-accent);
+  --life-accent-tint: var(--life-debts-tint);
+}
+
+.root [data-life-area='plans'] {
+  --life-accent: var(--life-plans-accent);
+  --life-accent-tint: var(--life-plans-tint);
+}
+
+.root [data-life-area='settings'] {
+  --life-accent: var(--life-settings-accent);
+  --life-accent-tint: var(--life-settings-tint);
+}
+
+.root :focus-visible {
+  outline: 2px solid var(--life-focus);
+  outline-offset: 2px;
+}

@@ -2018,6 +2018,7 @@ export type Database = {
       }
       transactions: {
         Row: {
+          life_payout_recipient: string | null
           amount: number
           cashless_channel: string | null
           created_at: string
@@ -2055,6 +2056,7 @@ export type Database = {
           to_type: string
           payment_method?: string | null
           from_balance_before?: number | null
+          life_payout_recipient?: string | null
           from_balance_after?: number | null
           to_balance_before?: number | null
           to_balance_after?: number | null
@@ -2076,6 +2078,7 @@ export type Database = {
           to_type?: string
           payment_method?: string | null
           from_balance_before?: number | null
+          life_payout_recipient?: string | null
           from_balance_after?: number | null
           to_balance_before?: number | null
           to_balance_after?: number | null

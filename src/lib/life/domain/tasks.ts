@@ -1,4 +1,5 @@
 import type { RecurrenceRule } from './recurrence';
+import type { ProjectPassport } from './project-passport';
 
 export type LifeTaskStatus = 'todo' | 'done' | 'cancelled';
 
@@ -29,6 +30,7 @@ export type LifeProjectRow = {
   id: string;
   user_id: string;
   name: string;
+  passport?: ProjectPassport | null;
   color: string | null;
   sort_order: number;
   archived_at: string | null;
@@ -41,7 +43,7 @@ export const TASK_COLUMNS =
   'id, user_id, project_id, parent_task_id, title, notes, status, priority, due_date, remind_at, scheduled_start, scheduled_end, recurrence_rule, recurrence_series_id, recurrence_anchor_date, completed_at, sort_order, created_at, updated_at, deleted_at';
 
 export const PROJECT_COLUMNS =
-  'id, user_id, name, color, sort_order, archived_at, created_at, updated_at, deleted_at';
+  'id, user_id, name, color, sort_order, archived_at, created_at, updated_at, deleted_at, passport';
 
 const STATUS_ORDER: Record<LifeTaskStatus, number> = { todo: 0, done: 1, cancelled: 2 };
 

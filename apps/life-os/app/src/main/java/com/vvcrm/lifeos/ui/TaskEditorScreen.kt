@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,9 +47,11 @@ import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
 import com.vvcrm.lifeos.data.TaskFormData
 import com.vvcrm.lifeos.util.DateTimeUtils
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.UUID
 
 @Composable
 fun TaskEditorScreen(
@@ -60,9 +63,13 @@ fun TaskEditorScreen(
     initialProject:String?=null,
 ) {
     val context = LocalContext.current
-    val systemZone = remember { ZoneId.systemDefault() }
+    val profileZone = state.bootstrap?.settings?.timezone
+    val systemZone = remember(profileZone) {
+        runCatching { profileZone?.let(ZoneId::of) }.getOrNull() ?: ZoneId.systemDefault()
+    }
     val isNew = taskId == null
-    val controlsEnabled = !state.offline && !state.saving
+    val controlsEnabled = !state.offline && !state.saving && !state.loading
+    val createId = rememberSaveable(taskId) { UUID.randomUUID().toString() }
 
     LaunchedEffect(taskId) {
         if (taskId != null) {
@@ -74,18 +81,18 @@ fun TaskEditorScreen(
 
     val existing = if (!isNew) state.detailTask?.takeIf { it.id == taskId } else null
 
-    var title by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.title.orEmpty()) }
-    var notes by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.notes.orEmpty()) }
-    var projectId by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.projectId ?: initialProject) }
-    var priority by remember(taskId, existing?.updatedAt) { mutableIntStateOf(existing?.priority ?: 0) }
-    var status by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.status ?: "todo") }
-    var dueDate by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.dueDate) }
-    var remindAt by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.remindAt) }
-    var scheduledStart by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.scheduledStart) }
-    var scheduledEnd by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.scheduledEnd) }
-    var recurrenceEnabled by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.recurrenceRule != null) }
-    var recurrenceFreq by remember(taskId, existing?.updatedAt) { mutableStateOf(existing?.recurrenceRule?.freq ?: "daily") }
-    var recurrenceInterval by remember(taskId, existing?.updatedAt) {
+    var title by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.title.orEmpty()) }
+    var notes by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.notes.orEmpty()) }
+    var projectId by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.projectId ?: initialProject) }
+    var priority by rememberSaveable(taskId, existing?.updatedAt) { mutableIntStateOf(existing?.priority ?: 0) }
+    var status by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.status ?: "todo") }
+    var dueDate by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.dueDate) }
+    var remindAt by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.remindAt) }
+    var scheduledStart by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.scheduledStart) }
+    var scheduledEnd by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.scheduledEnd) }
+    var recurrenceEnabled by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.recurrenceRule != null) }
+    var recurrenceFreq by rememberSaveable(taskId, existing?.updatedAt) { mutableStateOf(existing?.recurrenceRule?.freq ?: "daily") }
+    var recurrenceInterval by rememberSaveable(taskId, existing?.updatedAt) {
         mutableStateOf((existing?.recurrenceRule?.interval ?: 1).toString())
     }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -375,20 +382,20 @@ fun TaskEditorScreen(
             }
         }
 
-        Button(
+        RhythmAction(
+            label = if (state.saving) "Зберігаємо…" else if (isNew) "Створити задачу" else "Зберегти зміни",
             onClick = {
-                val form = buildValidatedForm() ?: return@Button
+                val form = buildValidatedForm() ?: return@RhythmAction
                 if (isNew) {
-                    viewModel.createTask(form, onDone = onBack)
+                    viewModel.createTask(form, id = createId, onDone = onBack)
                 } else {
                     viewModel.updateTask(taskId, form, status = status, onDone = onBack)
                 }
             },
             enabled = controlsEnabled,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (state.saving) "Зберігаємо…" else if (isNew) "Створити задачу" else "Зберегти зміни")
-        }
+            section = RhythmSection.Tasks,
+        )
 
         if (!isNew && existing != null) {
             if (existing.parentTaskId == null) {

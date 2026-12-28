@@ -32,6 +32,7 @@ class LifeStorage(private val context: Context) {
         val BOOTSTRAP_AT = longPreferencesKey("cached_bootstrap_at")
         val TASKS = stringPreferencesKey("cached_tasks_json")
         val TASKS_AT = longPreferencesKey("cached_tasks_at")
+        val WALLET_JOURNAL = stringPreferencesKey("wallet_journal_encrypted_v1")
     }
 
     suspend fun loadSession(): LifeSession? {
@@ -97,4 +98,19 @@ class LifeStorage(private val context: Context) {
             prefs.remove(Keys.TASKS_AT)
         }
     }
+
+    internal suspend fun loadWalletJournal(): WalletJournal =
+        readWalletJournal(context.lifeDataStore.data.first())
+
+    internal suspend fun updateWalletJournal(change: (WalletJournal) -> WalletJournal): WalletJournal {
+        val values = context.lifeDataStore.edit { prefs ->
+            val changed = change(readWalletJournal(prefs))
+            if (changed.wallet == null && changed.records.isEmpty()) prefs.remove(Keys.WALLET_JOURNAL)
+            else prefs[Keys.WALLET_JOURNAL] = WalletJournalCipher.encrypt(json.encodeToString(changed))
+        }
+        return readWalletJournal(values)
+    }
+
+    private fun readWalletJournal(prefs: Preferences): WalletJournal =
+        prefs[Keys.WALLET_JOURNAL]?.let { json.decodeFromString<WalletJournal>(WalletJournalCipher.decrypt(it)) } ?: WalletJournal()
 }

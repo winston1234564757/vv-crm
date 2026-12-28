@@ -1,5 +1,6 @@
 'use client';
 
+import rhythm from '@/components/life/rhythm.module.css';
 import { useActionState, useEffect, useRef } from 'react';
 import { Archive, ArchiveRestore, FolderPlus, Trash2 } from 'lucide-react';
 import {
@@ -82,7 +83,7 @@ function ProjectCreateForm() {
         </p>
       ) : null}
       {state.error && !nameError ? (
-        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className={rhythm.notice} data-tone="error">
           {state.error}
         </p>
       ) : null}
@@ -169,10 +170,10 @@ export function ProjectManager({ projects }: { projects: LifeProjectRow[] }) {
   return (
     <section
       aria-labelledby="projects-heading"
-      className="rounded-2xl border border-[#DDE4F0] bg-white p-4 md:p-5"
+      className={rhythm.panel}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="projects-heading" className="text-base font-semibold">
+        <h2 id="projects-heading" className={rhythm.sectionTitle}>
           Проєкти
         </h2>
         <span className="text-xs text-[#64748B]">

@@ -2,6 +2,7 @@ package com.vvcrm.lifeos.reminders
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -63,6 +64,12 @@ class ReminderScheduler(private val context: Context) {
     }
 
     companion object {
+        fun clearVisible(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.activeNotifications.filter { it.notification.channelId == CHANNEL_ID }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
+
         const val PREFS_NAME = "life_os_reminders"
         const val KEY_SCHEDULED_IDS = "scheduled_ids"
         const val EXTRA_TASK_ID = "extra_task_id"

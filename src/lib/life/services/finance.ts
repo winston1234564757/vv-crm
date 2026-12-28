@@ -27,7 +27,7 @@ import type { LifeDebtPaymentRow, LifeDebtRow } from '@/lib/life/domain/debts';
 
 const ACCOUNT_COLS = 'id, user_id, name, type, opening_balance_minor, color, sort_order, archived_at, created_at, updated_at, deleted_at';
 const CATEGORY_COLS = 'id, user_id, name, kind, color, is_system, sort_order, archived_at, created_at, updated_at, deleted_at';
-const TX_COLS = 'id, user_id, kind, amount_minor, account_id, to_account_id, category_id, occurred_on, note, recurring_id, created_at, updated_at, deleted_at';
+const TX_COLS = 'id, user_id, kind, amount_minor, account_id, to_account_id, category_id, occurred_on, note, recurring_id, created_at, updated_at, deleted_at, crm_payout_id';
 const BUDGET_COLS = 'id, user_id, category_id, month, planned_minor, created_at, updated_at';
 const RECURRING_COLS = 'id, user_id, kind, amount_minor, account_id, category_id, note, freq, interval, anchor_date, next_occurrence, end_date, active, created_at, updated_at, deleted_at';
 const FUND_COLS = 'id, user_id, name, target_minor, target_date, color, archived_at, created_at, updated_at, deleted_at';
@@ -384,18 +384,31 @@ export async function createTransaction(
     recurring_id?: string | null;
   },
 ) {
-  const { data: existing, error: exErr } = await supabase
-    .from('life_transactions')
-    .select(TX_COLS)
-    .eq('id', input.id)
-    .maybeSingle();
-  if (exErr) throw exErr;
-  if (existing) {
-    if (existing.user_id !== userId || existing.deleted_at) {
-      throw new LifeApiError('CONFLICT', 'Транзакція з таким ідентифікатором уже існує', 409);
+  const destination = input.kind === 'transfer' ? input.to_account_id ?? null : null;
+  const category = input.kind === 'transfer' ? null : input.category_id ?? null;
+  async function findRetry() {
+    const { data: existing, error } = await supabase
+      .from('life_transactions')
+      .select(TX_COLS)
+      .eq('id', input.id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!existing) return null;
+    const transaction = toInt(existing as LifeTransactionRow, ['amount_minor']);
+    if (
+      transaction.user_id !== userId || transaction.deleted_at ||
+      transaction.kind !== input.kind || transaction.amount_minor !== input.amount_minor ||
+      transaction.account_id !== input.account_id || transaction.to_account_id !== destination ||
+      transaction.category_id !== category || transaction.occurred_on !== input.occurred_on ||
+      transaction.note !== (input.note ?? null) || transaction.recurring_id !== (input.recurring_id ?? null)
+    ) {
+      throw new LifeApiError('CONFLICT', 'Цей запис уже змінено або видалено. Перевір історію операцій.', 409);
     }
-    return { transaction: toInt(existing as LifeTransactionRow, ['amount_minor']), created: false };
+    return { transaction, created: false };
   }
+  const previous = await findRetry();
+  if (previous) return previous;
 
   await assertActiveAccount(supabase, userId, input.account_id, 'account_id');
   if (input.kind === 'transfer') {
@@ -419,8 +432,8 @@ export async function createTransaction(
       kind: input.kind,
       amount_minor: input.amount_minor,
       account_id: input.account_id,
-      to_account_id: input.kind === 'transfer' ? (input.to_account_id ?? null) : null,
-      category_id: input.kind === 'transfer' ? null : (input.category_id ?? null),
+      to_account_id: destination,
+      category_id: category,
       occurred_on: input.occurred_on,
       note: input.note ?? null,
       recurring_id: input.recurring_id ?? null,
@@ -429,6 +442,10 @@ export async function createTransaction(
     })
     .select(TX_COLS)
     .single();
+  if (error?.code === '23505') {
+    const concurrent = await findRetry();
+    if (concurrent) return concurrent;
+  }
   if (error) throw error;
   return { transaction: toInt(data as LifeTransactionRow, ['amount_minor']), created: true };
 }
@@ -457,6 +474,9 @@ export async function updateTransaction(
   if (curErr) throw curErr;
   if (!cur) throw new LifeApiError('NOT_FOUND', 'Транзакцію не знайдено', 404);
 
+  if (cur.crm_payout_id) {
+    throw new LifeApiError('CRM_PAYOUT_READ_ONLY', 'Зміни цю виплату в CRM.',409);
+  }
   const nextKind = input.kind ?? cur.kind;
   const nextAccount = input.account_id ?? cur.account_id;
   const nextTo = 'to_account_id' in input ? input.to_account_id : cur.to_account_id;
@@ -506,13 +526,16 @@ export async function updateTransaction(
 export async function deleteTransaction(supabase: LifeSupabase, userId: string, id: string) {
   const { data: cur, error: curErr } = await supabase
     .from('life_transactions')
-    .select('id')
+    .select('id,crm_payout_id')
     .eq('id', id)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .maybeSingle();
   if (curErr) throw curErr;
   if (!cur) throw new LifeApiError('NOT_FOUND', 'Транзакцію не знайдено', 404);
+  if (cur.crm_payout_id) {
+    throw new LifeApiError('CRM_PAYOUT_READ_ONLY', 'Скасуй цю виплату в CRM.',409);
+  }
   const now = new Date().toISOString();
   const { error } = await supabase.from('life_transactions').update({ deleted_at: now, updated_at: now }).eq('id', id).eq('user_id', userId);
   if (error) throw error;

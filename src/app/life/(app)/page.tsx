@@ -67,7 +67,7 @@ export default async function LifeTodayPage() {
   const today = dateInTimeZone(timezone, now);
   const data = groupDay(open, timezone, today);
   const [wallet,day] = await Promise.all([walletForDay(supabase,user.id,today).catch(()=>null),loadPlan(supabase,user.id,today,timezone)]);
-  const first=nextActions(open,new Set(projects.filter(p=>p.archived_at).map(p=>p.id)),now,timezone).ready[0]?.task.title??'';
+  const first=nextActions(open,new Set(projects.filter(p=>p.archived_at).map(p=>p.id)),now,timezone).ready[0]?.task;
 
   const projectMap = new Map<string, LifeProjectRow>(projects.map((project) => [project.id, project]));
   const projectFor = (projectId: string | null): LifeProjectRow | null =>
@@ -80,7 +80,7 @@ export default async function LifeTodayPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-7">
-      <Day day={day} profile={user.id} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first}>
+      <Day day={day} profile={user.id} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first?.title??''} firstId={first?.id}>
 
       <NextAction
         tasks={open.map(({ id, title, due_date, priority, scheduled_start, scheduled_end,

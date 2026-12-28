@@ -9,9 +9,12 @@ import {formatMinor} from '@/lib/life/domain/money';
 import {widgetNames} from '@/lib/life/domain/plan';
 import {Options,Sheet,useSave} from './Plans';
 import {Entry} from './WalletBoard';
+import {SleepWeek} from './SleepWeek';
+import {AdaptiveDay} from './AdaptiveDay';
+import rhythm from './rhythm.module.css';
 
 const money=(n:number)=>formatMinor(n).replace(',00 ₴',' ₴');
-const pill='inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-white/80 px-3 text-sm font-semibold text-[#112542] hover:bg-white';
+const pill = `${rhythm.action} !px-3 text-sm`;
 const town={backgroundImage:"linear-gradient(110deg,#cbf1ff99,transparent 75%),url('/life-os/town.webp')"};
 function Spark({values,color}:{values:number[];color:string}){
   const peak=Math.max(1,...values);
@@ -23,10 +26,10 @@ function Spark({values,color}:{values:number[];color:string}){
     {points.map(([x,y])=><circle key={x} cx={x} cy={y} r="2.5" stroke={color} fill="white"/>)}
   </svg>;
 }
-type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;overdue:number;first:string;children:ReactNode;profile:string};
-export function Day({day,profile,wallet:w,label,count,overdue,first,children}:Props){
+type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;overdue:number;first:string;firstId?:string;children:ReactNode;profile:string};
+export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,children}:Props){
   const b=day.body;
-  const [scene,show]=useState(-1);
+  const [briefing, showBriefing] = useState(false);
   const [config,tune]=useState(false);
   const [op,entry]=useState<'income'|'expense'|'account'>();
   const {pending,save,error}=useSave(day);
@@ -35,7 +38,7 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,children}:Pr
     if(!b.auto)return;
     const timer=setTimeout(()=>{
       try{if(localStorage.getItem(key)===day.date)return;localStorage.setItem(key,day.date);}catch{return;}
-      show(0);
+      showBriefing(true);
     },80);
     return ()=>clearTimeout(timer);
   },[key,b.auto,day.date]);
@@ -43,46 +46,48 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,children}:Pr
   const conditions=[day.weather&&day.weather.place+' '+day.weather.degrees+'° · '+day.weather.sky,
     b.sleep>0&&b.night===day.date&&'Сон '+Math.floor(b.sleep/60)+' год '+b.sleep%60+' хв'].filter(Boolean).join('   ·   ');
   const aims=b.items.filter(i=>!i.archived&&!i.done);
-  const scenes=[
-    [label,'Доброго ранку'+name,[conditions,'Справ на сьогодні  '+count,overdue>0&&'Прострочено  '+overdue].filter(Boolean).join('\n')],
-    ['Твої орієнтири','Що наближає до мети',[w&&w.principal>0&&'Залишок боргів  '+money(w.owed),day.available!==null&&'З ліміту на день  '+money(day.available),
-      ...aims.slice(0,3).map(i=>i.title+'  ·  '+day.progress[i.id]+'%'),!aims.length&&'Додай мрію або ціль у «Планах»'].filter(Boolean).join('\n')],
-    ['Перший крок',first||'Обери справу на сьогодні',first?'Почни з однієї дії. Решта плану на головній.':'Додай задачу або обери один зі швидких варіантів.']
-  ];
-  return <div className="text-[#102543]">
-    <style>{'@keyframes lifeIntro{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes lifeSky{from{transform:scale(1.1)}to{transform:scale(1)}}'}</style>
-    {scene>=0&&<Sheet title="Ранковий брифінг" close={()=>show(-1)}>
-      <div className="overflow-hidden rounded-2xl"><div className="h-[26dvh] bg-cover bg-right motion-safe:animate-[lifeSky_3s_ease-out]" style={town}/></div>
-      <div className="my-4 flex gap-1">{scenes.map((_,i)=><div key={i} className={'h-1.5 flex-1 rounded-full '+(i<=scene?'bg-blue-600':'bg-blue-100')}/>)}</div>
-      <section key={scene} className="min-h-48 space-y-3 py-2 [overflow-wrap:anywhere] motion-safe:animate-[lifeIntro_.35s_ease-out]">
-        <p className="text-sm font-semibold text-blue-700">{scenes[scene][0]}</p>
-        <h2 className="text-3xl font-bold tracking-tight">{scenes[scene][1]}</h2>
-        <p className="whitespace-pre-line leading-7">{scenes[scene][2]}</p>
-      </section>
-      <div className="flex gap-2"><button className={pill} onClick={()=>show(scene-1)}>{scene?'Назад':'Пропустити'}</button>
-        <button className="min-h-12 flex-1 rounded-2xl bg-blue-600 font-semibold text-white" onClick={()=>show(scene===2?-1:scene+1)}>{scene===2?'Почати день':'Далі'}</button></div>
-    </Sheet>}
+  return <div>
+    {briefing && (
+      <Sheet title="Ранковий брифінг" close={() => showBriefing(false)}>
+        <div aria-hidden="true" className="h-24 rounded-[var(--life-radius-control)] bg-cover bg-right" style={town} />
+        <div className="my-4 space-y-2 [overflow-wrap:anywhere]">
+          <p className={`${rhythm.muted} text-sm`}>{label}{conditions && ` · ${conditions}`}</p>
+          <h3 className={rhythm.sectionTitle}>Доброго ранку{name}</h3>
+          <p className="font-semibold">{first || 'На зараз немає доступної справи'}</p>
+          <p className={`${rhythm.muted} text-sm`}>На сьогодні: {count}{overdue > 0 && ` · Прострочено: ${overdue}`}</p>
+          {day.available !== null && <p>З ліміту на день: <strong>{money(day.available)}</strong></p>}
+          {w && w.principal > 0 && <p>Залишок боргів: <strong>{money(w.owed)}</strong></p>}
+        </div>
+        <div className="flex flex-wrap gap-2" data-life-area="tasks">
+          <button type="button" className={pill} data-variant="quiet" onClick={() => showBriefing(false)}>Пропустити</button>
+          {firstId
+            ? <Link href={`/life/tasks/${firstId}`} className={`${rhythm.action} flex-1`} onClick={() => showBriefing(false)}>До справи</Link>
+            : <a href="#quick-add-title" className={`${rhythm.action} flex-1`} onClick={() => showBriefing(false)}>Додати задачу</a>}
+        </div>
+      </Sheet>
+    )}
     {config&&<Options day={day} close={()=>tune(false)}/>}
-    <header style={town} className="relative -mx-4 -mt-6 min-h-64 bg-cover bg-right p-4 md:mx-0 md:mt-0 md:min-h-72 md:rounded-[30px] md:p-7">
-      <div className="flex items-center gap-1.5">
-        <strong className="mr-auto flex items-center gap-1 text-lg tracking-tight"><Sunrise className="text-blue-700"/> Life OS</strong>
-        <button onClick={()=>show(0)} className={pill}><Play size={16}/> Ранок</button>
-        <button onClick={()=>tune(true)} className={pill} aria-label="Налаштувати день"><SlidersHorizontal size={18}/></button>
-        <Link href="/life/settings" className={pill+' md:hidden'} aria-label="Налаштування"><Settings size={18}/></Link>
+    <header className={`${rhythm.panel} mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(96px,26%)]`}>
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="mr-auto flex items-center gap-2 font-semibold"><Sunrise size={19} aria-hidden="true"/> Life OS</strong>
+          <button type="button" onClick={()=>showBriefing(true)} className={pill} data-variant="secondary"><Play size={16} aria-hidden="true"/> Ранок</button>
+          <button type="button" onClick={()=>tune(true)} className={pill} data-variant="quiet" aria-label="Налаштувати день"><SlidersHorizontal size={18} aria-hidden="true"/></button>
+          <Link href="/life/settings" className={`${pill} md:!hidden`} data-variant="quiet" aria-label="Налаштування"><Settings size={18} aria-hidden="true"/></Link>
+        </div>
+        <h1 className={`${rhythm.screenTitle} mt-2`}>Твій день{name}</h1>
+        <p className={`${rhythm.muted} mt-1 break-words text-sm`}>{label}{conditions && ` · ${conditions}`}</p>
       </div>
-      <p className="mt-5 text-sm font-medium">{label}</p>
-      <h1 className="my-2 text-[27px] leading-tight font-extrabold tracking-tight [overflow-wrap:anywhere] md:text-4xl">Твій день{name}</h1>
-      <span className="inline-block rounded-2xl bg-white/85 px-3 py-2 text-xs font-semibold">{conditions&&conditions+'   ·   '}На сьогодні {count}</span>
-      <div className="mb-9 flex justify-end"><a className={pill} href="#quick-add-heading" aria-label="Додати задачу"><Plus size={20}/></a></div>
+      <div aria-hidden="true" className="min-h-12 rounded-[var(--life-radius-control)] bg-cover bg-right sm:min-h-24" style={town}/>
     </header>
-    <div className="relative z-[1] -mt-11 rounded-3xl shadow-sm md:mx-4">{children}</div>
-    <div className="mt-3 grid grid-cols-2 gap-2.5 md:mx-4 md:gap-4 lg:grid-cols-3">
-      {b.widgets.map(k=><article key={k} className={'flex min-w-0 flex-col gap-2 rounded-[22px] p-3.5 text-sm shadow-sm [overflow-wrap:anywhere] sm:p-5 '+(k==='money'?'bg-linear-to-br from-[#1534ad] to-[#0879ff] text-white':'bg-white')}>
+    {children}
+    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {b.widgets.map(k=><article key={k} data-life-area={k==='money'?'finance':k==='habits'?'health':k==='goals'?'plans':k==='discipline'?'tasks':k} className={`${k==='money'?rhythm.summary:rhythm.panel} flex min-w-0 flex-col gap-2 text-sm [overflow-wrap:anywhere]`}>
         {k==='money'?<>
           <Link className="font-bold" href="/life/finance">{day.available===null?'На рахунках':'Ліміт на день'} ↗</Link>
           <b className="text-xl tracking-tight sm:text-2xl">{day.available!==null?money(day.available):w?money(w.balance):'—'}</b>
           {w&&<><span className="text-xs">Витрати · 7 днів</span><Spark values={w.week} color="#6bffed"/>
-          <div className="flex flex-wrap gap-1">{w.accounts.length?<><button className="min-h-11 flex-1 rounded-xl bg-white px-1 text-xs font-semibold text-blue-900" onClick={()=>entry('expense')}>Витрата</button><button className="min-h-11 flex-1 rounded-xl bg-blue-900/40 px-1 text-xs font-semibold" onClick={()=>entry('income')}>Дохід</button></>:<button className={pill} onClick={()=>entry('account')}>+ Рахунок</button>}</div></>}
+          <div className="flex flex-wrap gap-2">{w.accounts.length?<><button type="button" className={`${pill} flex-1`} data-variant="quiet" onClick={()=>entry('expense')}>Витрата</button><button type="button" className={`${pill} flex-1`} data-variant="secondary" onClick={()=>entry('income')}>Дохід</button></>:<button type="button" className={pill} data-variant="quiet" onClick={()=>entry('account')}><Plus size={17} aria-hidden="true"/> Рахунок</button>}</div></>}
         </>:k==='shop'?<>
           <strong>MobiMarket</strong><span className="text-xs text-slate-600">Мої продажі · 7 днів</span>
           {day.shop?<><b className="text-xl tracking-tight sm:text-2xl">{money(day.shop.total)}</b><span>Чеків {day.shop.count}</span><Spark values={day.shop.week} color="#ff721c"/></>:'Дані недоступні'}
@@ -95,6 +100,8 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,children}:Pr
         :<Link href="/life/tasks" className="grid gap-2"><strong>{widgetNames[k]} ↗</strong><span>Виконано {day.completed}</span><span>Прострочено {overdue}</span></Link>}
       </article>)}
     </div>
+    <div className="mt-4"><SleepWeek nights={day.sleepWeek ?? []} edit={()=>tune(true)}/></div>
+    <div className="mt-4"><AdaptiveDay /></div>
     {w&&op&&<Sheet title="Фінанси" close={()=>entry(undefined)}><Entry w={w} op={op} close={()=>entry(undefined)}/></Sheet>}
     {error&&<p role="alert">{error}</p>}
     {day.weather&&<a href="https://open-meteo.com/" className="mt-3 block text-xs text-slate-600">Погода від Open-Meteo</a>}

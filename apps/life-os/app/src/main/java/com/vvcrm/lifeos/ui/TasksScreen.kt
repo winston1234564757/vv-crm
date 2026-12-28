@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.data.LifeProject
 import com.vvcrm.lifeos.data.LifeTask
+import com.vvcrm.lifeos.ui.theme.Rhythm
+import com.vvcrm.lifeos.ui.theme.RhythmSection
 
 @Composable
 fun TasksScreen(
@@ -68,12 +70,12 @@ fun TasksScreen(
             statusMatch && projectMatch
         }
     }
-    val controlsEnabled = !state.offline && !state.saving
+    val controlsEnabled = !state.offline && !state.saving && !state.loading
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = Rhythm.spaceLg, end = Rhythm.spaceLg, top = Rhythm.spaceMd, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(Rhythm.spaceMd),
     ) {
         if (state.offline) {
             item(key = "offline_banner", contentType = "banner") {
@@ -87,6 +89,17 @@ fun TasksScreen(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+        }
+        if (allTasks.isNotEmpty()) {
+            item(key = "tasks_summary", contentType = "summary") {
+                RhythmSummary(RhythmSection.Tasks) {
+                    Text("Задачі", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "${allTasks.count { it.status == "done" }} з ${allTasks.size} завершено",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                }
             }
         }
 
@@ -175,9 +188,8 @@ fun TasksScreen(
 
         if (state.offline || state.error != null) {
             item(key = "retry_btn", contentType = "action") {
-                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text("Оновити")
-                }
+                RhythmAction("Оновити", onRetry, Modifier.fillMaxWidth(), RhythmSection.Tasks,
+                    enabled = !state.loading && !state.saving, secondary = true)
             }
         }
     }

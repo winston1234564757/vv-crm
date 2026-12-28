@@ -66,16 +66,21 @@ fun projectCreateJson(
     name: String,
     color: String? = null,
     sortOrder: Int = 0,
+    passport: ProjectPassport? = null,
 ): JsonObject = buildJsonObject {
     put("id", id)
     put("name", name.trim())
     color?.trim()?.takeIf { it.isNotEmpty() }?.let { put("color", it) }
     put("sort_order", sortOrder)
+    passport?.let { put("passport", passportJson.encodeToJsonElement(ProjectPassport.serializer(), it)) }
 }
 
-fun projectUpdateJson(name: String? = null, archived: Boolean? = null): JsonObject = buildJsonObject {
+private val passportJson = kotlinx.serialization.json.Json { encodeDefaults = true }
+
+fun projectUpdateJson(name: String? = null, archived: Boolean? = null, passport: ProjectPassport? = null): JsonObject = buildJsonObject {
     name?.trim()?.takeIf { it.isNotEmpty() }?.let { put("name", it) }
     if (archived != null) {
         put("archived", archived)
     }
+    passport?.let { put("passport", passportJson.encodeToJsonElement(ProjectPassport.serializer(), it)) }
 }

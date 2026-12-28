@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
+import rhythm from '@/components/life/rhythm.module.css';
 import {
   termsAction,
   createDebtAction,
@@ -42,8 +43,27 @@ function PaymentForm({d, accounts, payments, today}:{
   const [manual,setManual]=useState('');
   const [account,setAccount]=useState(accounts[0]?.id ?? '');
   const [date,setDate]=useState(today);
-  const [id,setId]=useState('');
-  const [result,submit,pending]=useActionState(createDebtPaymentAction,INITIAL);
+  const draftId = useRef('');
+  const draftIdInput = useRef<HTMLInputElement | null>(null);
+  const [result,submit,pending] = useActionState(async (previous: DebtActionState, fields: FormData) => {
+    const postedId = fields.get('id');
+    const id = (typeof postedId === 'string' && postedId) || (draftId.current ||= generateClientUuid());
+    if (!id) return { error: 'Не вдалося підготувати платіж. Онови сторінку.' };
+    fields.set('id', id);
+    try {
+      const response = await createDebtPaymentAction(previous, fields);
+      if (response.ok && draftId.current === id) {
+        draftId.current = '';
+        if (draftIdInput.current) draftIdInput.current.value = '';
+        setAmount('');
+        setFee('');
+        setManual('');
+      }
+      return response;
+    } catch {
+      return { error: 'Не вдалося підтвердити платіж. Повтори спробу з цією ж чернеткою.' };
+    }
+  }, INITIAL);
   const start=payments[0]?.paid_on && payments[0].paid_on>d.start_date ? payments[0].paid_on : d.start_date;
   if (!accounts.length) return <a href="/life/finance" className="mt-4 block text-sm font-semibold text-blue-700">Додай рахунок для платежів →</a>;
   if (today<start) return <p className="mt-4 text-sm">Перший платіж можна провести з {start}.</p>;
@@ -54,15 +74,14 @@ function PaymentForm({d, accounts, payments, today}:{
   const split=quote && due!=null && charge!=null && total!=null ? splitPayment(total,due,charge,d.remaining_minor) : null;
   const acc=accounts.find(a=>a.id===account);
   const out=d.direction==='owe';
-  const input="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900";
-  return <details className="mt-4 rounded-2xl bg-slate-50 p-4">
-    <summary className="cursor-pointer font-semibold text-blue-700">{out?'Погасити з рахунку':'Отримати повернення'}</summary>
-    <form action={submit} className="mt-4 space-y-4 text-sm" onSubmit={e=>{
-      const el=e.currentTarget.elements.namedItem('id') as HTMLInputElement;
-      el.value=id || generateClientUuid();
-      setId(el.value);
-    }}>
-      <input type="hidden" name="id" value={id} readOnly/>
+  const input=`${rhythm.field} mt-1 block`;
+  return <details className="mt-4 rounded-[var(--life-radius-summary)] bg-[var(--life-accent-tint)] p-4">
+    <summary className="min-h-[var(--life-touch-min)] cursor-pointer py-3 font-semibold text-[var(--life-accent)]">{out?'Погасити з рахунку':'Отримати повернення'}</summary>
+    <form action={submit} onSubmit={() => {
+      draftId.current ||= generateClientUuid();
+      if (draftIdInput.current) draftIdInput.current.value = draftId.current;
+    }} className="mt-2 space-y-4 text-sm" aria-busy={pending}>
+      <input type="hidden" ref={draftIdInput} name="id" />
       <input type="hidden" name="debt_id" value={d.id}/>
       <input type="hidden" name="quoted_interest_minor" value={due??''}/>
       <input type="hidden" name="quoted_balance_minor" value={d.remaining_minor}/>
@@ -81,15 +100,16 @@ function PaymentForm({d, accounts, payments, today}:{
       <label className="block">Нараховані відсотки за випискою, ₴
         <input inputMode="decimal" name="interest" className={input} placeholder="Залиш порожнім для автоматичного розрахунку" value={manual} onChange={e=>setManual(e.target.value)}/>
       </label>
-      {split && total!=null && acc ? <div aria-live="polite" className="space-y-1 rounded-xl bg-blue-50 p-3 text-blue-950">
+      {split && total!=null && acc ? <div aria-live="polite" className={`${rhythm.notice} space-y-1`}>
         <p>Тіло {formatMinor(split.principal)} · Відсотки {formatMinor(split.interest)} · Комісія {formatMinor(charge??0)}</p>
         <p>Залишок тіла після платежу <b>{formatMinor(d.remaining_minor-split.principal)}</b></p>
         {split.carry>0 && <p>Несплачені відсотки {formatMinor(split.carry)}</p>}
         <p>{acc.name} після операції <b>{formatMinor(acc.balance_minor+(out?-total:total))}</b></p>
         {out && acc.balance_minor<total && <p className="text-red-700">Залишок стане від’ємним.</p>}
       </div> : amount && <p role="alert">Перевір дату, комісію й суму. Погашення тіла не може перевищувати залишок.</p>}
-      {result.error && <p role="alert" className="text-red-700">{result.error}</p>}
-      <button type="submit" disabled={pending||!split||!acc} className="min-h-12 rounded-xl bg-blue-700 px-5 font-semibold text-white disabled:opacity-50">
+      {result.error && <p role="alert" className={rhythm.notice} data-tone="error">{result.error}</p>}
+      {result.ok && result.message && <p role="status" className={rhythm.notice} data-tone="positive">{result.message}</p>}
+      <button type="submit" disabled={pending||!split||!acc} className={rhythm.action}>
         {pending?'Записую…':(out?'Списати':'Зарахувати')+(total?' '+formatMinor(total):'')}
       </button>
     </form>
@@ -112,35 +132,30 @@ export function DebtsWorkspace({invalidExtra,
   const totalOwedToMe = debts.filter((d) => d.direction === 'owed_to_me').reduce((s, d) => s + d.remaining_minor, 0);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div data-life-area="debts" className="mx-auto max-w-6xl space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#0B1220]">Борги</h1>
-        <p className="mt-0.5 text-sm text-[#64748B]">
+        <h1 className={rhythm.screenTitle}>Борги</h1>
+        <p className={`${rhythm.muted} mt-1 max-w-prose text-sm`}>
           Платіж одразу змінює баланс рахунку. Залишок тіла зменшується на суму після відсотків і комісії. Графіки — орієнтовний місячний прогноз.
         </p>
       </div>
 
-      {/* KPI */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
-          <div className="text-xs font-medium text-[#64748B]">Я винен (залишок)</div>
-          <div className="mt-1 text-xl font-bold text-red-600">{formatMinor(totalOwe)}</div>
-        </div>
-        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
-          <div className="text-xs font-medium text-[#64748B]">Мені винні (залишок)</div>
-          <div className="mt-1 text-xl font-bold text-emerald-600">{formatMinor(totalOwedToMe)}</div>
-        </div>
-        <div className="rounded-2xl border border-[#DDE4F0] bg-white p-4">
-          <div className="text-xs font-medium text-[#64748B]">Сальдо</div>
-          <div className="mt-1 text-xl font-bold text-[#1338BE]">{formatMinor(totalOwedToMe - totalOwe)}</div>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <section className={rhythm.summary} aria-label="Залишок моїх боргів">
+          <p className="text-sm font-medium">Я винен · залишок</p>
+          <p className={rhythm.metric}>{formatMinor(totalOwe)}</p>
+        </section>
+        <dl className={`${rhythm.panel} grid grid-cols-2 gap-3`}>
+          <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Мені винні · залишок</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe)}</dd></div>
+          <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Сальдо</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe - totalOwe)}</dd></div>
+        </dl>
       </div>
 
-      <form className="flex flex-wrap items-end gap-3 rounded-2xl bg-blue-50 p-4">
+      <form className={`${rhythm.panel} flex flex-wrap items-end gap-3`}>
         <label className="grid gap-1 text-sm">Додатково щомісяця, ₴
-          <input name="extra" inputMode="decimal" defaultValue={snowball.extra_minor/100} className="rounded-xl bg-white p-3"/>
+          <input name="extra" inputMode="decimal" defaultValue={snowball.extra_minor/100} className={rhythm.field}/>
         </label>
-        <button className="rounded-xl bg-blue-700 px-4 py-3 text-white">Перерахувати</button>
+        <button className={rhythm.action}>Перерахувати</button>
         <p className="text-sm">Бюджет {formatMinor(snowball.budget_minor)} · відсотки за перший місяць {formatMinor(snowball.first_interest_minor)}. Це сценарій без списань. Без заданого платежу борг отримує кошти з вільного залишку.</p>
         {invalidExtra&&<p role="alert">Введи невід’ємну суму до копійок. Показано базовий план.</p>}
       </form>
@@ -150,7 +165,7 @@ export function DebtsWorkspace({invalidExtra,
       </div>
 
       {/* Create Debt Form */}
-      <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
+      <section className={rhythm.panel}>
         <h2 className="text-base font-semibold text-[#0B1220]">Новий борг</h2>
         {createState.error ? (
           <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">{createState.error}</p>
@@ -159,21 +174,21 @@ export function DebtsWorkspace({invalidExtra,
           <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700">{createState.message}</p>
         ) : null}
         <form action={createAction} className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <select name="direction" className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
+          <select name="direction" aria-label="Напрям боргу" className={rhythm.field}>
             <option value="owe">Я винен</option>
             <option value="owed_to_me">Мені винні</option>
           </select>
-          <input name="counterparty" required placeholder="Кому / хто винен" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="principal" required inputMode="decimal" placeholder="Сума, ₴" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="interest_rate_pct" inputMode="decimal" placeholder="Річна ставка % (необов.)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="minimum_payment" inputMode="decimal" placeholder="Мін. платіж, ₴ (необов.)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="payment_day" type="number" min={1} max={31} placeholder="День платежу (1–31)" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="start_date" type="date" required defaultValue={today} className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-          <input name="due_date" type="date" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
+          <input name="counterparty" aria-label="Кому або хто винен" required placeholder="Кому / хто винен" className={rhythm.field} />
+          <input name="principal" aria-label="Початкова сума боргу, ₴" required inputMode="decimal" placeholder="Сума, ₴" className={rhythm.field} />
+          <input name="interest_rate_pct" aria-label="Річна ставка, відсотків" inputMode="decimal" placeholder="Річна ставка % (необов.)" className={rhythm.field} />
+          <input name="minimum_payment" aria-label="Мінімальний платіж, ₴" inputMode="decimal" placeholder="Мін. платіж, ₴ (необов.)" className={rhythm.field} />
+          <input name="payment_day" aria-label="День платежу" type="number" min={1} max={31} placeholder="День платежу (1–31)" className={rhythm.field} />
+          <input name="start_date" aria-label="Дата початку" type="date" required defaultValue={today} className={rhythm.field} />
+          <input name="due_date" aria-label="Строк погашення" type="date" className={rhythm.field} />
           <button
             type="submit"
             disabled={createPending}
-            className="rounded-xl bg-[#1338BE] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B5FFF] disabled:opacity-60"
+            className={rhythm.action}
           >
             {createPending ? 'Додаємо…' : 'Додати борг'}
           </button>
@@ -196,7 +211,7 @@ export function DebtsWorkspace({invalidExtra,
             const isOpen = expandedId === d.id;
 
             return (
-              <section key={d.id} className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
+              <section key={d.id} className={rhythm.panel}>
                 {d.status==="open" && <Terms key={d.updated_at} d={d}/>}
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>

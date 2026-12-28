@@ -45,6 +45,24 @@ data class LifeProject(
     val color: String? = null,
     @SerialName("sort_order") val sortOrder: Int = 0,
     @SerialName("archived_at") val archivedAt: String? = null,
+    val passport: ProjectPassport? = null,
+)
+
+@Serializable data class ProjectCheckpoint(val title: String, val done: Boolean = false)
+
+@Serializable data class ProjectPassport(
+    val result: String = "",
+    val criteria: List<ProjectCheckpoint> = emptyList(),
+    val stages: List<ProjectCheckpoint> = emptyList(),
+    @SerialName("budget_minor") val budgetMinor: Long? = null,
+    @SerialName("next_action") val nextAction: String = "",
+    @SerialName("pause_reason") val pauseReason: String = "",
+    val metric: String = "",
+    val description: String = "",
+    val deadline: String = "",
+    val resources: String = "",
+    val risks: String = "",
+    val notes: String = "",
 )
 
 @Serializable

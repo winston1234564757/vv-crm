@@ -1,6 +1,10 @@
 package com.vvcrm.lifeos
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vvcrm.lifeos.data.DataEnvelope
@@ -10,6 +14,9 @@ import com.vvcrm.lifeos.data.LifeStorage
 import com.vvcrm.lifeos.data.LifeTask
 import com.vvcrm.lifeos.data.LifeTasksResponse
 import com.vvcrm.lifeos.data.LifeTodayResponse
+import com.vvcrm.lifeos.data.CachedWallet
+import com.vvcrm.lifeos.data.QueuedWalletRecord
+import com.vvcrm.lifeos.data.WalletJournal
 import com.vvcrm.lifeos.data.TaskFormData
 import com.vvcrm.lifeos.data.projectCreateJson
 import com.vvcrm.lifeos.data.projectUpdateJson
@@ -18,18 +25,24 @@ import com.vvcrm.lifeos.data.taskUpdateJson
 import com.vvcrm.lifeos.network.ApiResult
 import com.vvcrm.lifeos.network.LifeApiClient
 import com.vvcrm.lifeos.reminders.ReminderScheduler
+import com.vvcrm.lifeos.util.Money
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.Locale
 import com.vvcrm.lifeos.data.Wallet
 import com.vvcrm.lifeos.data.WalletDraft
+
+data class WalletQueueItem(val id: String, val label: String, val blocked: String?)
 
 data class LifeUiState(
     val plan: com.vvcrm.lifeos.data.DayPlan? = null,
@@ -37,6 +50,9 @@ data class LifeUiState(
     val wallet: Wallet? = null,
     val walletBusy: Boolean = false,
     val walletError: String? = null,
+    val walletSaveError: String? = null,
+    val walletQueue: List<WalletQueueItem> = emptyList(),
+    val walletCacheAt: Long? = null,
     val bootstrapping: Boolean = true,
     val session: LifeSession? = null,
     val email: String = "",
@@ -63,10 +79,40 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(LifeUiState())
     val state: StateFlow<LifeUiState> = _state.asStateFlow()
+    private var walletSessionGeneration = 0
+    private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                viewModelScope.launch {
+                    if (_state.value.offline || _state.value.walletQueue.any { it.blocked == null }) refreshData()
+                }
+            }
+        }
+    }
+    private val networkCallbackRegistered = runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }.isSuccess
 
     init {
         restore()
     }
+
+    override fun onCleared() {
+        if (networkCallbackRegistered) connectivity.unregisterNetworkCallback(networkCallback)
+        super.onCleared()
+    }
+
+    private fun walletOwner(email: String) = email.trim().lowercase(Locale.ROOT)
+
+    private fun WalletJournal.itemsFor(owner: String) = records.filter { it.owner == owner }.map {
+        WalletQueueItem(it.id, it.label, it.blocked)
+    }
+
+    private suspend fun readJournal(): WalletJournal? = try { storage.loadWalletJournal() }
+    catch (failure: Exception) { if (failure is CancellationException) throw failure else null }
+
+    private suspend fun editJournal(change: (WalletJournal) -> WalletJournal): WalletJournal? = try {
+        storage.updateWalletJournal(change)
+    } catch (failure: Exception) { if (failure is CancellationException) throw failure else null }
 
     private inline fun <reified T> decodeCached(raw: String): T? =
         runCatching { json.decodeFromString<DataEnvelope<T>>(raw).data }.getOrElse {
@@ -83,6 +129,9 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             val cachedToday = storage.loadToday()
             val cachedBootstrap = storage.loadBootstrap()
             val cachedTasks = storage.loadTasks()
+            val owner = walletOwner(session.email)
+            val journal = readJournal()
+            val cachedWallet = journal?.wallet?.takeIf { it.owner == owner }
             val today = cachedToday?.let { decodeCached<LifeTodayResponse>(it.raw) }
             val bootstrap = cachedBootstrap?.let { decodeCached<LifeBootstrapResponse>(it.raw) }
             val tasksResponse = cachedTasks?.let { decodeCached<LifeTasksResponse>(it.raw) }
@@ -100,7 +149,10 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 tasks = tasksResponse?.tasks.orEmpty(),
                 tasksCachedAtMillis = cachedTasks?.cachedAtMillis,
                 cachedAtMillis = cachedAt,
-                offline = today != null || bootstrap != null || tasksResponse != null,
+                wallet = cachedWallet?.value,
+                walletCacheAt = cachedWallet?.cachedAt,
+                walletQueue = journal?.itemsFor(owner).orEmpty(),
+                offline = today != null || bootstrap != null || tasksResponse != null || cachedWallet != null,
             )
             refreshData()
         }
@@ -108,6 +160,10 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearActionMessage() {
         _state.value = _state.value.copy(actionMessage = null)
+    }
+
+    fun clearWalletSaveError() {
+        _state.value = _state.value.copy(walletSaveError = null)
     }
 
     fun clearTaskDetail() {
@@ -124,12 +180,14 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             when (val result = api.login(email.trim(), password)) {
                 is ApiResult.Success -> {
                     storage.saveSession(result.value)
+                    val owner = walletOwner(result.value.email)
                     _state.value = _state.value.copy(
                         session = result.value,
                         email = result.value.email,
                         loading = false,
                         error = null,
                         offline = false,
+                        walletQueue = readJournal()?.itemsFor(owner).orEmpty(),
                     )
                     refreshData()
                 }
@@ -231,24 +289,83 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun renameProject(id:String,name:String,done:()->Unit) {
-        runMutation(onSuccess=done) { api.updateProject(it,id,projectUpdateJson(name=name)) }
+    fun renameProject(id: String, name: String, passport: com.vvcrm.lifeos.data.ProjectPassport? = null, done: () -> Unit) {
+        runMutation(onSuccess=done) { api.updateProject(it,id,projectUpdateJson(name=name, passport=passport)) }
     }
 
     fun refreshWallet() {
         val current = _state.value
         val session = current.session ?: return
         if (current.walletBusy || current.offline) return
+        val generation = walletSessionGeneration
         _state.value = current.copy(walletBusy = true, walletError = null)
         viewModelScope.launch {
-            val response = executeWithAuth(session) { api.wallet(it) }
-            if (_state.value.session?.email != session.email) return@launch
+            val owner = walletOwner(session.email)
+            if (!current.saving) syncWalletJournal(owner, generation)
+            val active = _state.value.session?.takeIf { walletOwner(it.email) == owner } ?: return@launch
+            if (walletSessionGeneration != generation) return@launch
+            val response = executeWithAuth(active) { api.wallet(it) }
+            if (walletSessionGeneration != generation) return@launch
             val res = response?.second
+            val cacheAt = System.currentTimeMillis()
+            if (res is ApiResult.Success) {
+                editJournal { it.copy(wallet = CachedWallet(owner, res.value, cacheAt)) }
+            }
+            if (walletSessionGeneration != generation) return@launch
             _state.value = _state.value.copy(
                 walletBusy = false,
-                wallet = (res as? ApiResult.Success)?.value,
+                wallet = (res as? ApiResult.Success)?.value ?: _state.value.wallet,
+                walletCacheAt = if (res is ApiResult.Success) cacheAt else _state.value.walletCacheAt,
                 walletError = if (res is ApiResult.Success) null else "Фінанси не завантажились. Спробуй ще раз.",
+                offline = _state.value.offline || (res is ApiResult.Error && res.isNetwork),
             )
+        }
+    }
+
+    private suspend fun sendWalletRecord(session: LifeSession, record: QueuedWalletRecord): ApiResult<JsonObject>? =
+        executeWithAuth(session) { token ->
+            if (record.category != null) {
+                val category = api.record(token, "categories", record.category)
+                if (category is ApiResult.Error) return@executeWithAuth category
+            }
+            api.record(token, "transactions", record.body)
+        }?.second
+
+    private fun ApiResult.Error.unconfirmed() = isNetwork || httpStatus >= 500 || code == "BAD_RESPONSE"
+
+    private suspend fun syncWalletJournal(owner: String, generation: Int) {
+        val journal = readJournal() ?: return
+        if (walletSessionGeneration != generation) return
+        _state.value = _state.value.copy(walletQueue = journal.itemsFor(owner))
+        for (record in journal.records.filter { it.owner == owner && it.blocked == null }) {
+            if (walletSessionGeneration != generation) return
+            val session = _state.value.session?.takeIf { walletOwner(it.email) == owner } ?: return
+            val result = sendWalletRecord(session, record)
+            if (walletSessionGeneration != generation) return
+            val changed = when (result) {
+                is ApiResult.Success -> editJournal { it.remove(owner, record.id) }
+                is ApiResult.Error -> if (result.unconfirmed()) return else editJournal { it.block(owner, record.id, result.message) }
+                null -> return
+            } ?: return
+            if (walletSessionGeneration == generation) _state.value = _state.value.copy(walletQueue = changed.itemsFor(owner))
+        }
+    }
+
+    fun removeBlockedWalletRecord(id: String) {
+        val state = _state.value
+        val owner = walletOwner(state.session?.email ?: return)
+        if (state.walletBusy || state.saving || state.walletQueue.none { it.id == id && it.blocked != null }) return
+        val generation = walletSessionGeneration
+        _state.value = state.copy(saving = true)
+        viewModelScope.launch {
+            try {
+                val changed = editJournal { it.remove(owner, id) }
+                if (walletSessionGeneration != generation) return@launch
+                if (changed != null) _state.value = _state.value.copy(walletQueue = changed.itemsFor(owner))
+                else _state.value = _state.value.copy(walletSaveError = "Не вдалося оновити локальну чергу.")
+            } finally {
+                if (walletSessionGeneration == generation) _state.value = _state.value.copy(saving = false)
+            }
         }
     }
 
@@ -261,18 +378,47 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun debtForecast(strategy: String, extraMinor: Long): ApiResult<com.vvcrm.lifeos.data.DebtForecast>? {
+        val session = _state.value.session ?: return null
+        return executeWithAuth(session) { api.debtForecast(it, strategy, extraMinor) }?.second
+    }
+
+    suspend fun debtPaymentHistory(id: String): ApiResult<com.vvcrm.lifeos.data.DebtPaymentHistory>? {
+        val session = _state.value.session ?: return null
+        return executeWithAuth(session) { api.debtPaymentHistory(it, id) }?.second
+    }
+
+    suspend fun budget(): ApiResult<com.vvcrm.lifeos.data.BudgetPlan>? {
+        val session = _state.value.session ?: return null
+        return executeWithAuth(session) { api.budget(it) }?.second
+    }
+
+    suspend fun saveBudget(draft: com.vvcrm.lifeos.data.BudgetDraft): ApiResult<com.vvcrm.lifeos.data.BudgetRevision>? {
+        val session = _state.value.session ?: return null
+        return executeWithAuth(session) { api.saveBudget(it, draft) }?.second
+    }
+
+    suspend fun adaptiveDay(request: com.vvcrm.lifeos.data.AdaptiveDayRequest): ApiResult<com.vvcrm.lifeos.data.AdaptiveDay>? {
+        val session = _state.value.session ?: return null
+        return executeWithAuth(session) { api.adaptiveDay(it, request) }?.second
+    }
+
     fun recordMoney(draft: WalletDraft, newCategory: String?, debtId: String?, done: () -> Unit) {
         val current = _state.value
         val wallet = current.wallet ?: return
         val session = current.session ?: return
-        if (current.walletBusy || current.offline || current.saving || current.loading) return
-        val zone = java.time.ZoneId.of(current.bootstrap?.settings?.timezone ?: "Europe/Kyiv")
-        if (wallet.date != java.time.LocalDate.now(zone).toString()) {
+        val transaction = draft.kind == "income" || draft.kind == "expense"
+        if (current.walletBusy || current.saving || current.loading || !transaction && current.offline ||
+            !current.offline && current.walletError != null) return
+        val zone = runCatching { java.time.ZoneId.of(current.bootstrap?.settings?.timezone ?: "Europe/Kyiv") }
+            .getOrElse { java.time.ZoneId.of("Europe/Kyiv") }
+        val today = java.time.LocalDate.now(zone).toString()
+        if (!current.offline && wallet.date != today) {
             refreshWallet()
-            _state.value = _state.value.copy(actionMessage = "Дата змінилася. Перевір запис ще раз.")
+            _state.value = _state.value.copy(walletSaveError = "Дата змінилася. Перевір запис ще раз.")
             return
         }
-        val body = draft.payload(wallet.date) ?: return
+        val body = draft.payload(today) ?: return
         val path = when (draft.kind) {
             "account" -> "accounts"
             "terms" -> "debt-terms"
@@ -280,34 +426,85 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             "payment" -> "debts/${debtId ?: return}/payments"
             else -> "transactions"
         }
-        _state.value = current.copy(saving = true, actionMessage = null)
+        val category = newCategory?.takeIf { path == "transactions" }?.let { name ->
+            buildJsonObject {
+                put("id", draft.category)
+                put("kind", draft.kind)
+                put("name", name)
+            }
+        }
+        if (transaction) {
+            val operation = if (draft.kind == "income") "Надходження" else "Витрата"
+            val label = "$operation · ${Money.formatMinor(Money.parseToMinor(draft.amount) ?: return)} · $today"
+            submitTransaction(session, QueuedWalletRecord(walletOwner(session.email), draft.id, body, category, label), done)
+        } else submitWalletRecord(session, path, body, done)
+    }
+
+    private fun submitTransaction(session: LifeSession, record: QueuedWalletRecord, done: () -> Unit) {
+        val generation = walletSessionGeneration
+        _state.value = _state.value.copy(saving = true, actionMessage = null, walletSaveError = null)
         viewModelScope.launch {
             try {
-                val result = executeWithAuth(session) { token ->
-                    if (newCategory != null && path == "transactions") {
-                        val category = api.record(token,"categories",buildJsonObject {
-                            put("id",draft.category)
-                            put("kind",draft.kind)
-                            put("name",newCategory)
-                        })
-                        if (category is ApiResult.Error) return@executeWithAuth category
+                val queued = editJournal { it.enqueue(record) }
+                if (walletSessionGeneration != generation) return@launch
+                if (queued == null) {
+                    _state.value = _state.value.copy(walletSaveError = "Не вдалося захистити запис у локальній черзі. Спробуй ще раз.")
+                    return@launch
+                }
+                _state.value = _state.value.copy(walletQueue = queued.itemsFor(record.owner))
+                val response = if (_state.value.offline) null else sendWalletRecord(session, record)
+                if (walletSessionGeneration != generation) return@launch
+                when {
+                    response is ApiResult.Success -> {
+                        val changed = editJournal { it.remove(record.owner, record.id) }
+                        if (walletSessionGeneration != generation) return@launch
+                        _state.value = _state.value.copy(actionMessage = "Збережено", walletQueue = changed?.itemsFor(record.owner) ?: _state.value.walletQueue)
+                        done()
+                        refreshWallet()
+                        refreshPlan()
                     }
-                    api.record(token, path, body)
-                } ?: return@launch
-                if (_state.value.session?.email != session.email) return@launch
-                when (val res = result.second) {
+                    response is ApiResult.Error && !response.unconfirmed() -> {
+                        val changed = editJournal {
+                            if (response.httpStatus == 409) it.block(record.owner, record.id, response.message)
+                            else it.remove(record.owner, record.id)
+                        }
+                        if (walletSessionGeneration != generation) return@launch
+                        _state.value = _state.value.copy(walletSaveError = response.message,
+                            walletQueue = changed?.itemsFor(record.owner) ?: _state.value.walletQueue)
+                        if (response.httpStatus == 409) done()
+                    }
+                    else -> {
+                        _state.value = _state.value.copy(actionMessage = "Запис у черзі. Баланс оновиться після підтвердження.")
+                        done()
+                    }
+                }
+            } finally {
+                if (walletSessionGeneration == generation) _state.value = _state.value.copy(saving = false)
+            }
+        }
+    }
+
+    private fun submitWalletRecord(session: LifeSession, path: String, body: JsonObject, done: () -> Unit) {
+        val generation = walletSessionGeneration
+        _state.value = _state.value.copy(saving = true, actionMessage = null, walletSaveError = null)
+        viewModelScope.launch {
+            try {
+                val result = executeWithAuth(session) { token -> api.record(token, path, body) }
+                if (walletSessionGeneration != generation || _state.value.session?.email != session.email) return@launch
+                when (val res = result?.second) {
                     is ApiResult.Success -> {
-                        _state.value = _state.value.copy(wallet = null, actionMessage = "Збережено")
+                        _state.value = _state.value.copy(actionMessage = "Збережено")
                         done()
                         refreshWallet()
                         refreshPlan()
                     }
                     is ApiResult.Error -> _state.value = _state.value.copy(
-                        actionMessage = if (res.isNetwork) "Перевір зв’язок і повтори цей запис" else res.message
+                        walletSaveError = if (res.isNetwork) "Перевір зв’язок і повтори цей запис" else res.message,
                     )
+                    null -> Unit
                 }
             } finally {
-                _state.value = _state.value.copy(saving = false)
+                if (walletSessionGeneration == generation) _state.value = _state.value.copy(saving = false)
             }
         }
     }
@@ -393,17 +590,19 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createProject(name: String, onDone: (() -> Unit)? = null) {
+    fun createProject(
+        name: String, passport: com.vvcrm.lifeos.data.ProjectPassport? = null,
+        id: String = UUID.randomUUID().toString(), onDone: (() -> Unit)? = null,
+    ) {
         val clean = name.trim()
         if (clean.isEmpty()) {
             _state.value = _state.value.copy(actionMessage = "Вкажіть назву проєкту")
             return
         }
-        val id = UUID.randomUUID().toString()
         runMutation(onSuccess = {
             if (onDone != null) onDone()
         }) { token ->
-            api.createProject(token, projectCreateJson(id, clean))
+            api.createProject(token, projectCreateJson(id, clean, passport=passport))
         }
     }
 
@@ -518,17 +717,25 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             if (session != null) {
                 api.logout(session.accessToken, session.refreshToken)
             }
+            discardWalletSession()
             runCatching { ReminderScheduler(appContext).cancelAll() }
             storage.clearSession()
             storage.clearCache()
+            editJournal { it.copy(wallet = null) }
             _state.value = LifeUiState(bootstrapping = false)
         }
     }
 
     private suspend fun signOutLocally(message: String) {
+        discardWalletSession()
         runCatching { ReminderScheduler(appContext).cancelAll() }
         storage.clearSession()
         storage.clearCache()
+        editJournal { it.copy(wallet = null) }
         _state.value = LifeUiState(bootstrapping = false, error = message)
+    }
+
+    private fun discardWalletSession() {
+        walletSessionGeneration++
     }
 }

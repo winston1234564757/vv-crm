@@ -2,6 +2,7 @@ package com.vvcrm.lifeos.data
 
 import com.vvcrm.lifeos.util.Money
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.*
 
 @Serializable data class Pocket(val id:String, val name:String, val balance:Long)
@@ -16,6 +17,26 @@ import kotlinx.serialization.json.*
     val date:String, val balance:Long, val income:Long, val expense:Long,
     val accounts:List<Pocket>, val categories:List<WalletCategory>, val recent:List<WalletLine>,
     val week:List<Long>, val debts:List<Obligation>, val principal:Long, val owed:Long,
+)
+
+@Serializable data class DebtForecast(
+    val strategy: String, val months: Int?, val reason: String?, val feasible: Boolean,
+    @SerialName("extra_minor") val extraMinor: Long,
+    @SerialName("budget_minor") val budgetMinor: Long,
+    @SerialName("shortfall_minor") val shortfallMinor: Long,
+    @SerialName("total_interest_minor") val interestMinor: Long?,
+    @SerialName("total_paid_minor") val totalMinor: Long?,
+)
+
+@Serializable data class DebtPaymentHistory(val payments: List<DebtPayment>)
+
+@Serializable data class DebtPayment(
+    val id: String, val note: String? = null,
+    @SerialName("paid_on") val paidOn: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("principal_minor") val principalMinor: Long? = null,
+    @SerialName("interest_minor") val interestMinor: Long? = null,
+    @SerialName("fee_minor") val feeMinor: Long? = null,
 )
 
 data class PaymentSplit(val fee:Long,val due:Long,val interest:Long,val principal:Long,val carry:Long)

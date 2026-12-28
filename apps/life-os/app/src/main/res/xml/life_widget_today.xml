@@ -1,0 +1,11 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="120dp"
+    android:minHeight="106dp"
+    android:minResizeWidth="100dp"
+    android:minResizeHeight="106dp"
+    android:targetCellHeight="2"
+    android:initialLayout="@layout/life_widget"
+    android:previewLayout="@layout/life_widget"
+    android:updatePeriodMillis="0"
+    android:resizeMode="horizontal"
+    android:widgetCategory="home_screen" />

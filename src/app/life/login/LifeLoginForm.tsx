@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import rhythm from '@/components/life/rhythm.module.css';
 import { loginLifeAction, type LoginState } from './actions';
 
 export function LifeLoginForm({ initialError }: { initialError?: string }) {
@@ -16,7 +17,7 @@ export function LifeLoginForm({ initialError }: { initialError?: string }) {
           type="email"
           autoComplete="username"
           required
-          className="mt-1 w-full rounded-xl border border-[#DDE4F0] px-3 py-2.5 text-base outline-none focus:border-[#1338BE] focus:ring-2 focus:ring-[#1338BE]/20"
+          className={`${rhythm.field} mt-1`}
         />
       </label>
       <label className="block text-sm font-medium">
@@ -26,22 +27,22 @@ export function LifeLoginForm({ initialError }: { initialError?: string }) {
           type="password"
           autoComplete="current-password"
           required
-          className="mt-1 w-full rounded-xl border border-[#DDE4F0] px-3 py-2.5 text-base outline-none focus:border-[#1338BE] focus:ring-2 focus:ring-[#1338BE]/20"
+          className={`${rhythm.field} mt-1`}
         />
       </label>
       {state.error ? (
-        <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className={rhythm.notice} data-tone="error">
           {state.error}
         </p>
       ) : null}
       <button
         type="submit"
         disabled={pending}
-        className="flex w-full items-center justify-center rounded-xl bg-[#1338BE] px-4 py-2.5 text-base font-medium text-white disabled:opacity-60"
+        className={`${rhythm.action} w-full`}
       >
         {pending ? 'Входимо…' : 'Увійти'}
       </button>
-      <p className="text-xs text-[#64748B]">Реєстрація відсутня: доступ лише для налаштованого акаунта.</p>
+      <p className={`${rhythm.muted} text-xs`}>Реєстрація відсутня: доступ лише для налаштованого акаунта.</p>
     </form>
   );
 }
