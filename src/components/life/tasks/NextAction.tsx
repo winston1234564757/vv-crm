@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
+import { useActionState, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Crosshair, LifeBuoy, RefreshCw } from 'lucide-react';
 import { setTaskStatusAction } from '@/app/life/(app)/tasks/actions';
 import { dateInTimeZone, formatDateTimeInTimeZone } from '@/lib/life/domain/dates';
 import { nextActions, type FocusTask, type Suggestion } from '@/lib/life/domain/next-action';
+import { returnOverview, type ReturnPayment } from '@/lib/life/domain/return-overview';
+import { formatMinor } from '@/lib/life/domain/money';
+import { previousTaskKey } from './RememberOpenedTask';
 import rhythm from '@/components/life/rhythm.module.css';
 
 const reasons = {
@@ -72,10 +75,16 @@ function Choices({ ready }: { ready: Suggestion[] }) {
   return <Step key={item.task.id} item={item} change={ready.length > 1 ? change : undefined} />;
 }
 
-type Props = { tasks: FocusTask[]; archived: string[]; initialTime: number; timezone: string };
+type Props = {
+  tasks: FocusTask[]; archived: string[]; initialTime: number; timezone: string;
+  profile: string; paymentDay: string; payments: ReturnPayment[] | null;
+};
 
-export function NextAction({ tasks, archived, initialTime, timezone }: Props) {
+export function NextAction({ tasks, archived, initialTime, timezone, profile, paymentDay, payments }: Props) {
   const router = useRouter();
+  const overviewId = useId();
+  const [returning, setReturning] = useState(false);
+  const [previous, setPrevious] = useState<string | null>(null);
   const [clock, setClock] = useState(initialTime);
   const lastDay = useRef(dateInTimeZone(timezone, new Date(initialTime)));
   useEffect(() => {
@@ -104,8 +113,44 @@ export function NextAction({ tasks, archived, initialTime, timezone }: Props) {
     () => nextActions(tasks, new Set(archived), new Date(clock), timezone),
     [tasks, archived, clock, timezone],
   );
+  const overview = returning
+    ? returnOverview(tasks, new Set(archived), new Date(clock), timezone, previous,
+      dateInTimeZone(timezone, new Date(clock)) === paymentDay ? payments : null)
+    : null;
+
+  function toggleOverview() {
+    if (!returning) {
+      let id: string | null = null;
+      try { id = sessionStorage.getItem(previousTaskKey(profile)); } catch { /* Storage is optional. */ }
+      setPrevious(id);
+    }
+    setReturning(!returning);
+  }
+
   return (
     <section aria-label="Наступна дія" data-life-area="tasks" className={rhythm.panel}>
+      <button type="button" className={`${rhythm.action} mb-3`} data-variant="secondary"
+        aria-expanded={returning} aria-controls={overviewId} onClick={toggleOverview}>
+        {returning ? 'Закрити огляд' : 'Повернутися до справ'}
+      </button>
+      <div id={overviewId} hidden={!overview}>
+        {overview && <div className="mb-4 space-y-3 border-b pb-4">
+          <h2 className={rhythm.sectionTitle}>Короткий огляд дня</h2>
+          {overview.previous && <p>Попередня справа · <Link className="font-semibold underline"
+            href={`/life/tasks/${overview.previous.id}`}>{overview.previous.title}</Link></p>}
+          {overview.alternatives.length > 0 && <ul className="space-y-2">
+            {overview.alternatives.map(task => <li key={task.id}>
+              <Link className={rhythm.action} data-variant="quiet" href={`/life/tasks/${task.id}`}>{task.title}</Link>
+            </li>)}
+          </ul>}
+          {!overview.previous && !overview.alternatives.length && <p>На зараз немає доступних справ.</p>}
+          {overview.payments === null && <p>Дані про платежі за планом недоступні.</p>}
+          {!!overview.payments?.length && <div data-life-area="finance">
+            <h3 className="font-semibold">Платежі сьогодні за планом</h3>
+            <ul>{overview.payments.map(item => <li key={item.id}>{item.title} · {formatMinor(item.due)}</li>)}</ul>
+          </div>}
+        </div>}
+      </div>
       {ready.length > 0 ? <Choices key={ready[0].task.id} ready={ready} /> : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">{upcoming ? 'До наступного блоку немає доступних справ.' : 'На зараз немає доступних справ.'}</h2>

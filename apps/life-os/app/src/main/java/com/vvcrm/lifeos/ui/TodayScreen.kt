@@ -104,6 +104,9 @@ fun TodayScreen(
         }
 
         if (state.tasksCachedAtMillis != null && bootstrap != null && error == null) {
+            item(key = "return_overview") {
+                ReturnOverview(vm, state, archived, now, profileZone, onOpenTask)
+            }
             item(key = "focus", contentType = "focus") {
                 Morning(state,vm,now,profileZone,archived,navigate,onOpenTask) {
                 NextActionCard(state.tasks, archived, now, profileZone, controlsEnabled, onOpenTask, onToggleTask, onNew) {

@@ -6,6 +6,7 @@ import { walletForDay } from '@/lib/life/services/overview';
 import { Clock } from 'lucide-react';
 import { QuickAddTaskForm } from '@/components/life/tasks/QuickAddTaskForm';
 import { NextAction } from '@/components/life/tasks/NextAction';
+import { loadBudgetDraft } from '@/lib/life/services/reserves';
 import { TaskItem } from '@/components/life/tasks/TaskItem';
 import { formatCalendarDateLabel, formatTimeBlockRange } from '@/components/life/tasks/types';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -66,7 +67,11 @@ export default async function LifeTodayPage() {
   const now = new Date();
   const today = dateInTimeZone(timezone, now);
   const data = groupDay(open, timezone, today);
-  const [wallet,day] = await Promise.all([walletForDay(supabase,user.id,today).catch(()=>null),loadPlan(supabase,user.id,today,timezone)]);
+  const [wallet,day,budget] = await Promise.all([
+    walletForDay(supabase,user.id,today).catch(()=>null),
+    loadPlan(supabase,user.id,today,timezone),
+    loadBudgetDraft(supabase,user.id).catch(()=>null),
+  ]);
   const first=nextActions(open,new Set(projects.filter(p=>p.archived_at).map(p=>p.id)),now,timezone).ready[0]?.task;
 
   const projectMap = new Map<string, LifeProjectRow>(projects.map((project) => [project.id, project]));
@@ -91,6 +96,9 @@ export default async function LifeTodayPage() {
         archived={projects.filter(p => p.archived_at).map(p => p.id)}
         initialTime={now.getTime()}
         timezone={timezone}
+        profile={user.id}
+        paymentDay={today}
+        payments={budget?.items.filter(item => item.date === today) ?? null}
       />
 
       </Day>

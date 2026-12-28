@@ -45,6 +45,7 @@ import com.vvcrm.lifeos.data.WalletDraft
 data class WalletQueueItem(val id: String, val label: String, val blocked: String?)
 
 data class LifeUiState(
+    val previousTaskId: String? = null,
     val plan: com.vvcrm.lifeos.data.DayPlan? = null,
     val planError: Boolean = false,
     val wallet: Wallet? = null,
@@ -515,6 +516,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             val cached = current.tasks.find { it.id == id }
             if (current.offline) {
                 _state.value = current.copy(
+                    previousTaskId = cached?.takeIf { it.status == "todo" }?.id ?: current.previousTaskId,
                     detailTask = cached,
                     detailSubtasks = current.tasks.filter { it.parentTaskId == id },
                     detailLoading = false,
@@ -528,6 +530,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 is ApiResult.Success -> {
                     _state.value = _state.value.copy(
                         detailTask = res.value.task,
+                        previousTaskId = res.value.task.takeIf { it.status == "todo" }?.id ?: _state.value.previousTaskId,
                         detailSubtasks = res.value.subtasks,
                         detailLoading = false,
                         session = result.first,

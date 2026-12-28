@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { SubtaskSection } from '@/components/life/tasks/SubtaskSection';
 import { TaskDetailForm } from '@/components/life/tasks/TaskDetailForm';
+import { RememberOpenedTask } from '@/components/life/tasks/RememberOpenedTask';
 import { formatZonedDateTime, STATUS_LABELS } from '@/components/life/tasks/types';
 import { LifeApiError } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -39,6 +40,7 @@ export default async function LifeTaskDetailPage({
 
   return (
     <div data-life-area="tasks" className="mx-auto max-w-3xl space-y-5">
+      {task.status === 'todo' && <RememberOpenedTask profile={user.id} taskId={task.id} />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/life/tasks"

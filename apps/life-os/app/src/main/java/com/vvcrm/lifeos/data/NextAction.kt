@@ -14,6 +14,14 @@ internal data class Suggestion(
 
 internal data class ActionPlan(val ready: List<Suggestion>, val upcoming: LifeTask?)
 
+internal data class ReturnChoices(val previous: LifeTask?, val alternatives: List<LifeTask>)
+
+internal fun returnChoices(plan: ActionPlan, previousTaskId: String?): ReturnChoices {
+    val available = plan.ready.map { it.task }
+    val previous = available.firstOrNull { it.id == previousTaskId }
+    return ReturnChoices(previous, available.filterNot { it.id == previous?.id }.take(2))
+}
+
 private val focusOrder = compareBy<Suggestion> { it.reason }
     .thenByDescending { maxOf(it.task.priority, it.parent?.priority ?: 0) }
     .thenBy { it.task.sortOrder }
