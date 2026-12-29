@@ -82,13 +82,28 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<LifeUiState> = _state.asStateFlow()
     private var walletSessionGeneration = 0
     private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val _hasInternet = MutableStateFlow(
+        connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+    )
+    val hasInternet: StateFlow<Boolean> = _hasInternet.asStateFlow()
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            val connected = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val reconnected = connected && !_hasInternet.value
+            _hasInternet.value = connected
+            if (connected) {
                 viewModelScope.launch {
-                    if (_state.value.offline || _state.value.walletQueue.any { it.blocked == null }) refreshData()
+                    if (reconnected || _state.value.offline || _state.value.walletQueue.any { it.blocked == null }) {
+                        refreshData()
+                    }
                 }
             }
+        }
+
+        override fun onLost(network: Network) {
+            _hasInternet.value = false
         }
     }
     private val networkCallbackRegistered = runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }.isSuccess
@@ -153,7 +168,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 wallet = cachedWallet?.value,
                 walletCacheAt = cachedWallet?.cachedAt,
                 walletQueue = journal?.itemsFor(owner).orEmpty(),
-                offline = today != null || bootstrap != null || tasksResponse != null || cachedWallet != null,
+                offline = true,
             )
             refreshData()
         }
@@ -172,6 +187,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun login(email: String, password: String) {
+        if (!_hasInternet.value) return
         if (email.isBlank() || password.isBlank()) {
             _state.value = _state.value.copy(error = "Вкажіть email і пароль")
             return
@@ -200,6 +216,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshData() {
+        if (!_hasInternet.value) return
         viewModelScope.launch {
             val current = _state.value
             val initialSession = current.session ?: return@launch
@@ -409,12 +426,12 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         val wallet = current.wallet ?: return
         val session = current.session ?: return
         val transaction = draft.kind == "income" || draft.kind == "expense"
-        if (current.walletBusy || current.saving || current.loading || !transaction && current.offline ||
-            !current.offline && current.walletError != null) return
+        if (!_hasInternet.value || current.offline || current.walletBusy || current.saving ||
+            current.loading || current.walletError != null) return
         val zone = runCatching { java.time.ZoneId.of(current.bootstrap?.settings?.timezone ?: "Europe/Kyiv") }
             .getOrElse { java.time.ZoneId.of("Europe/Kyiv") }
         val today = java.time.LocalDate.now(zone).toString()
-        if (!current.offline && wallet.date != today) {
+        if (wallet.date != today) {
             refreshWallet()
             _state.value = _state.value.copy(walletSaveError = "Дата змінилася. Перевір запис ще раз.")
             return
@@ -627,8 +644,8 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         block: suspend (token: String) -> ApiResult<T>,
     ) {
         val current = _state.value
-        if (current.offline) {
-            _state.value = current.copy(actionMessage = "Немає мережі: зміни недоступні")
+        if (!_hasInternet.value || current.offline) {
+            _state.value = current.copy(actionMessage = "Немає інтернету")
             return
         }
         val initialSession = current.session ?: return
@@ -669,6 +686,7 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         initialSession: LifeSession,
         call: suspend (token: String) -> ApiResult<T>,
     ): Pair<LifeSession, ApiResult<T>>? {
+        if (!_hasInternet.value) return initialSession to ApiResult.Error("NETWORK", "Немає інтернету")
         var session = ensureFreshSession(initialSession) ?: return null
         var result = call(session.accessToken)
         if (result is ApiResult.Error && result.httpStatus == 401) {

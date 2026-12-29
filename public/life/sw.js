@@ -11,12 +11,12 @@ const OFFLINE_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Немає зʼєднання · Life OS</title>
+  <title>Немає інтернету · Life OS</title>
 </head>
 <body>
   <main>
-    <h1>Немає зʼєднання з сервером</h1>
-    <p>Перевірте інтернет і спробуйте ще раз. Дані у вебі офлайн не зберігаються.</p>
+    <h1>Немає інтернету</h1>
+    <p>Підключись до мережі й спробуй ще раз.</p>
     <form method="get"><button type="submit">Повторити</button></form>
   </main>
 </body>

@@ -10,7 +10,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +63,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             LifeOsTheme {
                 val state by viewModel.state.collectAsState()
+                val hasInternet by viewModel.hasInternet.collectAsState()
                 val lockState by lock.state.collectAsState()
                 val signedIn = state.session != null
                 val permissionLauncher = rememberLauncherForActivityResult(
@@ -85,7 +97,27 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val capture = requestedDestination?.destination?.takeIf { it.isRestrictedCapture() }
-                if (signedIn && lockState.locked) {
+                if (!hasInternet || state.offline) {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                when {
+                                    !hasInternet -> "Немає інтернету"
+                                    state.loading -> "Підключення до Life OS…"
+                                    else -> "Немає з’єднання з Life OS"
+                                },
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            if (hasInternet && !state.loading) {
+                                Button(onClick = viewModel::refreshData) { Text("Повторити") }
+                            }
+                        }
+                    }
+                } else if (signedIn && lockState.locked) {
                     if (capture != null && lock.allowsRestrictedCapture()) {
                         RestrictedCaptureScreen(capture, capturePreferences, viewModel, lock::allowsRestrictedCapture) {
                             requestedDestination = null
