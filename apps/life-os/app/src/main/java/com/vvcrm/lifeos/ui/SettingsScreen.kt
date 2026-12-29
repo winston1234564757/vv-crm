@@ -124,6 +124,7 @@ internal fun SettingsScreen(
             }
         }
 
+        if (state.email.isNotBlank()) EveningReviewSettingsCard(state.email)
         QuickCapturePresetCard(state.wallet, capturePreferences)
         RhythmAction("Вийти", onLogout, Modifier.fillMaxWidth(), RhythmSection.Settings, enabled = !state.saving, secondary = true)
     }

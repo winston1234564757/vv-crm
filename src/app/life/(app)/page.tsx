@@ -85,7 +85,7 @@ export default async function LifeTodayPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-7">
-      <Day day={day} profile={user.id} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first?.title??''} firstId={first?.id}>
+      <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first?.title??''} firstId={first?.id}>
 
       <NextAction
         tasks={open.map(({ id, title, due_date, priority, scheduled_start, scheduled_end,

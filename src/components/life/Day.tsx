@@ -11,6 +11,7 @@ import {Options,Sheet,useSave} from './Plans';
 import {Entry} from './WalletBoard';
 import {SleepWeek} from './SleepWeek';
 import {AdaptiveDay} from './AdaptiveDay';
+import {EveningReview, EveningReviewOptions, useEveningReview} from './EveningReview';
 import rhythm from './rhythm.module.css';
 
 const money=(n:number)=>formatMinor(n).replace(',00 ₴',' ₴');
@@ -26,9 +27,10 @@ function Spark({values,color}:{values:number[];color:string}){
     {points.map(([x,y])=><circle key={x} cx={x} cy={y} r="2.5" stroke={color} fill="white"/>)}
   </svg>;
 }
-type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;overdue:number;first:string;firstId?:string;children:ReactNode;profile:string};
-export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,children}:Props){
+type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;overdue:number;first:string;firstId?:string;children:ReactNode;profile:string;timezone?:string};
+export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,children,timezone = 'Europe/Kyiv'}:Props){
   const b=day.body;
+  const evening=useEveningReview(profile);
   const [briefing, showBriefing] = useState(false);
   const [config,tune]=useState(false);
   const [op,entry]=useState<'income'|'expense'|'account'>();
@@ -66,7 +68,9 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,chil
         </div>
       </Sheet>
     )}
-    {config&&<Options day={day} close={()=>tune(false)}/>}
+    {config && <Options day={day} close={() => tune(false)} beforeForm={
+      <EveningReviewOptions window={evening.settings.window} save={(window) => evening.save({window})} />
+    } />}
     <header className={`${rhythm.panel} mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(96px,26%)]`}>
       <div>
         <div className="flex flex-wrap items-center gap-2">
@@ -80,6 +84,10 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,chil
       </div>
       <div aria-hidden="true" className="min-h-12 rounded-[var(--life-radius-control)] bg-cover bg-right sm:min-h-24" style={town}/>
     </header>
+    <div className="empty:hidden mb-4">
+      <EveningReview timezone={timezone} date={day.date} completed={day.completed} remaining={count}
+        settings={evening.settings} hide={(hiddenDate) => evening.save({hiddenDate})} />
+    </div>
     {children}
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {b.widgets.map(k=><article key={k} data-life-area={k==='money'?'finance':k==='habits'?'health':k==='goals'?'plans':k==='discipline'?'tasks':k} className={`${k==='money'?rhythm.summary:rhythm.panel} flex min-w-0 flex-col gap-2 text-sm [overflow-wrap:anywhere]`}>

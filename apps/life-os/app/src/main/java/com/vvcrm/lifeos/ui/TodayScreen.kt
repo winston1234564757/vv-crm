@@ -64,7 +64,8 @@ fun TodayScreen(
             .getOrElse { ZoneId.systemDefault() }
     }
     val now = rememberPlanTime()
-    val date = now.atZone(profileZone).toLocalDate().toString()
+    val localTime = now.atZone(profileZone)
+    val date = localTime.toLocalDate().toString()
     val stale = today != null && today.date != date
     LaunchedEffect(date, stale) {
         if (stale && !state.offline && !state.loading) onRetry()
@@ -113,6 +114,12 @@ fun TodayScreen(
                     vm.createTask(com.vvcrm.lifeos.data.TaskFormData(title=it, dueDate=date))
                 }
                 }
+            }
+        }
+        val plan = state.plan
+        if (state.email.isNotBlank() && !state.offline && error == null && today?.date == date && plan?.date == date) {
+            item(key = "evening_review") {
+                EveningReviewCard(state.email, localTime.toLocalTime(), date, plan.completed, today.tasksDue.size)
             }
         }
         item(key = "wallet") { Column(Modifier.padding(horizontal=12.dp)){ WalletPanel(state,vm,"today",navigate=navigate) } }

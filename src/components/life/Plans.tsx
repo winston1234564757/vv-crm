@@ -36,7 +36,7 @@ export function useSave(day:DayPlan){
   return {save,pending,error};
 }
 
-export function Options({day,close}:{day:DayPlan;close:()=>void}){
+export function Options({day,close,beforeForm}:{day:DayPlan;close:()=>void;beforeForm?:ReactNode}){
   const [base]=useState(day);
   const [b,set]=useState(base.body);
   const {save,pending,error}=useSave(base);
@@ -47,6 +47,7 @@ export function Options({day,close}:{day:DayPlan;close:()=>void}){
   const cents=parseMoneyToMinor(limit||'0');
   const keys=Object.keys(widgetNames) as Plan['widgets'];
   return <Sheet title="Налаштувати день" close={close}>
+    {beforeForm}
     <form className="grid gap-4 text-sm" onSubmit={e=>{
       e.preventDefault();
       if(cents===null)return;
