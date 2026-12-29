@@ -26,13 +26,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +72,8 @@ fun TodayScreen(
     val localTime = now.atZone(profileZone)
     val date = localTime.toLocalDate().toString()
     val stale = today != null && today.date != date
+    var returning by rememberSaveable(state.email, date) { mutableStateOf(false) }
+    var deferredOpen by rememberSaveable(state.email, date) { mutableStateOf(false) }
     LaunchedEffect(date, stale) {
         if (stale && !state.offline && !state.loading) onRetry()
     }
@@ -106,14 +113,31 @@ fun TodayScreen(
 
         if (state.tasksCachedAtMillis != null && bootstrap != null && error == null) {
             item(key = "return_overview") {
-                ReturnOverview(vm, state, archived, now, profileZone, onOpenTask)
+                ReturnOverview(vm, state, archived, now, profileZone, onOpenTask, returning) { returning = !returning }
             }
-            item(key = "focus", contentType = "focus") {
+            if (!returning) item(key = "focus", contentType = "focus") {
                 Morning(state,vm,now,profileZone,archived,navigate,onOpenTask) {
                 NextActionCard(state.tasks, archived, now, profileZone, controlsEnabled, onOpenTask, onToggleTask, onNew) {
                     vm.createTask(com.vvcrm.lifeos.data.TaskFormData(title=it, dueDate=date))
                 }
                 }
+            }
+        }
+        val overdue = today?.tasksOverdue.orEmpty()
+        if (overdue.isNotEmpty()) {
+            item(key = "sec_overdue", contentType = "section") {
+                OutlinedButton(onClick = { deferredOpen = !deferredOpen }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (deferredOpen) "Згорнути · ${overdue.size}" else "Розібрати пізніше · ${overdue.size}")
+                }
+            }
+            if (deferredOpen) items(overdue, key = { "ov_${it.id}" }, contentType = { "task_row" }) { task ->
+                TaskRowCard(
+                    task = task,
+                    projectName = task.projectId?.let { projectNames[it] },
+                    enabled = controlsEnabled,
+                    onOpen = { onOpenTask(task.id) },
+                    onToggle = { onToggleTask(task) },
+                )
             }
         }
         val plan = state.plan
@@ -154,27 +178,6 @@ fun TodayScreen(
                         zone = profileZone,
                         projectName = task.projectId?.let { projectNames[it] },
                         onClick = { onOpenTask(task.id) },
-                    )
-                }
-            }
-
-            val overdue = today?.tasksOverdue.orEmpty()
-            if (overdue.isNotEmpty()) {
-                item(key = "sec_overdue", contentType = "section") {
-                    SectionHeader("Прострочені", overdue.size, isError = true)
-                }
-                items(
-                    items = overdue,
-                    key = { "ov_${it.id}" },
-                    contentType = { "task_row" },
-                ) { task ->
-                    TaskRowCard(
-                        task = task,
-                        projectName = task.projectId?.let { projectNames[it] },
-                        enabled = controlsEnabled,
-                        isOverdue = true,
-                        onOpen = { onOpenTask(task.id) },
-                        onToggle = { onToggleTask(task) },
                     )
                 }
             }
@@ -257,7 +260,7 @@ internal fun OfflineBanner(cachedAtMillis: Long?) {
 }
 
 @Composable
-internal fun SectionHeader(title: String, count: Int, isError: Boolean = false) {
+internal fun SectionHeader(title: String, count: Int) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -267,12 +270,12 @@ internal fun SectionHeader(title: String, count: Int, isError: Boolean = false) 
             title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             "$count",
             style = MaterialTheme.typography.labelLarge,
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -344,7 +347,6 @@ internal fun TaskRowCard(
     task: LifeTask,
     projectName: String?,
     enabled: Boolean,
-    isOverdue: Boolean = false,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
 ) {
@@ -399,13 +401,13 @@ internal fun TaskRowCard(
                             Icon(
                                 Icons.Outlined.Event,
                                 contentDescription = null,
-                                tint = if (isOverdue && !isDone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
                                 DateTimeUtils.formatDueDate(task.dueDate),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isOverdue && !isDone) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }

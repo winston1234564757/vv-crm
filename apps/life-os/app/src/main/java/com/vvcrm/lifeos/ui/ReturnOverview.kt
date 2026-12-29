@@ -34,8 +34,9 @@ internal fun ReturnOverview(
     now: Instant,
     zone: ZoneId,
     openTask: (String) -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit,
 ) {
-    var expanded by remember(state.email) { mutableStateOf(false) }
     val date = now.atZone(zone).toLocalDate().toString()
     var payments by remember(state.email, date, expanded) { mutableStateOf<List<BudgetCommitment>?>(null) }
     var loading by remember(state.email, date, expanded) { mutableStateOf(false) }
@@ -51,18 +52,19 @@ internal fun ReturnOverview(
 
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(
-            onClick = { expanded = !expanded },
+            onClick = onToggle,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text(if (expanded) "Закрити огляд" else "Повернутися до справ") }
         if (expanded) {
-            val (previous, alternatives) = returnChoices(
+            val (previous, alternatives, primary) = returnChoices(
                 nextActions(state.tasks, archived, now, zone), state.previousTaskId,
             )
 
             Text("Короткий огляд дня", style = MaterialTheme.typography.titleMedium)
-            if (previous != null) {
-                OutlinedButton({ openTask(previous.id) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Попередня справа · ${previous.title}")
+            if (primary != null) {
+                val label = if (previous != null) "Попередня справа" else "Наступна справа"
+                OutlinedButton({ openTask(primary.id) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("$label · ${primary.title}")
                 }
             }
             alternatives.forEach { task ->
@@ -70,7 +72,7 @@ internal fun ReturnOverview(
                     Text(task.title)
                 }
             }
-            if (previous == null && alternatives.isEmpty()) Text("На зараз немає доступних справ.")
+            if (primary == null) Text("На зараз немає доступних справ.")
             val entries = payments
             when {
                 loading -> Text("Завантажуємо платежі за планом…")

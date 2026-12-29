@@ -187,7 +187,6 @@ internal fun DayTiles(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit,pick:
                                 }
                                 "discipline"->{
                                     Text("Виконано  "+day.completed,fontWeight=FontWeight.Bold)
-                                    Text("Прострочено  "+state.today?.tasksOverdue.orEmpty().size,fontSize=13.sp)
                                 }
                             }
                         }

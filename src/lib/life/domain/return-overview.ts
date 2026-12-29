@@ -23,10 +23,12 @@ export function returnOverview(
   const available: ReturnTask[] = ready.map(({ task: { id, title } }) => ({ id, title }));
   const previous = available.find(task => task.id === previousTaskId) ?? null;
 
+  const primary = previous ?? available[0] ?? null;
   return {
     date,
     previous,
-    alternatives: available.filter(task => task.id !== previous?.id).slice(0, 2),
+    primary,
+    alternatives: available.filter(task => task.id !== primary?.id).slice(0, 2),
     payments: payments?.filter(payment => payment.date === date) ?? null,
   };
 }

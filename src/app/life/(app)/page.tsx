@@ -7,6 +7,7 @@ import { Clock } from 'lucide-react';
 import { QuickAddTaskForm } from '@/components/life/tasks/QuickAddTaskForm';
 import { NextAction } from '@/components/life/tasks/NextAction';
 import { loadBudgetDraft } from '@/lib/life/services/reserves';
+import { DeferredTasks } from '@/components/life/tasks/DeferredTasks';
 import { TaskItem } from '@/components/life/tasks/TaskItem';
 import { formatCalendarDateLabel, formatTimeBlockRange } from '@/components/life/tasks/types';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -85,7 +86,7 @@ export default async function LifeTodayPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-7">
-      <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} overdue={overdueCount} first={first?.title??''} firstId={first?.id}>
+      <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} first={first?.title??''} firstId={first?.id}>
 
       <NextAction
         tasks={open.map(({ id, title, due_date, priority, scheduled_start, scheduled_end,
@@ -99,6 +100,15 @@ export default async function LifeTodayPage() {
         profile={user.id}
         paymentDay={today}
         payments={budget?.items.filter(item => item.date === today) ?? null}
+        deferredTasks={<DeferredTasks count={overdueCount}>
+          <ul className="space-y-2">
+            {data.tasks_overdue.map(task => (
+              <li key={task.id}>
+                <TaskItem task={task} project={projectFor(task.project_id)} timezone={timezone} compact />
+              </li>
+            ))}
+          </ul>
+        </DeferredTasks>}
       />
 
       </Day>
@@ -118,22 +128,6 @@ export default async function LifeTodayPage() {
       </section>
 
       <div className="space-y-7">
-        <TodaySection
-          id="overdue"
-          title="Прострочені"
-          count={overdueCount}
-          emptyText="Прострочених задач немає"
-          accentClass="bg-red-50 text-red-700"
-        >
-          <ul className="space-y-2">
-            {data.tasks_overdue.map((task) => (
-              <li key={task.id}>
-                <TaskItem task={task} project={projectFor(task.project_id)} timezone={timezone} today={today} compact />
-              </li>
-            ))}
-          </ul>
-        </TodaySection>
-
         <TodaySection
           id="due"
           title="На сьогодні"

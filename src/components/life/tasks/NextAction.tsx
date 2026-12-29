@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useActionState, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Crosshair, LifeBuoy, RefreshCw } from 'lucide-react';
 import { setTaskStatusAction } from '@/app/life/(app)/tasks/actions';
 import { dateInTimeZone, formatDateTimeInTimeZone } from '@/lib/life/domain/dates';
@@ -78,9 +78,10 @@ function Choices({ ready }: { ready: Suggestion[] }) {
 type Props = {
   tasks: FocusTask[]; archived: string[]; initialTime: number; timezone: string;
   profile: string; paymentDay: string; payments: ReturnPayment[] | null;
+  deferredTasks?: ReactNode;
 };
 
-export function NextAction({ tasks, archived, initialTime, timezone, profile, paymentDay, payments }: Props) {
+export function NextAction({ tasks, archived, initialTime, timezone, profile, paymentDay, payments, deferredTasks }: Props) {
   const router = useRouter();
   const overviewId = useId();
   const [returning, setReturning] = useState(false);
@@ -136,14 +137,14 @@ export function NextAction({ tasks, archived, initialTime, timezone, profile, pa
       <div id={overviewId} hidden={!overview}>
         {overview && <div className="mb-4 space-y-3 border-b pb-4">
           <h2 className={rhythm.sectionTitle}>Короткий огляд дня</h2>
-          {overview.previous && <p>Попередня справа · <Link className="font-semibold underline"
-            href={`/life/tasks/${overview.previous.id}`}>{overview.previous.title}</Link></p>}
+          {overview.primary && <p>{overview.previous ? 'Попередня справа' : 'Наступна справа'} · <Link className="font-semibold underline"
+            href={`/life/tasks/${overview.primary.id}`}>{overview.primary.title}</Link></p>}
           {overview.alternatives.length > 0 && <ul className="space-y-2">
             {overview.alternatives.map(task => <li key={task.id}>
               <Link className={rhythm.action} data-variant="quiet" href={`/life/tasks/${task.id}`}>{task.title}</Link>
             </li>)}
           </ul>}
-          {!overview.previous && !overview.alternatives.length && <p>На зараз немає доступних справ.</p>}
+          {!overview.primary && <p>На зараз немає доступних справ.</p>}
           {overview.payments === null && <p>Дані про платежі за планом недоступні.</p>}
           {!!overview.payments?.length && <div data-life-area="finance">
             <h3 className="font-semibold">Платежі сьогодні за планом</h3>
@@ -151,18 +152,19 @@ export function NextAction({ tasks, archived, initialTime, timezone, profile, pa
           </div>}
         </div>}
       </div>
-      {ready.length > 0 ? <Choices key={ready[0].task.id} ready={ready} /> : (
+      {!returning && (ready.length > 0 ? <Choices key={ready[0].task.id} ready={ready} /> : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">{upcoming ? 'До наступного блоку немає доступних справ.' : 'На зараз немає доступних справ.'}</h2>
           <a href="#quick-add-heading" className="inline-flex min-h-12 items-center text-sm font-semibold text-[#0646c4]">Додати задачу ↓</a>
         </div>
-      )}
-      {upcoming?.scheduled_start && (
+      ))}
+      {!returning && upcoming?.scheduled_start && (
         <Link href={`/life/tasks/${upcoming.id}`}
           className="mt-4 block border-t border-sky-200 pt-4 text-sm text-[#184887] [overflow-wrap:anywhere] hover:underline">
           Далі о {formatDateTimeInTimeZone(upcoming.scheduled_start, timezone).slice(-5)} · {upcoming.title}
         </Link>
       )}
+      {deferredTasks}
     </section>
   );
 }

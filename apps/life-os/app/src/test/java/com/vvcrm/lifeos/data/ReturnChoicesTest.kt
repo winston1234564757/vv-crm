@@ -9,14 +9,16 @@ class ReturnChoicesTest {
     private val plan = ActionPlan(tasks.map { Suggestion(it, FocusReason.TODAY) }, null)
 
     @Test fun showsPreviousAndAtMostTwoDistinctAlternatives() {
-        val (previous, alternatives) = returnChoices(plan, "previous")
+        val (previous, alternatives, primary) = returnChoices(plan, "previous")
         assertEquals("previous", previous?.id)
+        assertEquals("previous", primary?.id)
         assertEquals(listOf("a", "b"), alternatives.map { it.id })
     }
 
     @Test fun omitsUnavailablePreviousTask() {
-        val (previous, alternatives) = returnChoices(plan, "unavailable")
+        val (previous, alternatives, primary) = returnChoices(plan, "unavailable")
         assertNull(previous)
-        assertEquals(listOf("a", "b"), alternatives.map { it.id })
+        assertEquals("a", primary?.id)
+        assertEquals(listOf("b", "previous"), alternatives.map { it.id })
     }
 }

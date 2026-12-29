@@ -27,8 +27,8 @@ function Spark({values,color}:{values:number[];color:string}){
     {points.map(([x,y])=><circle key={x} cx={x} cy={y} r="2.5" stroke={color} fill="white"/>)}
   </svg>;
 }
-type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;overdue:number;first:string;firstId?:string;children:ReactNode;profile:string;timezone?:string};
-export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,children,timezone = 'Europe/Kyiv'}:Props){
+type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;first:string;firstId?:string;children:ReactNode;profile:string;timezone?:string};
+export function Day({day,profile,wallet:w,label,count,first,firstId,children,timezone = 'Europe/Kyiv'}:Props){
   const b=day.body;
   const evening=useEveningReview(profile);
   const [briefing, showBriefing] = useState(false);
@@ -56,7 +56,7 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,chil
           <p className={`${rhythm.muted} text-sm`}>{label}{conditions && ` · ${conditions}`}</p>
           <h3 className={rhythm.sectionTitle}>Доброго ранку{name}</h3>
           <p className="font-semibold">{first || 'На зараз немає доступної справи'}</p>
-          <p className={`${rhythm.muted} text-sm`}>На сьогодні: {count}{overdue > 0 && ` · Прострочено: ${overdue}`}</p>
+          <p className={`${rhythm.muted} text-sm`}>На сьогодні: {count}</p>
           {day.available !== null && <p>З ліміту на день: <strong>{money(day.available)}</strong></p>}
           {w && w.principal > 0 && <p>Залишок боргів: <strong>{money(w.owed)}</strong></p>}
         </div>
@@ -105,7 +105,7 @@ export function Day({day,profile,wallet:w,label,count,overdue,first,firstId,chil
           {!!w?.principal&&<progress className="h-2 w-full accent-violet-600" max={w.principal} value={w.principal-w.owed}/>}Залишок тіла</Link>
         :k==='habits'?<><button className="text-left font-bold" onClick={()=>tune(true)}>Звички +</button>{b.habits.map(h=><label key={h.id} className="py-2">
           <input disabled={pending} type="checkbox" checked={h.days.includes(day.date)} onChange={()=>save({...b,habits:b.habits.map(x=>x!==h?x:{...h,days:h.days.includes(day.date)?h.days.filter(d=>d!==day.date):[...h.days,day.date].sort().slice(-366)})})}/> {h.title}</label>)}{!b.habits.length&&<button className="py-2 text-left text-blue-700" onClick={()=>tune(true)}>Налаштувати</button>}</>
-        :<Link href="/life/tasks" className="grid gap-2"><strong>{widgetNames[k]} ↗</strong><span>Виконано {day.completed}</span><span>Прострочено {overdue}</span></Link>}
+        :<Link href="/life/tasks" className="grid gap-2"><strong>{widgetNames[k]} ↗</strong><span>Виконано {day.completed}</span></Link>}
       </article>)}
     </div>
     <div className="mt-4"><SleepWeek nights={day.sleepWeek ?? []} edit={()=>tune(true)}/></div>
