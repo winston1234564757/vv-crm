@@ -46,23 +46,24 @@ function toInt<T extends Record<string, unknown>>(row: T, keys: (keyof T)[]): T 
 }
 
 // ---------- Accounts ----------
-export async function listAccounts(supabase: LifeSupabase, userId: string, includeArchived = true) {
-  const { data, error } = await supabase
+export async function listAccounts(supabase: LifeSupabase, userId: string, includeArchived = true, requireComplete = false) {
+  const { data, error, count } = await supabase
     .from('life_accounts')
-    .select(ACCOUNT_COLS)
+    .select(ACCOUNT_COLS, requireComplete ? { count: 'exact' } : undefined)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .order('sort_order')
     .order('created_at');
   if (error) throw error;
+  if (requireComplete && count !== data?.length) throw new Error('Не вдалося отримати всі рахунки');
   const rows = ((data ?? []) as LifeAccountRow[]).map((r) => toInt(r, ['opening_balance_minor']));
   return includeArchived ? rows : rows.filter((r) => !r.archived_at);
 }
 
-export async function listAccountsWithBalances(supabase: LifeSupabase, userId: string, asOfDate?: string) {
+export async function listAccountsWithBalances(supabase: LifeSupabase, userId: string, asOfDate?: string, requireComplete = false) {
   const [accounts, transactions] = await Promise.all([
-    listAccounts(supabase, userId, true),
-    listAllTransactionsRaw(supabase, userId),
+    listAccounts(supabase, userId, true, requireComplete),
+    listAllTransactionsRaw(supabase, userId, requireComplete),
   ]);
   const balances = computeAccountBalances(accounts, transactions, asOfDate);
   return accounts.map((acc) => ({
@@ -284,15 +285,16 @@ export async function deleteCategory(supabase: LifeSupabase, userId: string, id:
 }
 
 // ---------- Transactions ----------
-export async function listAllTransactionsRaw(supabase: LifeSupabase, userId: string): Promise<LifeTransactionRow[]> {
-  const { data, error } = await supabase
+export async function listAllTransactionsRaw(supabase: LifeSupabase, userId: string, requireComplete = false): Promise<LifeTransactionRow[]> {
+  const { data, error, count } = await supabase
     .from('life_transactions')
-    .select(TX_COLS)
+    .select(TX_COLS, requireComplete ? { count: 'exact' } : undefined)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .order('occurred_on', { ascending: false })
     .order('created_at', { ascending: false });
   if (error) throw error;
+  if (requireComplete && count !== data?.length) throw new Error('Не вдалося отримати всі операції');
   return ((data ?? []) as LifeTransactionRow[]).map((r) => toInt(r, ['amount_minor']));
 }
 
@@ -737,13 +739,17 @@ export async function deleteRecurring(supabase: LifeSupabase, userId: string, id
 }
 
 // ---------- Sinking Funds ----------
-export async function listSinkingFundsWithProgress(supabase: LifeSupabase, userId: string) {
+export async function listSinkingFundsWithProgress(supabase: LifeSupabase, userId: string, asOfDate?: string) {
+  const contributions = supabase.from('life_fund_contributions').select(CONTRIB_COLS, { count: 'exact' }).eq('user_id', userId).is('deleted_at', null);
   const [fundsRes, contribsRes] = await Promise.all([
-    supabase.from('life_sinking_funds').select(FUND_COLS).eq('user_id', userId).is('deleted_at', null).order('created_at'),
-    supabase.from('life_fund_contributions').select(CONTRIB_COLS).eq('user_id', userId).is('deleted_at', null),
+    supabase.from('life_sinking_funds').select(FUND_COLS, { count: 'exact' }).eq('user_id', userId).is('deleted_at', null).order('created_at'),
+    asOfDate ? contributions.lte('occurred_on', asOfDate) : contributions,
   ]);
   if (fundsRes.error) throw fundsRes.error;
   if (contribsRes.error) throw contribsRes.error;
+  if (asOfDate && (fundsRes.count !== fundsRes.data?.length || contribsRes.count !== contribsRes.data?.length)) {
+    throw new Error('Не вдалося отримати всі резерви');
+  }
   const funds = ((fundsRes.data ?? []) as LifeSinkingFundRow[]).map((r) => toInt(r, ['target_minor']));
   const contribs = ((contribsRes.data ?? []) as LifeFundContributionRow[]).map((r) => toInt(r, ['amount_minor']));
   return funds.map((f) => {

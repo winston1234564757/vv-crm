@@ -2,7 +2,7 @@ package com.vvcrm.lifeos.data
 
 import kotlinx.serialization.Serializable
 
-@Serializable data class BudgetCommitment(val id: String, val title: String, val due: Long, val date: String)
+@Serializable data class BudgetCommitment(val id: String, val title: String, val due: Long, val date: String, val fundId: String? = null)
 
 @Serializable data class BudgetDraft(val revision: Int, val days: Int, val items: List<BudgetCommitment>)
 
@@ -17,4 +17,7 @@ import kotlinx.serialization.Serializable
     val free: Long,
     val through: String,
     val deficitDate: String? = null,
+    val status: String? = null,
+    val freeUntilNextMinor: Long? = null,
+    val hasAccounts: Boolean = true,
 )

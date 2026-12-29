@@ -1,16 +1,25 @@
 import { z } from 'zod';
 import { LifeApiError } from '../api/response';
 import type { LifeSupabase } from '../supabase/server';
-import { budgetSchema, forecastBudget } from '../domain/budget';
-import { listAccountsWithBalances } from './finance';
+import { budgetSchema, forecastBudget, summarizeFreeMoney } from '../domain/budget';
+import { listAccountsWithBalances, listSinkingFundsWithProgress } from './finance';
 
 export async function loadReserves(db: LifeSupabase, uid: string, today: string) {
-  const [{ revision, ...plan }, accounts] = await Promise.all([
+  const [{ revision, ...plan }, accounts, funds] = await Promise.all([
     loadBudgetDraft(db,uid),
-    listAccountsWithBalances(db,uid,today),
+    listAccountsWithBalances(db,uid,today,true),
+    listSinkingFundsWithProgress(db, uid, today).catch(() => null),
   ]);
   const liquid = accounts.reduce((sum,a) => sum + a.balance_minor, 0);
-  return {...plan, revision, ...forecastBudget(plan,liquid,today)};
+  const activeFunds = funds?.filter((fund) => !fund.archived_at) ?? null;
+  return {
+    ...plan,
+    revision,
+    ...forecastBudget(plan, liquid, today),
+    ...summarizeFreeMoney(plan, accounts.length ? liquid : null, today, activeFunds),
+    hasAccounts: accounts.length > 0,
+    funds: activeFunds?.map(({id, name}) => ({id, name})) ?? [],
+  };
 }
 
 export async function loadBudgetDraft(db: LifeSupabase, uid: string) {
@@ -23,6 +32,15 @@ export async function loadBudgetDraft(db: LifeSupabase, uid: string) {
 const inputSchema = budgetSchema.extend({revision:z.number().int().min(0).max(2147483646)});
 export async function saveReserves(db: LifeSupabase, uid: string, input: unknown) {
   const {revision,...body} = inputSchema.parse(input);
+  // Older Android clients omit fundId. Preserve links for unchanged item IDs.
+  if (revision > 0 && body.items.some((item) => item.fundId === undefined)) {
+    const previous = await loadBudgetDraft(db, uid);
+    if (previous.revision === revision) {
+      const links = new Map(previous.items.map(({id, fundId}) => [id, fundId]));
+      body.items = body.items.map((item) => item.fundId === undefined
+        ? {...item, fundId: links.get(item.id)} : item);
+    }
+  }
   const row = {body,revision:revision+1};
   const query = revision === 0
     ? db.from('life_budget_plans').insert({...row,user_id:uid})

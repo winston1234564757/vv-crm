@@ -9,13 +9,13 @@ import rhythm from '@/components/life/rhythm.module.css';
 import { formatCalendarDateLabel, generateClientUuid } from '../tasks/types';
 
 export type BudgetPlanData = Awaited<ReturnType<typeof loadReserves>>;
-type Draft = { id: string; title: string; amount: string; date: string };
+type Draft = { id: string; title: string; amount: string; date: string; fundId: string | null };
 
 export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: string }) {
   const router = useRouter();
   const [days, setDays] = useState(plan.days);
-  const [items, setItems] = useState<Draft[]>(() => plan.items.map(({ id, title, date, due }) => ({
-    id, title, date, amount: formatMinor(due).replace(/\s*₴$/, ''),
+  const [items, setItems] = useState<Draft[]>(() => plan.items.map(({ id, title, date, due, fundId }) => ({
+    id, title, date, fundId: fundId ?? null, amount: formatMinor(due).replace(/\s*₴$/, ''),
   })));
   const [revision, setRevision] = useState(plan.revision);
   const [error, setError] = useState('');
@@ -51,14 +51,22 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
     });
   }
 
+  const freeMoney = plan.freeUntilNextMinor;
+  const freeMoneyLabel = freeMoney != null ? formatMinor(freeMoney)
+    : plan.status === 'unconfigured' ? 'Не налаштовано' : 'Невідомо';
+
   return (
     <details className={rhythm.panel}>
       <summary className="min-h-[var(--life-touch-min)] cursor-pointer py-2 text-lg font-semibold">План бюджету</summary>
       <p className={`${rhythm.muted} mb-3 text-sm`}>Ручний план витрат. Баланс рахунків не змінюється.</p>
+      <div className={rhythm.notice}>
+        <p className="text-sm">Вільні гроші до найближчих платежів</p>
+        <p className="break-words text-xl font-semibold">{freeMoneyLabel}</p>
+      </div>
       <dl className={`${rhythm.notice} grid gap-2 sm:grid-cols-3`}>
-        <div><dt className="text-xs">На рахунках</dt><dd className="break-words font-semibold">{formatMinor(plan.liquid)}</dd></div>
+        <div><dt className="text-xs">На рахунках</dt><dd className="break-words font-semibold">{plan.hasAccounts === false ? 'Невідомо' : formatMinor(plan.liquid)}</dd></div>
         <div><dt className="text-xs">Заплановано до {formatCalendarDateLabel(plan.through)}</dt><dd className="break-words font-semibold">{formatMinor(plan.planned)}</dd></div>
-        <div><dt className="text-xs">Залишиться за планом</dt><dd className={`break-words font-semibold ${plan.free < 0 ? 'text-[var(--life-error)]' : ''}`}>{formatMinor(plan.free)}</dd></div>
+        <div><dt className="text-xs">Залишиться за планом</dt><dd className={`break-words font-semibold ${plan.free < 0 ? 'text-[var(--life-error)]' : ''}`}>{plan.hasAccounts === false || plan.status === 'unconfigured' ? 'Невідомо' : formatMinor(plan.free)}</dd></div>
       </dl>
       {plan.deficitDate && <p className="mt-2 text-sm text-[var(--life-error)]">За планом може забракнути грошей {formatCalendarDateLabel(plan.deficitDate)}.</p>}
       <form className="mt-4 space-y-4" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -76,6 +84,18 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
                 <label><span className="block text-sm">Дата</span><input className={rhythm.field} type="date" value={item.date} required onChange={(event) => update(item.id, { date: event.target.value })} /></label>
                 <button type="button" className={rhythm.action} data-variant="quiet" onClick={() => { setSaved(false); setItems((current) => current.filter((entry) => entry.id !== item.id)); }}>Прибрати</button>
               </div>
+              {(plan.funds?.length > 0 || item.fundId) && (
+                <label>
+                  <span className="block text-sm">Пов’язаний резерв</span>
+                  <select className={rhythm.field} value={item.fundId ?? ''} onChange={(event) => update(item.id, { fundId: event.target.value || null })}>
+                    <option value="">Без резерву</option>
+                    {item.fundId && !plan.funds?.some((fund) => fund.id === item.fundId) && (
+                      <option value={item.fundId}>Резерв недоступний</option>
+                    )}
+                    {plan.funds?.map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
+                  </select>
+                </label>
+              )}
             </fieldset>
           ))}
           {items.length === 0 && <p className={`${rhythm.muted} text-sm`}>Запланованих витрат поки немає.</p>}
@@ -84,7 +104,7 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
               const id = generateClientUuid();
               if (!id) { setError('Не вдалося додати рядок. Онови сторінку.'); return; }
               setSaved(false);
-              setItems((current) => [...current, { id, title: '', amount: '', date: today }]);
+              setItems((current) => [...current, { id, title: '', amount: '', date: today, fundId: null }]);
             }}>Додати заплановану витрату</button>
             <button type="submit" className={rhythm.action}>{pending ? 'Зберігаємо…' : 'Зберегти план'}</button>
           </div>

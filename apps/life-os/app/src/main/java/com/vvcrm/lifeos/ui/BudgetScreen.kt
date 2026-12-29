@@ -85,10 +85,16 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
         )
         val saved = plan ?: return@Column
         RhythmSummary(RhythmSection.Finance) {
-            Text("Залишиться за планом", style = MaterialTheme.typography.labelLarge)
-            Text(Money.formatMinor(saved.free), style = MaterialTheme.typography.headlineMedium)
+            if (saved.status != null) {
+                Text("Вільні гроші до найближчих платежів", style = MaterialTheme.typography.labelLarge)
+                val freeMoney = saved.freeUntilNextMinor?.let(Money::formatMinor)
+                    ?: if (saved.status == "unconfigured") "Не налаштовано" else "Невідомо"
+                Text(freeMoney, style = MaterialTheme.typography.headlineMedium)
+            }
+            val forecast = if (saved.hasAccounts && saved.status != "unconfigured") Money.formatMinor(saved.free) else "Невідомо"
+            Text("Залишиться за планом: $forecast")
             Text("До ${saved.through} · зарезервовано ${Money.formatMinor(saved.planned)}")
-            Text("Баланс рахунків ${Money.formatMinor(saved.liquid)}")
+            if (saved.hasAccounts) Text("Баланс рахунків ${Money.formatMinor(saved.liquid)}")
         }
         saved.deficitDate?.let { RhythmNotice("За цим планом грошей може не вистачити з $it.", error = true) }
         val horizon = days.toIntOrNull()?.takeIf { it in 1..365 }
