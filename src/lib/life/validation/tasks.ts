@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isValidIsoDate } from '@/lib/life/domain/dates';
 import { projectPassportSchema } from '../domain/project-passport';
+import { postponementReasons } from '../domain/postponement';
 
 const isoDate = z
   .string({ error: 'Очікується дата у форматі YYYY-MM-DD' })
@@ -114,6 +115,11 @@ export const taskCreateSchema = z
     }
   });
 
+export const postponementReviewSchema = z.object({
+  count: z.number().int().min(3).max(2_147_483_647),
+  reason: z.enum(Object.keys(postponementReasons) as [keyof typeof postponementReasons, ...(keyof typeof postponementReasons)[]]),
+}).strict();
+
 export const taskUpdateSchema = z
   .object({
     title: taskTitle,
@@ -122,6 +128,7 @@ export const taskUpdateSchema = z
     parent_task_id: idSchema.nullable().optional(),
     priority: priority.optional(),
     status: taskStatusSchema.optional(),
+    postponement_review: postponementReviewSchema.optional(),
     due_date: isoDate.nullable().optional(),
     remind_at: isoDateTime.nullable().optional(),
     scheduled_start: isoDateTime.nullable().optional(),
@@ -134,6 +141,10 @@ export const taskUpdateSchema = z
     if (!Object.values(value).some((item) => item !== undefined)) {
       ctx.addIssue({ code: 'custom', message: 'Немає змін' });
       return;
+    }
+
+    if (value.postponement_review && Object.keys(value).some(key => key !== 'postponement_review')) {
+      ctx.addIssue({ code: 'custom', path: ['postponement_review'], message: 'Збережи причину окремо від редагування задачі' });
     }
 
     // У PATCH перевіряємо тайм-блок лише коли обидва поля присутні в патчі;

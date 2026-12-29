@@ -12,6 +12,7 @@ import com.vvcrm.lifeos.data.LifeBootstrapResponse
 import com.vvcrm.lifeos.data.LifeSession
 import com.vvcrm.lifeos.data.LifeStorage
 import com.vvcrm.lifeos.data.LifeTask
+import com.vvcrm.lifeos.data.needsPostponementReview
 import com.vvcrm.lifeos.data.LifeTasksResponse
 import com.vvcrm.lifeos.data.LifeTodayResponse
 import com.vvcrm.lifeos.data.CachedWallet
@@ -574,10 +575,24 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateTask(id: String, form: TaskFormData, status: String? = null, onDone: (() -> Unit)? = null) {
-        runMutation(reloadDetailId = id, onSuccess = {
-            if (onDone != null) onDone()
-        }) { token ->
-            api.updateTask(token, id, taskUpdateJson(form, status))
+        val previousCount = _state.value.detailTask?.takeIf { it.id == id }?.postponementCount ?: 0
+        var showReview = false
+        runMutation(reloadDetailId = id, onSuccess = { if (!showReview) onDone?.invoke() }) { token ->
+            val result = api.updateTask(token, id, taskUpdateJson(form, status))
+            val task = (result as? ApiResult.Success)?.value?.task
+            showReview = task != null && task.postponementCount > previousCount && task.needsPostponementReview()
+            result
+        }
+    }
+
+    fun savePostponementReason(task: LifeTask, reason: String) {
+        runMutation(reloadDetailId = task.id) { token ->
+            api.updateTask(token, task.id, buildJsonObject {
+                put("postponement_review", buildJsonObject {
+                    put("count", task.postponementCount)
+                    put("reason", reason)
+                })
+            })
         }
     }
 

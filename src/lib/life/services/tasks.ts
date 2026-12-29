@@ -236,6 +236,23 @@ export async function updateTask(
   id: string,
   input: TaskUpdateInput,
 ): Promise<{ task: LifeTaskRow; next_task: LifeTaskRow | null }> {
+  if (input.postponement_review) {
+    const { count, reason } = input.postponement_review;
+    const { data, error } = await supabase.from('life_tasks')
+      .update({ postponement_reason: reason })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('status', 'todo')
+      .eq('priority', 3)
+      .eq('postponement_count', count)
+      .is('deleted_at', null)
+      .select(TASK_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new LifeApiError('STALE_POSTPONEMENT', 'Задача змінилася. Онови її та спробуй ще раз.', 409);
+    return { task: data as LifeTaskRow, next_task: null };
+  }
+
   const existing = await getOwnedTask(supabase, userId, id);
   const now = new Date().toISOString();
   const prevStatus = existing.status;

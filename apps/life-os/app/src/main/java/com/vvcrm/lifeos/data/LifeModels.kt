@@ -75,6 +75,8 @@ data class LifeTask(
     val status: String = "todo",
     val priority: Int = 0,
     @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("postponement_count") val postponementCount: Int = 0,
+    @SerialName("postponement_reason") val postponementReason: String? = null,
     @SerialName("remind_at") val remindAt: String? = null,
     @SerialName("scheduled_start") val scheduledStart: String? = null,
     @SerialName("scheduled_end") val scheduledEnd: String? = null,
@@ -86,6 +88,9 @@ data class LifeTask(
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
 )
+
+internal fun LifeTask.needsPostponementReview() =
+    status == "todo" && priority == 3 && postponementCount >= 3 && postponementReason == null
 
 @Serializable
 data class LifeTasksResponse(

@@ -3,6 +3,8 @@ import rhythm from '@/components/life/rhythm.module.css';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { SubtaskSection } from '@/components/life/tasks/SubtaskSection';
+import { PostponementReview } from '@/components/life/tasks/PostponementReview';
+import { needsPostponementReview } from '@/lib/life/domain/postponement';
 import { TaskDetailForm } from '@/components/life/tasks/TaskDetailForm';
 import { RememberOpenedTask } from '@/components/life/tasks/RememberOpenedTask';
 import { formatZonedDateTime, STATUS_LABELS } from '@/components/life/tasks/types';
@@ -67,6 +69,8 @@ export default async function LifeTaskDetailPage({
         ) : null}
       </div>
 
+      {needsPostponementReview(task) && <PostponementReview key={task.id + ':' + task.postponement_count}
+        taskId={task.id} count={task.postponement_count ?? 0} />}
       <TaskDetailForm task={task} projects={projects} timezone={settings.timezone} />
 
       <SubtaskSection

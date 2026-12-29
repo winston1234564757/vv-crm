@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
+import com.vvcrm.lifeos.data.needsPostponementReview
 import com.vvcrm.lifeos.data.TaskFormData
 import com.vvcrm.lifeos.util.DateTimeUtils
 import com.vvcrm.lifeos.ui.theme.RhythmSection
@@ -208,6 +209,10 @@ fun TaskEditorScreen(
             OutlinedButton(onClick = { onOpenTask(existing.parentTaskId) }, modifier = Modifier.fillMaxWidth()) {
                 Text("↑ $parentTitle")
             }
+        }
+
+        if (existing?.needsPostponementReview() == true) {
+            PostponementReviewCard(existing, controlsEnabled) { viewModel.savePostponementReason(existing, it) }
         }
 
         OutlinedTextField(

@@ -1,5 +1,6 @@
 import type { RecurrenceRule } from './recurrence';
 import type { ProjectPassport } from './project-passport';
+import type { PostponementReason } from './postponement';
 
 export type LifeTaskStatus = 'todo' | 'done' | 'cancelled';
 
@@ -13,6 +14,8 @@ export type LifeTaskRow = {
   status: LifeTaskStatus;
   priority: number;
   due_date: string | null;
+  postponement_count?: number;
+  postponement_reason?: PostponementReason | null;
   remind_at: string | null;
   scheduled_start: string | null;
   scheduled_end: string | null;
@@ -40,7 +43,7 @@ export type LifeProjectRow = {
 };
 
 export const TASK_COLUMNS =
-  'id, user_id, project_id, parent_task_id, title, notes, status, priority, due_date, remind_at, scheduled_start, scheduled_end, recurrence_rule, recurrence_series_id, recurrence_anchor_date, completed_at, sort_order, created_at, updated_at, deleted_at';
+  'id, user_id, project_id, parent_task_id, title, notes, status, priority, due_date, remind_at, scheduled_start, scheduled_end, recurrence_rule, recurrence_series_id, recurrence_anchor_date, completed_at, sort_order, created_at, updated_at, deleted_at, postponement_count, postponement_reason';
 
 export const PROJECT_COLUMNS =
   'id, user_id, name, color, sort_order, archived_at, created_at, updated_at, deleted_at, passport';
