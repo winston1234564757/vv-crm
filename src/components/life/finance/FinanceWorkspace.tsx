@@ -278,6 +278,15 @@ export function FinanceWorkspace(props: Props) {
   useEffect(() => {
     const openHash = () => {
       const kind = location.hash.slice(1);
+      if (kind.startsWith('entry-')) {
+        const entry = props.snapshot?.body.journal?.find(e=>!e.archived && e.id===kind.slice(6));
+        window.history.replaceState(window.history.state, '', location.pathname+location.search);
+        if (entry) {
+          openOperation('expense');
+          setDraft(prev=>({...prev,note:entry.title,amount:entry.estimate?(entry.estimate/100).toFixed(2).replace('.',','):''}));
+        }
+        return;
+      }
       const purchase = /^purchase-(\d+)-(\d+)$/.exec(kind);
       if (purchase) {
         window.history.replaceState(window.history.state, '', location.pathname+location.search);

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CircleDollarSign, House, Flag, ListTodo, Settings, Wallet, Plus, Menu, X, ChartNoAxesCombined, Trophy, UserRound, CalendarCheck } from 'lucide-react';
 import { useViewChoice } from './useViewChoice';
+import { Inbox, NotebookPen, Search, LayoutGrid } from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
 import rhythm from './rhythm.module.css';
 
@@ -15,6 +16,10 @@ const NAV = [
   { href: '/life/finance', label: 'Фінанси', icon: Wallet, area: 'finance' },
   { href: '/life/progress', label: 'Мій прогрес', icon: Trophy, area: 'progress' },
   { href: '/life/analytics', label: 'Аналітика', icon: ChartNoAxesCombined, area: 'analytics' },
+  { href: '/life/areas', label: 'Сфери', icon: LayoutGrid, area: 'areas' },
+  { href: '/life/inbox', label: 'Вхідні', icon: Inbox, area: 'inbox' },
+  { href: '/life/notes', label: 'Нотатки', icon: NotebookPen, area: 'notes' },
+  { href: '/life/search', label: 'Пошук', icon: Search, area: 'search' },
   { href: '/life/debts', label: 'Борги', icon: CircleDollarSign, area: 'debts' },
   { href: '/life/habits', label: 'Звички', icon: CalendarCheck, area: 'habits' },
   { href: '/life/me', label: 'Я', icon: UserRound, area: 'me' },
@@ -71,7 +76,7 @@ export function LifeShell({ email, timezone, children, purchases=[] }: Props) {
         </div>
         <button type="button" className={`${rhythm.action} mt-6`} onClick={() => showMenu(true)}><Plus size={18} /> Додати</button>
         <nav className="mt-4 flex flex-1 flex-col gap-1" aria-label="Основна навігація">
-          {NAV.filter(n=>n.area!=='debts'||pin==='show').map((item) => {
+          {[NAV.find(n=>n.area==='search')!,...NAV.filter(n=>n.area!=='search'&&(n.area!=='debts'||pin==='show'))].map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
@@ -80,7 +85,7 @@ export function LifeShell({ email, timezone, children, purchases=[] }: Props) {
                 href={item.href}
                 data-life-area={item.area}
                 aria-current={active ? 'page' : undefined}
-                className={`${rhythm.navigation} flex items-center gap-3 px-3 text-sm ${item.area==='debts'?'mt-4 border-t border-[var(--life-separator)]':''}`}
+                className={`${rhythm.navigation} flex items-center gap-3 px-3 text-sm ${item.area==='areas'?'mt-2 border-t border-[var(--life-separator)]':''}`}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
                 {item.label}
@@ -165,6 +170,7 @@ export function LifeShell({ email, timezone, children, purchases=[] }: Props) {
           </div>
           {quick ? [
             ['/life/finance#expense', 'Витрата'], ['/life/finance#income', 'Дохід'], ['/life/tasks#task-composer-title', 'Задача'],
+            ['/life/inbox?add=thought', 'Думка'], ['/life/areas?area=personal&add=diary','Запис у щоденнику'],
             ...purchases.map(item=>[item.href,item.label]),
           ].map(([href, label]) => <a key={href} href={href} className="flex min-h-12 items-center border-t border-[var(--life-separator)]" onClick={() => menu.current?.close()}>{label}</a>)
           : <>

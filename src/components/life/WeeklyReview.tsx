@@ -42,9 +42,17 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
   return <div className="mx-auto max-w-5xl space-y-7">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={styles.screenTitle}>{analytics?'Аналітика':'Мій прогрес'}</h1>
+      <Link className={styles.action} data-variant="quiet" href={analytics?'/life/areas?view=compare':'/life/areas?view=history'}>
+        {analytics?'Порівняти періоди':'Мій шлях'}
+      </Link>
       <Link className={styles.action} data-variant="quiet" href={analytics?'/life/progress':'/life/analytics'}>
         {analytics?'Мій прогрес':'Аналітика'} →</Link>
     </header>
+    {!analytics&&snapshot.body.journal?.some(e=>e.kind==='win'&&!e.archived)&&<section className={styles.panel}>
+      <h2 className={styles.sectionTitle}>Останні досягнення</h2>
+      {snapshot.body.journal.filter(e=>e.kind==='win'&&!e.archived).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,3).map(e=>
+        <Link key={e.id} className="block py-3 hover:underline [overflow-wrap:anywhere]" href={'/life/areas?entry='+e.id}>{e.day.split('-').reverse().join('.')} · {e.title}</Link>)}
+    </section>}
     {analytics && <section className={styles.panel}>
       <h2 className={styles.sectionTitle}>Фінанси · {date.split('-').reverse().join('.')}</h2>
       <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">

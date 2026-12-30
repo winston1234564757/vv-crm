@@ -97,6 +97,11 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
         settings={evening.settings} hide={(hiddenDate) => evening.save({hiddenDate})} />
     </div>}
     {heavy ? <details className="mb-4"><summary className="cursor-pointer py-3 font-medium">Переглянути справи за бажанням</summary>{children}</details> : children}
+    <nav aria-label="Швидкий запис" className="mt-3 flex flex-wrap gap-x-4 text-sm font-medium text-[var(--life-accent)]">
+      <Link className="inline-flex min-h-12 items-center gap-1" href="/life/inbox?add=thought"><Plus size={16}/>Думка</Link>
+      <Link className="inline-flex min-h-12 items-center" href="/life/areas?view=shopping">Список покупок</Link>
+      <Link className="inline-flex min-h-12 items-center" href="/life/areas?view=history">Мій шлях</Link>
+    </nav>
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {widgets.map(k=><article key={k} data-life-area={k==='money'?'finance':k==='habits'?'health':k==='goals'?'plans':k==='discipline'?'tasks':k} className={`${k==='money'?rhythm.summary:rhythm.panel} flex min-w-0 flex-col gap-2 text-sm [overflow-wrap:anywhere]`}>
         {k==='money'?<>

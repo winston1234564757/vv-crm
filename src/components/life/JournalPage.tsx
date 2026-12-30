@@ -1,0 +1,23 @@
+import {requireLifePageUser} from '@/lib/life/auth';
+import {dateInTimeZone} from '@/lib/life/domain/dates';
+import {getOrCreateSettings} from '@/lib/life/services/settings';
+import {planSnapshot} from '@/lib/life/services/plan';
+import {listTasks} from '@/lib/life/services/tasks';
+import {listProjects} from '@/lib/life/services/projects';
+import {Journal,type Section} from './Journal';
+
+export type JournalParams={searchParams:Promise<{area?:string;entry?:string;add?:string;view?:string}>};
+export async function JournalPage({section,searchParams}:JournalParams & {section:Section}){
+  const {user,supabase}=await requireLifePageUser();
+  const [{settings},snapshot,tasks,projects,params]=await Promise.all([
+    getOrCreateSettings(supabase,user.id),planSnapshot(supabase,user.id),
+    listTasks(supabase,user.id),listProjects(supabase,user.id),searchParams,
+  ]);
+  const today=dateInTimeZone(settings.timezone);
+  return <Journal key={JSON.stringify(params)} section={section} {...snapshot}
+    today={today} initial={params}
+    tasks={tasks.map(({id,title,status,project_id,completed_at})=>({
+      id,title,status,project_id,done:completed_at?dateInTimeZone(settings.timezone,new Date(completed_at)):'',
+    }))}
+    projects={projects.filter(p=>!p.archived_at).map(({id,name})=>({id,name}))}/>;
+}

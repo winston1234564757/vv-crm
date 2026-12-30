@@ -41,6 +41,7 @@ export function PersonalWorkspace({date,body,revision,habits,start}:Props) {
   return <div className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={style.screenTitle}>{habits?'Звички':'Я'}</h1>
+      <Link className={style.action} data-variant="quiet" href={'/life/areas?area='+scope}>Журнал сфери</Link>
       <Link className={style.action} data-variant="quiet" href={habits?'/life/me':'/life/habits?area='+scope}>{habits?'Мої пріоритети':'Звички цієї сфери'} →</Link>
     </header>
     <div className="grid items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">

@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {isValidIsoDate} from './dates';
 import {addDaysIso} from './recurrence';
 import {purchaseKey} from './week';
+import {areaSchema as area,journalSchema} from './journal';
 
 const id=z.string().uuid();
 const date=z.string().refine(s=>s===''||isValidIsoDate(s),'Невірна дата');
@@ -28,7 +29,6 @@ export const areaNames={
   personal:'Особисте',money:'Фінанси',shop:'Магазин',health:'Здоров’я',kitchen:'Кухня',
   car:'Авто',home:'Дім',people:'Люди',growth:'Розвиток',
 };
-const area=z.enum(['personal','money','shop','health','kitchen','car','home','people','growth']);
 const visionSchema=z.object({
   area,priority:z.boolean(),current:z.string().max(500),one:z.string().max(500),
   three:z.string().max(500),five:z.string().max(500),reflection:z.string().max(500),
@@ -36,6 +36,7 @@ const visionSchema=z.object({
 }).strict();
 export type Vision=z.infer<typeof visionSchema>;
 export const planSchema=z.object({
+  journal:journalSchema.optional(),
   visions:z.array(visionSchema).max(9).refine(rows=>unique(rows.map(row=>row.area))).optional(),
   collections:z.array(collectionSchema).max(30).refine(rows=>unique(rows.map(row=>row.id))).optional(),
   items:z.array(item).max(300),
@@ -60,6 +61,7 @@ export type Plan=z.infer<typeof planSchema>;
 export function preservePlanFields(input:Plan, previous:Plan):Plan {
   return {
     ...input,
+    journal:input.journal??previous.journal,
     phoneWidgets: input.phoneWidgets ?? previous.phoneWidgets,
     rhythm: input.rhythm ?? previous.rhythm,
     purchases: input.purchases ?? previous.purchases,
