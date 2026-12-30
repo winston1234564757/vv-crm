@@ -1,5 +1,6 @@
 import { LifeApiError } from '@/lib/life/api/response';
 import { categoryKey } from '@/lib/life/domain/expense-options';
+import { occurrenceId } from './occurrence';
 import type { LifeSupabase } from '@/lib/life/supabase/server';
 import {
   addMonthsToMonthStart,
@@ -719,20 +720,19 @@ export async function confirmRecurringOccurrence(
   supabase: LifeSupabase,
   userId: string,
   recurringId: string,
-  input: { occurrence_date: string; transaction_id: string },
+  input: { occurrence_date: string },
 ) {
-  // Idempotency: existing transaction with the same id returns without shifting next_occurrence again.
-  const { data: existingTx } = await supabase
+  const transactionId = occurrenceId(recurringId, input.occurrence_date);
+  const { data: existingTx, error: txError } = await supabase
     .from('life_transactions')
     .select(TX_COLS)
-    .eq('id', input.transaction_id)
+    .eq('id', transactionId)
     .eq('user_id', userId)
     .maybeSingle();
-  if (existingTx) {
-    return {
-      transaction: toInt(existingTx as LifeTransactionRow, ['amount_minor']),
-      already_confirmed: true,
-    };
+  if (txError) throw txError;
+  if (existingTx && (existingTx.deleted_at || existingTx.recurring_id !== recurringId ||
+      existingTx.occurred_on !== input.occurrence_date)) {
+    throw new LifeApiError('CONFLICT','Перевір операцію у фінансах.',409);
   }
 
   const { data: tpl, error: tplErr } = await supabase
@@ -744,13 +744,16 @@ export async function confirmRecurringOccurrence(
     .maybeSingle();
   if (tplErr) throw tplErr;
   if (!tpl) throw new LifeApiError('NOT_FOUND', 'Регулярний платіж не знайдено', 404);
+  if (existingTx && tpl.next_occurrence > input.occurrence_date) {
+    return {transaction:toInt(existingTx as LifeTransactionRow,['amount_minor']),already_confirmed:true};
+  }
   if (!tpl.active) throw new LifeApiError('CONFLICT', 'Шаблон уже неактивний', 409);
   if (tpl.next_occurrence !== input.occurrence_date) {
     throw new LifeApiError('CONFLICT', `Очікується дата ${tpl.next_occurrence}`, 409);
   }
 
   const { transaction } = await createTransaction(supabase, userId, {
-    id: input.transaction_id,
+    id: transactionId,
     kind: tpl.kind,
     amount_minor: Number(tpl.amount_minor),
     account_id: tpl.account_id,
@@ -767,9 +770,13 @@ export async function confirmRecurringOccurrence(
     .update({ next_occurrence: next, active, updated_at: new Date().toISOString() })
     .eq('id', tpl.id)
     .eq('user_id', userId)
+    .eq('next_occurrence',input.occurrence_date)
+    .eq('active',true)
+    .is('deleted_at',null)
     .select(RECURRING_COLS)
-    .single();
+    .maybeSingle();
   if (upErr) throw upErr;
+  if (!updatedTpl) return {transaction,already_confirmed:true};
 
   return {
     transaction,

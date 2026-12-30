@@ -38,6 +38,7 @@ import com.vvcrm.lifeos.system.isRestrictedCapture
 import com.vvcrm.lifeos.system.QuickAccessNotification
 import com.vvcrm.lifeos.system.SystemNavigationRequest
 import com.vvcrm.lifeos.ui.LifeOsApp
+import com.vvcrm.lifeos.ui.SharedThought
 import com.vvcrm.lifeos.ui.theme.LifeOsTheme
 import java.util.UUID
 
@@ -46,6 +47,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var lock: DeviceAppLock
     private lateinit var capturePreferences: QuickCapturePreferences
     private var openTaskId by mutableStateOf<String?>(null)
+    private var pendingText by mutableStateOf<String?>(null)
     private var requestedDestination by mutableStateOf<SystemNavigationRequest?>(null)
     private var showQuickActions by mutableStateOf(false)
     private var requestNumber = 0L
@@ -84,6 +86,7 @@ class MainActivity : FragmentActivity() {
                         if (wasSignedIn) {
                             lock.closeAccess()
                             capturePreferences.clear()
+                            pendingText = null
                             openTaskId = null
                             requestedDestination = null
                         }
@@ -125,6 +128,8 @@ class MainActivity : FragmentActivity() {
                     } else {
                         AppLockScreen(lockState, lock, viewModel::logout)
                     }
+                } else if (signedIn && pendingText != null) {
+                    SharedThought(pendingText.orEmpty(),state,viewModel) { pendingText=null }
                 } else {
                     LifeOsApp(
                         state = state,
@@ -165,6 +170,15 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receiveDestination(intent: Intent?) {
+        if(intent?.action==Intent.ACTION_SEND && intent.type=="text/plain"){
+            val text=runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim() }.getOrNull()
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            intent.clipData=null
+            pendingText=text?.takeIf { it.isNotEmpty() }?.take(1001)
+            requestedDestination=null
+            openTaskId=null
+            return
+        }
         val taskId = intent?.getStringExtra(ReminderScheduler.EXTRA_OPEN_TASK_ID)
         val validTask = taskId?.takeIf { runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
         val destination = LifeShortcutIntents.destination(intent)

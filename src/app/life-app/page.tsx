@@ -78,7 +78,7 @@ export default function LifeAppDownloadPage() {
               Life OS (Android)
             </h1>
             <p className="text-sm text-[#475569]">
-              Ранковий брифінг, персональний день, мрії, цілі та умови кредитів • v1.5.0
+              Версія 1.8.0 · Журнал, інкубатор ідей, шаблони проєктів і регулярні платежі
             </p>
           </div>
         </div>

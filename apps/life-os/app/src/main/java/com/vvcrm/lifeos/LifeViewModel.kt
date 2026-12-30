@@ -308,6 +308,21 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun schedulePayment(payload:JsonObject,done:()->Unit) {
+        runMutation(onSuccess=done) { token -> api.record(token,"recurring",payload) }
+    }
+
+    suspend fun pendingPayouts():ApiResult<List<com.vvcrm.lifeos.data.PendingPayout>>? {
+        val session=_state.value.session?:return null
+        return executeWithAuth(session){api.pendingPayouts(it)}?.second
+    }
+
+    fun receivePayout(payout:com.vvcrm.lifeos.data.PendingPayout,account:String,category:String,done:()->Unit) {
+        val wallet=_state.value.wallet?:return
+        if(wallet.accounts.none { it.id==account } || wallet.categories.none { it.id==category && it.kind=="income" })return
+        runMutation(onSuccess=done){token->api.record(token,"payouts",payout.confirmation(account,category))}
+    }
+
     fun reconcileCash(id:String,account:com.vvcrm.lifeos.data.Pocket,actual:Long,done:()->Unit) {
         if(!account.cash || actual<0 || actual==account.balance || _state.value.walletBusy) return
         runMutation(onSuccess=done) { token ->

@@ -64,6 +64,9 @@ class LifeApiClient(
     suspend fun wallet(accessToken: String): ApiResult<com.vvcrm.lifeos.data.Wallet> =
         requestJson("GET", "/api/life/overview", null, accessToken)
 
+    suspend fun pendingPayouts(accessToken:String):ApiResult<List<com.vvcrm.lifeos.data.PendingPayout>> =
+        requestJson("GET","/api/life/payouts",null,accessToken)
+
     suspend fun debtForecast(accessToken: String, strategy: String, extraMinor: Long): ApiResult<com.vvcrm.lifeos.data.DebtForecast> =
         requestJson("GET", "/api/life/debts/strategy?strategy=$strategy&extra_minor=$extraMinor", null, accessToken)
 

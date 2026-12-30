@@ -18,6 +18,9 @@ export const unit:Partial<Record<Kind,string>>={
   training:'хв',practice:'хв',energy:'з 5',shift:'год',service:'км',recipe:'порцій',
 };
 export const costKinds:Kind[]=['service','repair','buy','wish','recipe'];
+// Recipes are reusable. An individual service, repair or purchase has one expense.
+export const singleExpense = (kind:Kind) => kind !== 'recipe' && costKinds.includes(kind);
+export type JournalExpenses = Record<string,{amount:number; day:string; voided:boolean}>;
 const day=z.string().refine(isValidIsoDate);
 const id=z.string().uuid();
 export const entrySchema=z.object({

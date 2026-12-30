@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { writeProjectPassport } from '@/app/life/(app)/plans/actions';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
-import type { ProjectPassport } from '@/lib/life/domain/project-passport';
+import { passportSections, projectScope, type PassportSection, type ProjectPassport } from '@/lib/life/domain/project-passport';
 import rhythm from './rhythm.module.css';
 import { generateClientUuid } from './tasks/types';
 
@@ -34,6 +34,27 @@ function Checklist({ label, items, onChange }: { label: string; items: Check[]; 
   );
 }
 
+export function ProjectReadiness({current, tasks}: {current?: ProjectPassport | null; tasks: {status:string}[]}) {
+  const criteria = current?.criteria ?? [];
+  const scope = projectScope(criteria, current?.baseline);
+  const open = criteria.find(c => !c.done);
+  const visible = (key: PassportSection) => !current?.hidden?.includes(key);
+  return <div className="my-3 space-y-1 text-sm [overflow-wrap:anywhere]">
+    {current?.result && <p>{current.result}</p>}
+    <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium tabular-nums">
+      <span>Задачі · {tasks.filter(t=>t.status==='done').length}/{tasks.length}</span>
+      <span>Критерії · {criteria.length ? criteria.filter(c=>c.done).length+'/'+criteria.length : 'не задано'}</span>
+      {visible('budget') && current?.budget_minor!=null && <span>Бюджет · {formatMinor(current.budget_minor)}</span>}
+    </div>
+    {open && <p>Ще перевірити · {open.title}</p>}
+    {!!(scope.added.length || scope.removed.length) && <p>Зміни від старту · +{scope.added.length} / −{scope.removed.length}</p>}
+    {current?.next_action && <p className="font-semibold text-[var(--life-accent)]">Далі · {current.next_action}</p>}
+    {current?.metric && <p>Результат · {current.metric}</p>}
+    {visible('fields') && current?.fields?.map((f,i)=>f.value && <p key={i}>{f.label} · {f.value}</p>)}
+    {current?.pause_reason && <p>Причина паузи · {current.pause_reason}</p>}
+  </div>;
+}
+
 export function ProjectPassportForm({ id, current }: { id: string; current?: ProjectPassport | null }) {
   const initial = current ?? empty;
   const [draft, setDraft] = useState(initial);
@@ -41,6 +62,19 @@ export function ProjectPassportForm({ id, current }: { id: string; current?: Pro
   const [criteria, setCriteria] = useState<Check[]>(() => initial.criteria.map((item, index) => ({ ...item, key: `criterion-${index}` })));
   const [budget, setBudget] = useState(initial.budget_minor === null ? '' : formatMinor(initial.budget_minor).replace(/\s*₴$/, ''));
   const [pending, start] = useTransition();
+  const [later, setLater] = useState<Check[]>(() => (initial.later ?? []).map((item,i)=>({...item,key:'later-'+i})));
+  const hidden = draft.hidden ?? [];
+  const fields = draft.fields ?? [];
+  const scope = projectScope(criteria, draft.baseline);
+  function move(row:Check, defer:boolean) {
+    if (defer) {
+      setLater([...later,row]);
+      setCriteria(criteria.filter(c=>c.key!==row.key));
+    } else {
+      setCriteria([...criteria,row]);
+      setLater(later.filter(c=>c.key!==row.key));
+    }
+  }
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'positive'; message: string }>();
 
   function save() {
@@ -55,6 +89,7 @@ export function ProjectPassportForm({ id, current }: { id: string; current?: Pro
         const result = await writeProjectPassport(id, {
           ...draft,
           budget_minor: amount,
+          later: later.map(({title,done})=>({title,done})),
           stages: stages.map(({ title, done }) => ({ title, done })),
           criteria: criteria.map(({ title, done }) => ({ title, done })),
         });
@@ -68,22 +103,66 @@ export function ProjectPassportForm({ id, current }: { id: string; current?: Pro
   return (
     <details className="border-t border-[var(--life-separator)] pt-2">
       <summary className="min-h-[var(--life-touch-min)] cursor-pointer py-2 font-semibold">Паспорт проєкту</summary>
-      {current?.next_action && <p className="text-sm [overflow-wrap:anywhere]"><strong>Наступна дія:</strong> {current.next_action}</p>}
-      {current && current.criteria.length > 0 && <p className={`${rhythm.muted} text-sm`}>Виконано критеріїв: {current.criteria.filter(({done}) => done).length} із {current.criteria.length}</p>}
       <form className="mt-3" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); save(); }}>
         <fieldset disabled={pending} className="min-w-0 space-y-3">
-          <label><span className="block text-sm">Опис проєкту</span><textarea className={rhythm.field} rows={3} maxLength={1500} value={draft.description ?? ''} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>
+          <details>
+            <summary className="cursor-pointer py-3 text-sm font-semibold">Видимі блоки</summary>
+            <p className={rhythm.muted}>Приховані значення залишаться в паспорті.</p>
+            <div className="flex flex-wrap gap-x-4">
+              {(Object.keys(passportSections) as PassportSection[]).map(key=>
+                <label className="flex min-h-12 items-center gap-2 text-sm" key={key}>
+                  <input type="checkbox" checked={!hidden.includes(key)}
+                    onChange={e=>setDraft({...draft,hidden:e.target.checked?hidden.filter(k=>k!==key):[...hidden,key]})}/>
+                  {passportSections[key]}
+                </label>)}
+            </div>
+          </details>
+          {!hidden.includes('description') && <label><span className="block text-sm">Опис проєкту</span><textarea className={rhythm.field} rows={3} maxLength={1500} value={draft.description ?? ''} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label>}
           <label><span className="block text-sm">Очікуваний результат</span><textarea className={rhythm.field} rows={3} maxLength={1500} value={draft.result} onChange={(event) => setDraft({ ...draft, result: event.target.value })} /></label>
           <label><span className="block text-sm">Кінцева дата</span><input className={rhythm.field} type="date" value={draft.deadline ?? ''} onChange={(event) => setDraft({ ...draft, deadline: event.target.value })} /></label>
           <label><span className="block text-sm">Наступна дія</span><input className={rhythm.field} maxLength={500} value={draft.next_action} onChange={(event) => setDraft({ ...draft, next_action: event.target.value })} /></label>
-          <label><span className="block text-sm">Бюджет, ₴</span><input className={rhythm.field} inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>
+          {!hidden.includes('budget') && <label><span className="block text-sm">Бюджет, ₴</span><input className={rhythm.field} inputMode="decimal" value={budget} onChange={(event) => setBudget(event.target.value)} /></label>}
           <label><span className="block text-sm">Показник результату</span><input className={rhythm.field} maxLength={500} value={draft.metric} onChange={(event) => setDraft({ ...draft, metric: event.target.value })} /></label>
           <label><span className="block text-sm">Причина паузи</span><input className={rhythm.field} maxLength={500} value={draft.pause_reason} onChange={(event) => setDraft({ ...draft, pause_reason: event.target.value })} /></label>
-          <label><span className="block text-sm">Ресурси й матеріали</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.resources ?? ''} onChange={(event) => setDraft({ ...draft, resources: event.target.value })} /></label>
-          <label><span className="block text-sm">Ризики</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.risks ?? ''} onChange={(event) => setDraft({ ...draft, risks: event.target.value })} /></label>
-          <label><span className="block text-sm">Рішення й нотатки</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.notes ?? ''} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
-          <Checklist label="Етапи" items={stages} onChange={setStages} />
+          {!hidden.includes('resources') && <label><span className="block text-sm">Ресурси й матеріали</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.resources ?? ''} onChange={(event) => setDraft({ ...draft, resources: event.target.value })} /></label>}
+          {!hidden.includes('risks') && <label><span className="block text-sm">Ризики</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.risks ?? ''} onChange={(event) => setDraft({ ...draft, risks: event.target.value })} /></label>}
+          {!hidden.includes('notes') && <label><span className="block text-sm">Рішення й нотатки</span><textarea className={rhythm.field} rows={2} maxLength={1500} value={draft.notes ?? ''} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>}
+          {!hidden.includes('stages') && <Checklist label="Етапи" items={stages} onChange={setStages} />}
           <Checklist label="Критерії завершення" items={criteria} onChange={setCriteria} />
+          {!draft.baseline?.length && criteria.length>0 && <button type="button" className={rhythm.action}
+            data-variant="secondary" disabled={criteria.some(c=>!c.title.trim())}
+            onClick={()=>setDraft({...draft,baseline:criteria.map(c=>c.title.trim())})}>Зафіксувати початкові критерії</button>}
+          {!!draft.baseline?.length && <section className="border-l-2 border-[var(--life-accent)] pl-3 text-sm [overflow-wrap:anywhere]">
+            <details>
+              <summary className="cursor-pointer py-3 font-semibold">На старті · {draft.baseline.length} / зараз · {criteria.length}</summary>
+              <ol className="list-inside list-decimal">{draft.baseline.map((text,i)=><li key={i}>{text}</li>)}</ol>
+            </details>
+            {scope.removed.map((text,i)=><p key={i}>Вилучено або змінено · {text}</p>)}
+            {scope.added.map(i=><div key={criteria[i].key} className="flex flex-wrap items-center justify-between gap-1">
+              <span>Додано · {criteria[i].title}</span>
+              <button className={rhythm.action} data-variant="quiet" type="button" disabled={later.length>=50}
+                onClick={()=>move(criteria[i],true)}>На наступний етап</button>
+            </div>)}
+          </section>}
+          {later.length>0 && <div className="space-y-1 text-sm [overflow-wrap:anywhere]">
+            <strong>Наступний етап · {later.length}</strong>
+            {later.map(row=><div key={row.key} className="flex flex-wrap items-center justify-between">
+              <span>{row.title}</span><button type="button" disabled={criteria.length>=50} className={rhythm.action}
+                data-variant="quiet" onClick={()=>move(row,false)}>Повернути</button>
+            </div>)}
+          </div>}
+          {!hidden.includes('fields') && <div className="space-y-2">
+            {fields.map((f,i)=><div className="flex flex-wrap gap-2" key={i}>
+              <input className={rhythm.field} required maxLength={60} placeholder="Назва поля" aria-label={'Назва поля '+(i+1)} value={f.label}
+                onChange={e=>setDraft({...draft,fields:fields.map((item,j)=>j===i?{...item,label:e.target.value}:item)})}/>
+              <input className={rhythm.field} maxLength={500} placeholder="Значення" aria-label={'Значення поля '+(i+1)} value={f.value}
+                onChange={e=>setDraft({...draft,fields:fields.map((item,j)=>j===i?{...item,value:e.target.value}:item)})}/>
+              <button type="button" className={rhythm.action} data-variant="quiet"
+                onClick={()=>setDraft({...draft,fields:fields.filter((_,j)=>j!==i)})}>Прибрати поле</button>
+            </div>)}
+            <button type="button" className={rhythm.action} data-variant="secondary" disabled={fields.length>=12}
+              onClick={()=>setDraft({...draft,fields:[...fields,{label:'',value:''}]})}>Додати власне поле</button>
+          </div>}
           <button type="submit" className={rhythm.action}>{pending ? 'Зберігаємо…' : 'Зберегти паспорт'}</button>
         </fieldset>
         {feedback && <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`${rhythm.notice} mt-2`} data-tone={feedback.tone}>{feedback.message}</p>}

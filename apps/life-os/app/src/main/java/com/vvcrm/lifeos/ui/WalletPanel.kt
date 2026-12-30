@@ -207,6 +207,7 @@ internal fun WalletPanel(
     val w = state.wallet
     val home = mode=="today"
     var preset by remember { mutableStateOf<Purchase?>(null) }
+    var sourceId by rememberSaveable { mutableStateOf("") }
     val idle = !state.loading && !state.walletBusy && !state.saving
     val canEdit = idle && !state.offline && state.walletError == null
     val canRecord = idle && (canEdit || state.offline && w?.accounts?.isNotEmpty() == true)
@@ -220,6 +221,7 @@ internal fun WalletPanel(
         val operation = requestedOperation
         if (mode == "finance" && canRecord && w?.accounts?.isNotEmpty() == true && operation != null) {
             preset = state.plan?.body?.purchases?.find { operation == it.routeKey() }
+            sourceId = if (operation.startsWith("entry-")) operation.removePrefix("entry-") else ""
             openEditor(if (operation == "income") "income" else "expense")
             onRequestedOperationHandled()
         }
@@ -256,6 +258,9 @@ internal fun WalletPanel(
                 RhythmAction("Бюджет", { navigate("budget") }, Modifier.weight(1f), secondary = true)
                 RhythmAction("Борги", { navigate("debts") }, Modifier.weight(1f), secondary = true)
             }
+            RhythmAction("Регулярні платежі"+(w.recurring?.let { " · "+it.size }?:""),
+                {navigate("recurring")},Modifier.fillMaxWidth(),secondary=true)
+            PayoutsPanel(w,state.email,canEdit,vm)
             if (w.accounts.isNotEmpty()) {
                 Text("Рахунки",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 w.accounts.forEach { account ->
@@ -349,9 +354,16 @@ internal fun WalletPanel(
             dismissButton={TextButton({undo=null}){Text("Залишити")}},
             confirmButton={TextButton({undo?.let(vm::undoPayment);undo=null}, enabled = canEdit){Text("Скасувати платіж")}})
     }
-    if (sheet.isNotEmpty() && w!=null) key(sheet,debtId) {
+    if (sheet.isNotEmpty() && w!=null) key(sheet,debtId,sourceId) {
         if(sheet=="terms") w.debts.find { it.id==debtId }?.let { TermsEditor(it,w,state,vm){sheet=""} }
-        else WalletEditor(w,sheet,w.debts.find { it.id==debtId },state,vm,preset){sheet="";preset=null}
+        else {
+            val source = state.plan?.body?.journal?.find { it.id==sourceId && !it.archived && sheet=="expense" }
+            val dismiss = { sheet="";preset=null;sourceId="" }
+            if (sourceId.isNotEmpty() && source==null) {
+                AlertDialog(onDismissRequest=dismiss, text={Text("Запис недоступний. Онови журнал і спробуй ще раз.")},
+                    confirmButton={TextButton(dismiss){Text("Закрити")}})
+            } else WalletEditor(w,sheet,w.debts.find { it.id==debtId },state,vm,preset,source,dismiss)
+        }
     }
 }
 
@@ -503,10 +515,10 @@ private fun ChoiceRow(items:List<String>, selected:String, enabled: Boolean = tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiState, vm:LifeViewModel, preset:Purchase?, close:()->Unit) {
-    val id = rememberSaveable { UUID.randomUUID().toString() }
+private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiState, vm:LifeViewModel, preset:Purchase?, source:JournalEntry?, close:()->Unit) {
+    val id = rememberSaveable { source?.expenseId() ?: UUID.randomUUID().toString() }
     val catId = rememberSaveable { UUID.randomUUID().toString() }
-    var amount by rememberSaveable { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf(source?.estimate?.let { java.math.BigDecimal.valueOf(it,2).toPlainString().replace('.',',') }.orEmpty()) }
     var cash by rememberSaveable { mutableStateOf(w.accounts.any { it.name=="Моно" }) }
     var name by rememberSaveable { mutableStateOf(if(kind=="account") (if(cash) "Готівка" else "Моно") else "") }
     var acc by rememberSaveable { mutableStateOf(if (kind=="payment" && w.accounts.size>1) "" else w.accounts.firstOrNull()?.id.orEmpty()) }
@@ -521,7 +533,7 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
     }
     LaunchedEffect(preset) { if (preset != null && kind == "expense") applyPurchase(preset) }
     var custom by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf(source?.title.orEmpty()) }
     var rate by rememberSaveable { mutableStateOf("") }
     var minimum by rememberSaveable { mutableStateOf("") }
     var due by rememberSaveable { mutableStateOf("") }
@@ -556,6 +568,7 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
                 "expense" -> "Витрата"
                 else -> "Надходження"
             }, style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+            if (source?.expenseId()!=null) Text("Одна витрата для «${source.title}». Вкажи фактичну суму.")
             if(kind=="account") {
                 ChoiceRow(listOf("Картка","Готівка"),if(cash) "Готівка" else "Картка") {
                     cash=it=="Готівка"

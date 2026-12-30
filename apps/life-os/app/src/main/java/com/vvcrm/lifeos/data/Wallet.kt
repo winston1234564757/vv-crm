@@ -8,6 +8,15 @@ import kotlinx.serialization.json.*
 @Serializable data class Pocket(val id:String, val name:String, val balance:Long, val cash:Boolean=false)
 @Serializable data class WalletCategory(val id:String, val name:String, val kind:String)
 @Serializable data class ExpenseOption(val id: String? = null, val name: String, val uses: Int = 0)
+@Serializable data class PendingPayout(
+    val id:String,val date:String,@SerialName("amount_minor") val amount:Long,val method:String?=null,
+) {
+    fun confirmation(account:String,category:String)=buildJsonObject {
+        put("source_id",id)
+        put("account_id",account)
+        put("category_id",category)
+    }
+}
 
 fun expenseKey(value: String) = value.trim().lowercase().replace(Regex("[’ʼ]"), "'").replace(Regex("\\s+"), " ")
 
@@ -39,6 +48,8 @@ fun List<Obligation>.nextObligation() = firstOrNull { it.direction == "owe" && i
     val accounts:List<Pocket>, val categories:List<WalletCategory>, val recent:List<WalletLine>,
     val week:List<Long>, val debts:List<Obligation>, val principal:Long, val owed:Long,
     val expenseOptions: List<ExpenseOption>? = null,
+    val incomeOptions: List<ExpenseOption>? = null,
+    val recurring: List<Schedule>? = null,
     val repeatPurchases: List<Purchase> = emptyList(),
     val freeUntilNextMinor: Long? = null, val nextPaymentDate: String? = null, val freeMoneyStatus: String? = null,
 )

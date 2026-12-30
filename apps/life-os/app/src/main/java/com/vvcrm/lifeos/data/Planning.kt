@@ -14,6 +14,17 @@ import java.util.UUID
     val area:String, val priority:Boolean=false, val current:String="", val one:String="", val three:String="",
     val five:String="", val reflection:String="", val goalId:String="",
 )
+@Serializable data class ProjectIdea(
+    val name: String, val id: String = UUID.randomUUID().toString(), val reviewAt: Long = 0L,
+) {
+    fun defer(now: Long) = copy(reviewAt = now + 72L * 60 * 60 * 1000)
+}
+@Serializable data class Incubator(val limit: Int = 3, val ideas: List<ProjectIdea> = emptyList()) {
+    fun pending(projects: List<LifeProject>): List<ProjectIdea> {
+        val started = projects.map { it.id }.toSet()
+        return ideas.filterNot { it.id in started }.sortedBy { it.reviewAt }
+    }
+}
 @Serializable data class Board(
     val items:List<Aim>,val widgets:List<String>,val auto:Boolean,val name:String,val city:String,
     val limit:Long,val sleep:Int,val night:String,val habits:List<Habit>,
@@ -22,6 +33,8 @@ import java.util.UUID
     val purchases:List<Purchase> = emptyList(),
     val collections:List<TaskCollection> = emptyList(),
     val visions:List<Vision> = emptyList(),
+    val journal:List<JournalEntry> = emptyList(),
+    val incubator:Incubator = Incubator(),
 ) {
     fun without(id:String)=copy(items=items.filter { it.id!=id }.map { if(it.parent==id) it.copy(parent="") else it },
         visions=visions.map { if(it.goalId==id) it.copy(goalId="") else it })
@@ -72,4 +85,5 @@ import java.util.UUID
     val body:Board,val revision:Int,val date:String,val progress:Map<String,Int>,val completed:Int,
     val available:Long?=null,val shop:Turnover?=null,val weather:Weather?=null,
     val sleepWeek: List<SleepDay> = emptyList(),
+    val expenses: Map<String,JournalExpense>? = null,
 )

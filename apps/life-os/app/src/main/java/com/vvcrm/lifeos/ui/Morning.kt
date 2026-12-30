@@ -90,6 +90,11 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
             }
         }
         if (!heavy) focus()
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton({go("thought")}){Text("+ Думка")}
+            TextButton({go("shopping")}){Text("Покупки")}
+            TextButton({go("history")}){Text("Мій шлях")}
+        }
     }
     if(config&&day!=null)BoardEditor(day,vm,!state.saving){config=false}
     if(show) {

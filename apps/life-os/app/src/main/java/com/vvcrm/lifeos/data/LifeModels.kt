@@ -49,6 +49,7 @@ data class LifeProject(
 )
 
 @Serializable data class ProjectCheckpoint(val title: String, val done: Boolean = false)
+@Serializable data class ProjectField(val label: String, val value: String = "")
 
 @Serializable data class ProjectPassport(
     val result: String = "",
@@ -63,7 +64,27 @@ data class LifeProject(
     val resources: String = "",
     val risks: String = "",
     val notes: String = "",
+    val hidden: List<String> = emptyList(),
+    val baseline: List<String> = emptyList(),
+    val later: List<ProjectCheckpoint> = emptyList(),
+    val fields: List<ProjectField> = emptyList(),
 )
+
+fun ProjectPassport.asTemplate() = ProjectPassport(
+    criteria = criteria.map { it.copy(done = false) },
+    stages = stages.map { it.copy(done = false) },
+    hidden = hidden, fields = fields.map { ProjectField(it.label) },
+)
+
+data class ProjectScope(val added: List<Int>, val removed: List<String>)
+fun ProjectPassport.scopeChanges(): ProjectScope {
+    val removed = baseline.toMutableList()
+    val added = criteria.indices.filter { i ->
+        val title = criteria[i].title.trim()
+        baseline.isNotEmpty() && title.isNotEmpty() && !removed.remove(title)
+    }
+    return ProjectScope(added, removed)
+}
 
 @Serializable
 data class LifeTask(

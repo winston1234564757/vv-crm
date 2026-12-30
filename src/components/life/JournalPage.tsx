@@ -1,7 +1,7 @@
 import {requireLifePageUser} from '@/lib/life/auth';
 import {dateInTimeZone} from '@/lib/life/domain/dates';
 import {getOrCreateSettings} from '@/lib/life/services/settings';
-import {planSnapshot} from '@/lib/life/services/plan';
+import {planSnapshot,journalExpenses} from '@/lib/life/services/plan';
 import {listTasks} from '@/lib/life/services/tasks';
 import {listProjects} from '@/lib/life/services/projects';
 import {Journal,type Section} from './Journal';
@@ -15,7 +15,7 @@ export async function JournalPage({section,searchParams}:JournalParams & {sectio
   ]);
   const today=dateInTimeZone(settings.timezone);
   return <Journal key={JSON.stringify(params)} section={section} {...snapshot}
-    today={today} initial={params}
+    today={today} initial={params} expenses={await journalExpenses(supabase,user.id,snapshot.body)}
     tasks={tasks.map(({id,title,status,project_id,completed_at})=>({
       id,title,status,project_id,done:completed_at?dateInTimeZone(settings.timezone,new Date(completed_at)):'',
     }))}

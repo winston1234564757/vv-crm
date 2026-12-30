@@ -10,13 +10,13 @@ import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
 import com.vvcrm.lifeos.data.*
 
-private val areas = linkedMapOf(
+internal val areas = linkedMapOf(
     "personal" to "Особисте", "money" to "Фінанси", "shop" to "Магазин", "health" to "Здоров’я",
     "kitchen" to "Кухня", "car" to "Авто", "home" to "Дім", "people" to "Люди", "growth" to "Розвиток"
 )
 
 @Composable
-internal fun PersonalScreen(state:LifeUiState, vm:LifeViewModel, habits:Boolean, go:(String)->Unit) {
+internal fun PersonalScreen(state:LifeUiState, vm:LifeViewModel, habits:Boolean, initial:String?=null, go:(String)->Unit) {
     val day=state.plan
     if(day==null || state.offline) {
         Text("Для перегляду потрібен актуальний план. Онови дані.",Modifier.padding(20.dp))
@@ -24,13 +24,14 @@ internal fun PersonalScreen(state:LifeUiState, vm:LifeViewModel, habits:Boolean,
     }
     val b=day.body
     val enabled=!state.saving && !state.loading
-    var area by remember { mutableStateOf(if(habits) "" else "personal") }
+    var area by remember { mutableStateOf(initial?.takeIf { it in areas } ?: if(habits) "" else "personal") }
     val stored=b.visions.find { it.area==area }
     var vision by remember(area,stored) { mutableStateOf(stored?:Vision(area)) }
     var title by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         Text(if(habits)"Виконання за тиждень" else "Моє майбутнє",style=MaterialTheme.typography.headlineSmall)
+        TextButton({go(if(area.isBlank()) "areas" else "area/"+area)}) {Text("Журнал сфери")}
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             if(habits) FilterChip(area=="",{area=""},{Text("Усі")})
             areas.forEach { (id,label) ->

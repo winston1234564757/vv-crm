@@ -21,7 +21,7 @@ window.saved=[];
 window.schedules=[];
 const props={ownerId:'local-test',today:'2026-12-29',month:'2026-12',paymentIds:[],funds:[],recurring:[],assets:[],
 forecast:{month:'2026-12',starting_balance_minor:0,forecast_end_balance_minor:0,planned_income_minor:0,planned_expense_minor:0,occurrences:[]},
-snapshot:{revision:7,body:{purchases:[]}},
+snapshot:{revision:7,body:{purchases:[],journal:[{kind:'repair',id:'b303e582-b439-46bd-bc39-1ad7a3e66615',title:'Ремонт',estimate:15750}]}},
 summary:{liquid_minor:500000,income_minor:140000,expense_minor:58000},netWorth:{current:{net_minor:120000}},
 accounts:[{id:'card',name:'Готівка',type:'cash',balance_minor:500000,corrections:[]}],
 transactions:[{id:'t',account_id:'card',category_id:'food',amount_minor:6500,kind:'expense',occurred_on:'2026-12-26'}],
@@ -61,7 +61,7 @@ createRoot(document.getElementById('root')).render(<div className={theme.root}><
 const mocks =
   `
 export function usePathname(){return location.pathname;}
-export function writeProjectPassport(){return {}}
+export function writeProjectPassport(id,passport){window.testPassport=passport;return {}}
 export function termsAction(){return {}}
 export function useRouter(){return {refresh(){}}}
 export default "a";
@@ -217,6 +217,23 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await loc('main dialog[open]').waitFor();
       await p.keyboard.press('Escape');
       assert.equal(await p.evaluate(() => window.saved.length), 2);
+      const repairId = 'b303e582-b439-46bd-bc39-1ad7a3e66615';
+      for (let attempt=0;attempt<2;attempt++) {
+        await p.evaluate(id=>{location.hash='entry-'+id;},repairId);
+        await p.getByText('Одна витрата для', {exact:false}).waitFor();
+        assert.equal(await loc('[name="amount"]').inputValue(),'157,50');
+        await loc('[name="amount"]').fill('152,25');
+        await p.getByRole('button', { name: 'Продукти', exact: true }).click();
+        await click('main dialog button[type=submit]');
+        await loc('main dialog[open]').waitFor({state:'hidden'});
+        const sent=await p.evaluate(()=>window.saved.at(-1));
+        assert.equal(sent.id,repairId);
+        assert.equal(sent.amount,'152,25');
+        assert.equal(sent.kind,'expense');
+      }
+      await p.getByRole('button', { name: 'Додати витрату', exact: true }).click();
+      assert.equal(await loc('[name="amount"]').inputValue(),'');
+      await p.keyboard.press('Escape');
       await p.getByRole('button', { name: 'Налаштувати вкладки' }).click();
       await p.getByLabel('Вкладка 1').selectOption('budget');
       await p.getByRole('button', { name: 'Готово' }).click();
@@ -347,6 +364,31 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Показати список').click();
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await shot('plans');
+      await p.locator('main summary').filter({hasText:'Інкубатор'}).click();
+      await p.getByPlaceholder('Ідея проєкту').fill('Тест інкубатора');
+      await byName('Зберегти ідею').click();
+      await p.waitForFunction(()=>window.testPlan?.incubator?.ideas[0]?.name==='Тест інкубатора');
+      await p.locator('main summary').filter({hasText:'Паспорт проєкту'}).click();
+      await p.getByLabel('Бюджет, ₴').fill('250,40');
+      await p.locator('main summary').filter({hasText:'Видимі блоки'}).click();
+      await p.getByRole('checkbox',{name:'Бюджет',exact:true}).uncheck();
+      const criteria=p.locator('fieldset').filter({has:p.locator('legend',{hasText:'Критерії завершення'})}).last();
+      await criteria.getByText('Додати пункт').click();
+      await p.getByLabel('Критерії завершення, пункт 1').fill('Початковий пункт');
+      await byName('Зафіксувати початкові критерії').click();
+      await criteria.getByText('Додати пункт').click();
+      await p.getByLabel('Критерії завершення, пункт 2').fill('Пізніше');
+      await byName('На наступний етап').click();
+      await byName('Зберегти паспорт').click();
+      await p.waitForFunction(()=>window.testPassport?.later?.length===1);
+      const passport=await p.evaluate(()=>window.testPassport);
+      assert.deepEqual(passport.hidden,['budget']);
+      assert.deepEqual(passport.baseline,['Початковий пункт']);
+      assert.equal(passport.budget_minor,25040);
+      assert.equal(passport.later[0].title,'Пізніше');
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await byName('Повернути').click();
+      assert.equal(await p.getByLabel('Критерії завершення, пункт 2').inputValue(),'Пізніше');
       await openScreen('week');
       await byName('Важка зміна').click();
       await byName('Скасувати позначку').click();

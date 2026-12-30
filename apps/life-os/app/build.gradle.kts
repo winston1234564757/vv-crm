@@ -25,8 +25,8 @@ android {
         applicationId = "com.vvcrm.lifeos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.7.1"
+        versionCode = 15
+        versionName = "1.8.0"
 
         buildConfigField("String", "DEFAULT_LIFE_URL", "\"$defaultLifeUrl\"")
     }

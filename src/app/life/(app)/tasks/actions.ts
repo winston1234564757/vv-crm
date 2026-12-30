@@ -10,6 +10,7 @@ import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { RecurrenceFreq, RecurrenceRule } from '@/lib/life/domain/recurrence';
 import {
   createProject,
+  listProjects,
   deleteProject,
   updateProject,
   type ProjectCreateInput,
@@ -24,6 +25,7 @@ import {
   type TaskUpdateInput,
 } from '@/lib/life/services/tasks';
 import { idSchema, taskStatusSchema } from '@/lib/life/validation/tasks';
+import { projectTemplate, projectPassportSchema } from '@/lib/life/domain/project-passport';
 
 const VALIDATION_ERROR_MESSAGE = 'Перевірте заповнені поля';
 const UNEXPECTED_ERROR_MESSAGE = 'Не вдалося виконати дію. Спробуйте ще раз';
@@ -335,6 +337,12 @@ export async function createProjectAction(_prev: ActionResult, formData: FormDat
       color: colorRaw === '' ? null : colorRaw,
       sort_order: sortRaw === '' ? 0 : Number(sortRaw),
     };
+    const templateId = fieldString(formData, 'template');
+    if (templateId) {
+      const source = (await listProjects(supabase, user.id)).find(p => p.id === templateId);
+      if (!source?.passport) return { error: 'Шаблон недоступний. Онови список проєктів.' };
+      input.passport = projectTemplate(projectPassportSchema.parse(source.passport));
+    }
     await createProject(supabase, user.id, input);
     revalidateProjectPaths();
     return { ok: true };

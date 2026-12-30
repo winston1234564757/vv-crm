@@ -1,5 +1,5 @@
 import { monthlyCharge, type DebtDeadline } from './debts';
-import { expenseOptions } from './expense-options';
+import { expenseOptions, incomeOptions } from './expense-options';
 import { computeAccountBalances, type LifeAccountRow, type LifeCategoryRow, type LifeTransactionRow } from './finance';
 import { addDaysIso } from './recurrence';
 import { repeatPurchases } from './week';
@@ -50,6 +50,7 @@ export function overview(
     owed:own.reduce((sum,d)=>sum+d.remaining,0),
     principal:own.reduce((sum,d)=>sum+d.principal,0),
     expenseOptions: expenseOptions(categories, posted.slice(0,100).filter(t=>t.kind==='expense').map(t=>t.category_id)),
+    incomeOptions: incomeOptions(categories),
     repeatPurchases: repeatPurchases(posted.slice(0,100)).filter(p =>
       accounts.some(a=>a.id===p.accountId) && categories.some(c=>c.id===p.categoryId && !c.is_system &&
         !c.archived_at && !c.deleted_at && c.kind==='expense')),

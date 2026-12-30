@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Plus, X, ArrowUpDown, ChevronRight, Settings2 } from 'lucide-react';
 import { expenseOptions, incomeOptions, type ExpenseOption } from '@/lib/life/domain/expense-options';
 import { ExpensePicker, expenseId } from './ExpensePicker';
+import { costKinds, singleExpense } from '@/lib/life/domain/journal';
 import { ReconcileCash } from './ReconcileCash';
 import styles from './finance.module.css';
 import rhythm from '@/components/life/rhythm.module.css';
@@ -183,6 +184,7 @@ export function FinanceWorkspace(props: Props) {
   const [txKind, setTxKind] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [draft, setDraft] = useState({ amount: '', account: '', destination: '', category: '', date: props.today, note: '' });
   const draftId = useRef<string | null>(null);
+  const [entryTitle,setEntryTitle] = useState('');
   const draftIdInput = useRef<HTMLInputElement | null>(null);
   const amountInput = useRef<HTMLInputElement | null>(null);
 
@@ -190,6 +192,7 @@ export function FinanceWorkspace(props: Props) {
     .filter(t=>!t.deleted_at && t.occurred_on<=props.today && t.kind==='expense').map(t=>t.category_id));
 
   function clearDraft() {
+    setEntryTitle('');
     draftId.current = null;
     newCategory.current = null;
     if (draftIdInput.current) draftIdInput.current.value = '';
@@ -278,12 +281,20 @@ export function FinanceWorkspace(props: Props) {
   useEffect(() => {
     const openHash = () => {
       const kind = location.hash.slice(1);
+      if (txPending || panel.current?.open) return;
       if (kind.startsWith('entry-')) {
         const entry = props.snapshot?.body.journal?.find(e=>!e.archived && e.id===kind.slice(6));
         window.history.replaceState(window.history.state, '', location.pathname+location.search);
-        if (entry) {
+        if (entry && costKinds.includes(entry.kind) && sourceAccount) {
+          clearDraft();
+          if (singleExpense(entry.kind)) {
+            draftId.current = entry.id;
+            setEntryTitle(entry.title);
+          }
           openOperation('expense');
-          setDraft(prev=>({...prev,note:entry.title,amount:entry.estimate?(entry.estimate/100).toFixed(2).replace('.',','):''}));
+          setDraft(prev=>({...prev,note:entry.title,amount:entry.estimate?formatMinor(entry.estimate).replace(/\s*₴$/,''):''}));
+        } else if (!sourceAccount) {
+          setTab('accounts');
         }
         return;
       }
@@ -395,6 +406,7 @@ export function FinanceWorkspace(props: Props) {
           <button className={styles.link} key={t.id} onClick={()=>setTab(t.id)}>{t.label} <ChevronRight size={15}/></button>)}</div>
       </>}
       <dialog ref={panel} className={styles.sheet} aria-labelledby="finance-operation"
+        onClose={()=>{if(entryTitle)clearDraft();}}
         onCancel={e=>{if(txPending)e.preventDefault();}}>
         <div className="flex items-center justify-between">
           <h2 id="finance-operation" className={rhythm.sectionTitle}>Нова операція</h2>
@@ -407,6 +419,7 @@ export function FinanceWorkspace(props: Props) {
                 <button type="button" className={rhythm.action} data-variant="quiet" disabled={txPending} onClick={() => startTransition(() => txAction(null))}>Нова чернетка</button>
               </div>
             )}
+            {entryTitle ? <p className="my-3 text-sm [overflow-wrap:anywhere]">Одна витрата для «{entryTitle}». Вкажи фактичну суму.</p> :
             <div role="group" aria-label="Тип операції" className="mt-3 flex flex-wrap gap-1.5">
               {(['expense', 'income', 'transfer'] as const).map((k) => (
                 <button
@@ -421,7 +434,7 @@ export function FinanceWorkspace(props: Props) {
                   {k === 'expense' ? 'Витрата' : k === 'income' ? 'Дохід' : 'Переказ'}
                 </button>
               ))}
-            </div>
+            </div>}
             {!sourceAccount ? (
               <p className={`${rhythm.notice} mt-3 text-sm`}>Спочатку створіть хоча б один рахунок.</p>
             ) : (

@@ -35,7 +35,20 @@ const visionSchema=z.object({
   goalId:z.union([id,z.literal('')]),
 }).strict();
 export type Vision=z.infer<typeof visionSchema>;
+const incubatorSchema = z.object({
+  limit: z.number().int().min(1).max(99),
+  ideas: z.array(z.object({
+    id, name: title, reviewAt: z.number().int().min(0).max(253402300799999),
+  }).strict()).max(100).refine(rows => unique(rows.map(row => row.id))),
+}).strict();
+export type Incubator = z.infer<typeof incubatorSchema>;
+export const reviewIn72Hours = (now: number) => now + 72 * 60 * 60 * 1000;
+export function pendingIdeas(data: Incubator, projects: {id:string}[]) {
+  const started = new Set(projects.map(p => p.id));
+  return data.ideas.filter(i => !started.has(i.id)).sort((a,b)=>a.reviewAt-b.reviewAt);
+}
 export const planSchema=z.object({
+  incubator:incubatorSchema.optional(),
   journal:journalSchema.optional(),
   visions:z.array(visionSchema).max(9).refine(rows=>unique(rows.map(row=>row.area))).optional(),
   collections:z.array(collectionSchema).max(30).refine(rows=>unique(rows.map(row=>row.id))).optional(),
@@ -62,6 +75,7 @@ export function preservePlanFields(input:Plan, previous:Plan):Plan {
   return {
     ...input,
     journal:input.journal??previous.journal,
+    incubator:input.incubator??previous.incubator,
     phoneWidgets: input.phoneWidgets ?? previous.phoneWidgets,
     rhythm: input.rhythm ?? previous.rhythm,
     purchases: input.purchases ?? previous.purchases,

@@ -165,6 +165,9 @@ export async function createTransactionAction(_prev: FinanceActionState, fd: For
       await createCategory(supabase, user.id, category);
     }
     await createTransaction(supabase, user.id, input);
+    if (input.kind === 'expense') {
+      for (const section of ['areas','inbox','notes','search']) revalidatePath('/life/'+section);
+    }
     revalidateFinance();
     return { ok: true, message: 'Операцію записано' };
   } catch (e) {
@@ -272,10 +275,8 @@ export async function confirmRecurringAction(fd: FormData): Promise<void> {
   const { user, supabase } = await requireLifePageUser();
   const recurringId = uuidSchema.parse(str(fd, 'recurring_id'));
   const occurrenceDate = str(fd, 'occurrence_date');
-  const txId = str(fd, 'transaction_id') || crypto.randomUUID();
   await confirmRecurringOccurrence(supabase, user.id, recurringId, {
     occurrence_date: occurrenceDate,
-    transaction_id: txId,
   });
   revalidateFinance();
 }

@@ -6,6 +6,12 @@ const checklist = z.array(z.object({
   done: z.boolean(),
 }).strict()).max(50);
 
+export const passportSections = {
+  description: 'Опис', budget: 'Бюджет', resources: 'Ресурси', risks: 'Ризики',
+  notes: 'Рішення й нотатки', stages: 'Етапи', fields: 'Власні поля',
+};
+export type PassportSection = keyof typeof passportSections;
+const section = z.enum(Object.keys(passportSections) as [PassportSection, ...PassportSection[]]);
 export const projectPassportSchema = z.object({
   result: z.string().trim().max(1500),
   criteria: checklist,
@@ -19,6 +25,33 @@ export const projectPassportSchema = z.object({
   resources: z.string().trim().max(1500).optional(),
   risks: z.string().trim().max(1500).optional(),
   notes: z.string().trim().max(1500).optional(),
+  hidden: z.array(section).max(7).refine(keys => new Set(keys).size === keys.length).optional(),
+  baseline: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  later: checklist.optional(),
+  fields: z.array(z.object({
+    label: z.string().trim().min(1).max(60), value: z.string().trim().max(500),
+  }).strict()).max(12).optional(),
 }).strict();
 
 export type ProjectPassport = z.infer<typeof projectPassportSchema>;
+
+export function projectTemplate(source: ProjectPassport): ProjectPassport {
+  const reset = (rows: ProjectPassport['criteria']) => rows.map(({ title }) => ({ title, done: false }));
+  return {
+    result: '', budget_minor: null, next_action: '', metric: '', pause_reason: '',
+    criteria: reset(source.criteria), stages: reset(source.stages),
+    hidden: [...(source.hidden ?? [])], fields: source.fields?.map(({ label }) => ({ label, value: '' })) ?? [],
+  };
+}
+
+// Match duplicate titles one by one. Checking an item or reordering it never changes scope.
+export function projectScope(criteria: ProjectPassport['criteria'], baseline: string[] = []) {
+  const removed = [...baseline];
+  const added: number[] = [];
+  if (baseline.length) criteria.forEach(({ title }, index) => {
+    const pos = removed.indexOf(title.trim());
+    if (pos >= 0) removed.splice(pos, 1);
+    else if (title.trim()) added.push(index);
+  });
+  return { added, removed };
+}

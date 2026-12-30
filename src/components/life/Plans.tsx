@@ -3,7 +3,8 @@
 import {useState,useTransition,useRef,useEffect,type ReactNode} from 'react';
 import Link from 'next/link';
 import rhythm from '@/components/life/rhythm.module.css';
-import { ProjectPassportForm } from './ProjectPassportForm';
+import { ProjectPassportForm, ProjectReadiness } from './ProjectPassportForm';
+import { ProjectIncubator } from './ProjectIncubator';
 import { usePhoneLayout, useViewChoice } from './useViewChoice';
 import {writePlan} from '@/app/life/(app)/plans/actions';
 import {createProjectAction,updateProjectAction,deleteProjectAction,createQuickTaskAction} from '@/app/life/(app)/tasks/actions';
@@ -127,7 +128,7 @@ export function Plans({day,projects,tasks}:Props){
   }
   function submit(fd:FormData,method:typeof createProjectAction){
     if(!fd.get('id'))fd.set('id',crypto.randomUUID());
-    start(async()=>{const r=await method({},fd);notify(r.ok?'Збережено':r.error||Object.values(r.fieldErrors??{})[0]||'Перевір поля');});
+    start(async()=>{const r=await method({},fd);if(r.ok&&method===createProjectAction)select(String(fd.get("id")));notify(r.ok?'Збережено':r.error||Object.values(r.fieldErrors??{})[0]||'Перевір поля');});
   }
   return <div data-life-area="plans" className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center gap-2">
@@ -187,10 +188,25 @@ export function Plans({day,projects,tasks}:Props){
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className={rhythm.sectionTitle}>{archive?'Архів проєктів':'Активні проєкти'} · {projects.filter(p=>!!p.archived_at===archive).length}</h2>
       {!archive&&<details><summary className="cursor-pointer py-3 text-sm font-semibold text-[var(--life-accent)]">Новий проєкт</summary>
-        {projects.filter(p=>!p.archived_at).length>=3 && <p className="my-2 max-w-sm text-sm">У роботі вже три або більше проєктів. Додай ще один, якщо є час на наступну дію.</p>}
-        <form action={fd=>submit(fd,createProjectAction)} className="flex gap-2"><input name="name" aria-label="Назва нового проєкту" placeholder="Назва проєкту" required maxLength={200} className={field}/><button disabled={busy} className={primary}>Створити</button></form>
+        <form action={fd=>submit(fd,createProjectAction)} className="grid max-w-sm gap-2">
+          {projects.some(p=>p.passport)&&<label className="text-sm">Шаблон
+            <select className={field} name="template">
+              <option value="">З чистого аркуша</option>
+              {projects.filter(p=>p.passport).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <span className={rhythm.muted}>Копіюємо тільки структуру, етапи та критерії.</span>
+          </label>}
+          <input name="name" aria-label="Назва нового проєкту" placeholder="Назва проєкту" required maxLength={200} className={field}/><button disabled={busy} className={primary}>Створити</button></form>
       </details>}
     </div>
+    {!archive && <ProjectIncubator data={b.incubator??{limit:3,ideas:[]}} projects={projects} tasks={tasks}
+      busy={busy||pending} save={(incubator,done)=>save({...b,incubator},done)}
+      launch={(idea)=>{
+        const fd=new FormData();
+        fd.set('name',idea.name);
+        fd.set('id',idea.id);
+        submit(fd,createProjectAction);
+      }}/>}
     <div className={expanded?'block':'grid items-start gap-4 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]'}>
       {!expanded&&<nav aria-label="Вибір проєкту" className="grid gap-1">
         {visible.map(p=><button type="button" key={p.id} aria-pressed={selected?.id===p.id} onClick={()=>select(p.id)}
@@ -202,6 +218,7 @@ export function Plans({day,projects,tasks}:Props){
       {visible.filter(p=>p.id===selected?.id).map(p=><section className={card} key={p.id} id={'project-'+p.id}>
         <button className="float-right min-h-11 px-2 text-sm" type="button" onClick={()=>expand(!expanded)}>{expanded?'Показати список':'Розгорнути'}</button>
         <h3 className="text-lg font-semibold"><Link href={'/life/tasks?project_id='+p.id}>{p.name} ↗</Link></h3>
+        <ProjectReadiness current={p.passport} tasks={tasks.filter(t=>t.project_id===p.id)} />
         {b.items.filter(i=>i.projects.includes(p.id)).map(i=><button key={i.id} className="block text-left text-sm hover:underline" onClick={()=>set(i)}>Ціль · {i.title}</button>)}
         {tasks.filter(t=>t.project_id===p.id&&t.status==='todo').slice(0,3).map(t=><Link key={t.id} href={'/life/tasks/'+t.id} className="block border-t border-[var(--life-separator)] py-3 text-sm hover:underline">○ {t.title}</Link>)}
         <Link className="block py-2 text-sm font-medium text-[var(--life-accent)]" href={'/life/tasks?project_id='+p.id+'&status=all'}>Усі задачі · {tasks.filter(t=>t.project_id===p.id).length} →</Link>
@@ -210,7 +227,8 @@ export function Plans({day,projects,tasks}:Props){
         {!archive&&<form action={fd=>submit(fd,createQuickTaskAction)} className="flex gap-2"><input name="project_id" type="hidden" value={p.id}/><input name="title" placeholder="Задача на сьогодні" maxLength={500} required className={field}/><button disabled={busy} className={link} data-variant="quiet">Додати</button></form>}
         <form action={fd=>submit(fd,updateProjectAction)}><input name="id" type="hidden" value={p.id}/><input name="archived" type="hidden" value={String(!archive)}/><button disabled={busy} className={link} data-variant="quiet">{archive?'Повернути':'В архів'}</button></form>
         {archive&&<button disabled={busy} className={link} data-variant="quiet" onClick={()=>{if(confirm('Видалити проєкт?')){const fd=new FormData();fd.set('id',p.id);submit(fd,deleteProjectAction);}}}>Видалити</button>}
-        <ProjectPassportForm id={p.id} current={p.passport} /></details>
+        </details>
+        <ProjectPassportForm id={p.id} current={p.passport} />
       </section>)}
     </div></>}
     {edit&&<Sheet title={edit.kind==='goal'?'Ціль':'Мрія'} close={()=>set(undefined)}>

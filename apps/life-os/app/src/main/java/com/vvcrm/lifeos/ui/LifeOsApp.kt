@@ -17,6 +17,10 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -110,6 +114,10 @@ internal fun LifeOsApp(
         BottomItem("insights","Аналітика",Icons.Outlined.BarChart,RhythmSection.Finance),
         BottomItem("me","Я",Icons.Outlined.Person,RhythmSection.Settings),
         BottomItem("habits","Звички",Icons.Outlined.Repeat,RhythmSection.Tasks),
+        BottomItem("areas","Сфери",Icons.Outlined.GridView,RhythmSection.Plans),
+        BottomItem("inbox","Вхідні",Icons.Outlined.Inbox,RhythmSection.Tasks),
+        BottomItem("notes","Нотатки",Icons.Outlined.Description,RhythmSection.Plans),
+        BottomItem("search","Пошук",Icons.Outlined.Search,RhythmSection.Settings),
         BottomItem("add", "Додати", Icons.Outlined.Add, RhythmSection.Finance),
         BottomItem("finance", "Фінанси", Icons.Outlined.AccountBalanceWallet, RhythmSection.Finance),
         BottomItem("more", "Більше", Icons.Outlined.MoreHoriz, RhythmSection.Settings),
@@ -142,10 +150,15 @@ internal fun LifeOsApp(
         currentRoute == "settings" -> "Налаштування"
         currentRoute == "health" -> "Здоров’я"
         currentRoute == "budget" -> "План бюджету"
+        currentRoute == "recurring" -> "Регулярні платежі"
         currentRoute == "progress" -> "Мій прогрес"
         currentRoute == "me" -> "Я"
         currentRoute == "habits" -> "Звички"
         currentRoute == "insights" -> "Аналітика"
+        currentRoute in journalRoutes -> journalRoutes.getValue(currentRoute)
+        currentRoute.startsWith("area/") -> "Сфери"
+        currentRoute.startsWith("focusHabits/") -> "Звички"
+        currentRoute.startsWith("vision/") -> "Я"
         else -> "Life OS"
     }
 
@@ -184,6 +197,7 @@ internal fun LifeOsApp(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 TextButton({more=false;chooseCapture=true},modifier=Modifier.fillMaxWidth()) { Text("Додати") }
                 listOf("today" to "Сьогодні","finance" to "Фінанси","tasks" to "Задачі", "plans" to "Цілі й проєкти", "debts" to "Борги",
+                    "areas" to "Сфери","inbox" to "Вхідні","notes" to "Нотатки","search" to "Пошук",
                     "me" to "Я","habits" to "Звички",
                     "budget" to "Бюджет", "progress" to "Мій прогрес", "insights" to "Аналітика",
                     "settings" to "Налаштування").filter { it.first !in slots }.forEach { (key, name) ->
@@ -219,6 +233,8 @@ internal fun LifeOsApp(
                     TextButton(onClick = { chooseCapture = false; openWalletOperation("expense") }) { Text("Витрата") }
                     TextButton(onClick = { chooseCapture = false; openWalletOperation("income") }) { Text("Дохід") }
                     TextButton(onClick = { chooseCapture = false; navController.navigate("task/new") }) { Text("Задача") }
+                    TextButton({chooseCapture=false;navController.navigate("thought")}) { Text("Думка") }
+                    TextButton({chooseCapture=false;navController.navigate("diary")}) { Text("Запис у щоденнику") }
                     state.wallet?.let { wallet ->
                         state.plan?.body?.purchases?.filter { it.quick && it.available(wallet) }?.take(3)?.forEach { entry ->
                             TextButton({ chooseCapture = false; openWalletOperation(entry.routeKey()) }) {
@@ -252,7 +268,7 @@ internal fun LifeOsApp(
             if(currentRoute!="today" || "more" !in slots) TopAppBar(
                 title = { Text(title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
                 navigationIcon = {
-                    if (isTaskDetailOrNew || currentRoute in setOf("settings", "health", "budget")) {
+                    if (isTaskDetailOrNew || currentRoute in journalRoutes || currentRoute.contains("/") || currentRoute in setOf("settings", "health", "budget", "recurring")) {
                         IconButton(onClick = { navController.popBackStack() }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
                         }
@@ -318,6 +334,19 @@ internal fun LifeOsApp(
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             NavHost(navController = navController, startDestination = "today") {
+                (journalRoutes.keys+"area/{scope}").forEach { path ->
+                    composable(path) { entry ->
+                        JournalScreen(state,viewModel,if(path.startsWith("area/")) "areas" else path,
+                            entry.arguments?.getString("scope").orEmpty(),openWalletOperation,
+                            {navController.popBackStack()}) { navController.navigate(it){launchSingleTop=true} }
+                    }
+                }
+                composable("focusHabits/{scope}") { entry ->
+                    PersonalScreen(state,viewModel,true,entry.arguments?.getString("scope")){navController.navigate(it)}
+                }
+                composable("vision/{scope}") { entry ->
+                    PersonalScreen(state,viewModel,false,entry.arguments?.getString("scope")){navController.navigate(it)}
+                }
                 composable("me") { PersonalScreen(state,viewModel,false){navController.navigate(it)} }
                 composable("habits") { PersonalScreen(state,viewModel,true){navController.navigate(it)} }
                 composable("progress") { ReviewScreen(state, false) { navController.navigate(it) } }
@@ -385,6 +414,7 @@ internal fun LifeOsApp(
                         onRequestedOperationHandled = { walletOperation = null },
                     )
                 }
+                composable("recurring") { RecurringScreen(state, viewModel) }
                 composable("debts") {
                     WalletPanel(state,viewModel,"debts")
                 }

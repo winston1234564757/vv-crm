@@ -16,6 +16,13 @@ internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, navigate: (Str
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val day = state.plan
+        TextButton({navigate(if(analytics)"compare" else "history")}) {
+            Text(if(analytics)"Порівняти періоди" else "Мій шлях")
+        }
+        if(!analytics && !state.offline) day?.body?.journal?.filter { !it.archived && it.kind=="win" }
+            ?.sortedByDescending { it.day }?.take(3)?.forEach { e->
+                TextButton({navigate("area/"+e.area)}) {Text("✓ "+e.title)}
+            }
         val w = state.wallet
         if (analytics) {
             Text("Гроші", style=MaterialTheme.typography.titleLarge)

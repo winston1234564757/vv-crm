@@ -123,13 +123,13 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
             Text(if(archive)"Архів проєктів" else "Проєкти",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=22.sp)
             if(!archive)TextButton({project=LifeProject("","")}){Text("+ Проєкт")}
         }
-        if(!archive && projects.count { it.archivedAt==null }>=3)
-            Text("Орієнтир — три активні проєкти. Наступний варто почати, якщо маєш час на перший крок.",style=MaterialTheme.typography.bodySmall)
+        if (!archive) ProjectIncubator(day, projects, state.tasks, enabled, vm) { expanded = it }
         projects.filter { (it.archivedAt!=null)==archive }.sortedByDescending { it.id==expanded }.forEach { p->
             val tasks=state.tasks.filter { it.projectId==p.id && it.parentTaskId==null && it.status!="cancelled" }
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(14.dp)) {
                     Text(p.name,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                    Text("Задачі · ${tasks.count { it.status=="done" }}/${tasks.size}")
                     if(p.passport?.nextAction.isNullOrBlank()) tasks.firstOrNull { it.status=="todo" }?.let { next ->
                         TextButton({go("task/"+next.id)}) {Text("Далі · "+next.title)}
                     }
@@ -137,8 +137,16 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
                         passport.result.takeIf(String::isNotBlank)?.let { Text(it) }
                         passport.nextAction.takeIf(String::isNotBlank)?.let { Text("Наступна дія: $it") }
                         if (passport.criteria.isNotEmpty()) Text("Критерії: ${passport.criteria.count { it.done }} з ${passport.criteria.size}")
-                        if (passport.stages.isNotEmpty()) Text("Етапи: ${passport.stages.count { it.done }} з ${passport.stages.size}")
-                        passport.budgetMinor?.let { Text("Бюджет: ${Money.formatMinor(it)}") }
+                        if (passport.criteria.isEmpty()) Text("Критерії ще не задано")
+                        passport.criteria.firstOrNull { !it.done }?.let { Text("Ще перевірити · ${it.title}") }
+                        val changes = passport.scopeChanges()
+                        if (changes.added.isNotEmpty() || changes.removed.isNotEmpty())
+                            Text("Зміни від старту · +${changes.added.size} / −${changes.removed.size}")
+                        if ("stages" !in passport.hidden && passport.stages.isNotEmpty()) Text("Етапи · ${passport.stages.count { it.done }} з ${passport.stages.size}")
+                        if ("budget" !in passport.hidden) passport.budgetMinor?.let { Text("Бюджет · ${Money.formatMinor(it)}") }
+                        if ("fields" !in passport.hidden) passport.fields.filter { it.value.isNotBlank() }.forEach { Text("${it.label} · ${it.value}") }
+                        if (passport.metric.isNotBlank()) Text("Результат · ${passport.metric}")
+                        if (passport.pauseReason.isNotBlank()) Text("Причина паузи · ${passport.pauseReason}")
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())){
                         TextButton({expanded=if(expanded==p.id)"" else p.id}){Text("Задачі  "+tasks.count { it.status=="done" }+"/"+tasks.size)}
@@ -159,17 +167,17 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     editing?.let { AimEditor(it,day,projects,vm,enabled){editing=null} }
     if(settings) BoardEditor(day,vm,enabled){settings=false}
     project?.let { p->
-        ProjectPassportEditor(p, vm, archive, enabled, state.actionMessage) { project = null }
+        ProjectPassportEditor(p, projects, vm, archive, enabled, state.actionMessage) { project = null }
     }
 }
 
 @Composable
 private fun ProjectPassportEditor(
-    project: LifeProject, vm: LifeViewModel, archived: Boolean, enabled: Boolean, message: String?, close: () -> Unit,
+    project: LifeProject, projects: List<LifeProject>, vm: LifeViewModel, archived: Boolean, enabled: Boolean, message: String?, close: () -> Unit,
 ) {
     val createId = rememberSaveable(project.id) { UUID.randomUUID().toString() }
     var name by rememberSaveable(project.id) { mutableStateOf(project.name) }
-    var passport by remember(project.id) { mutableStateOf(project.passport ?: ProjectPassport()) }
+    var passport by rememberSaveable(project.id, stateSaver = passportSaver) { mutableStateOf(project.passport ?: ProjectPassport()) }
     var budget by rememberSaveable(project.id) {
         mutableStateOf(project.passport?.budgetMinor?.let { Money.formatMinor(it).substringBefore("₴").trim() }.orEmpty())
     }
@@ -177,24 +185,49 @@ private fun ProjectPassportEditor(
     val budgetMinor = Money.parseToMinor(budget)?.takeIf { it <= 1_000_000_000_000L }
     val validDate = passport.deadline.isBlank() || (passport.deadline.length == 10 && runCatching { LocalDate.parse(passport.deadline) }.isSuccess)
     val valid = name.isNotBlank() && validDate && (budget.isBlank() || budgetMinor != null) &&
-        (passport.criteria + passport.stages).all { it.title.isNotBlank() }
+        (passport.criteria + passport.stages).all { it.title.isNotBlank() } && passport.fields.all { it.label.isNotBlank() }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Паспорт проєкту") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
                 Field("Назва", name, 200) { name = it }
-                Field("Опис", passport.description, 1500) { passport = passport.copy(description = it) }
+                if (project.id.isEmpty() && projects.any { it.passport != null } && passport == ProjectPassport() && budget.isEmpty()) {
+                    var choose by remember { mutableStateOf(false) }
+                    TextButton({ choose = !choose }) { Text("Взяти за шаблон") }
+                    if (choose) {
+                        Text("Копіюємо тільки структуру, етапи та критерії.")
+                        projects.forEach { p -> p.passport?.let { source ->
+                            TextButton({ passport = source.asTemplate(); choose = false }) { Text(p.name) }
+                        } }
+                    }
+                }
+                PassportVisibility(passport) { passport = it }
+                if ("description" !in passport.hidden) Field("Опис", passport.description, 1500) { passport = passport.copy(description = it) }
                 Field("Очікуваний результат", passport.result, 1500) { passport = passport.copy(result = it) }
                 ProjectChecklist("Критерії завершення", passport.criteria) { passport = passport.copy(criteria = it) }
-                ProjectChecklist("Етапи", passport.stages) { passport = passport.copy(stages = it) }
-                Field("Бюджет, ₴", budget, 18) { budget = it }
+                ProjectScopeEditor(passport) { passport = it }
+                if ("stages" !in passport.hidden) ProjectChecklist("Етапи", passport.stages) { passport = passport.copy(stages = it) }
+                if ("budget" !in passport.hidden) Field("Бюджет, ₴", budget, 18) { budget = it }
                 Field("Строк · РРРР-ММ-ДД", passport.deadline, 10) { passport = passport.copy(deadline = it) }
                 Field("Наступна дія", passport.nextAction, 500) { passport = passport.copy(nextAction = it) }
                 Field("Показник результату", passport.metric, 500) { passport = passport.copy(metric = it) }
-                Field("Ресурси", passport.resources, 1500) { passport = passport.copy(resources = it) }
-                Field("Ризики", passport.risks, 1500) { passport = passport.copy(risks = it) }
-                Field("Нотатки", passport.notes, 1500) { passport = passport.copy(notes = it) }
+                if ("resources" !in passport.hidden) Field("Ресурси", passport.resources, 1500) { passport = passport.copy(resources = it) }
+                if ("risks" !in passport.hidden) Field("Ризики", passport.risks, 1500) { passport = passport.copy(risks = it) }
+                if ("notes" !in passport.hidden) Field("Нотатки", passport.notes, 1500) { passport = passport.copy(notes = it) }
+                if ("fields" !in passport.hidden) {
+                    passport.fields.forEachIndexed { i, f ->
+                        fun change(new: ProjectField) {
+                            passport = passport.copy(fields = passport.fields.mapIndexed { j, item -> if (i == j) new else item })
+                        }
+                        Field("Назва поля", f.label, 60) { change(f.copy(label = it)) }
+                        Field("Значення", f.value, 500) { change(f.copy(value = it)) }
+                        TextButton({ passport = passport.copy(fields = passport.fields.filterIndexed { j, _ -> i != j }) }) { Text("Прибрати поле") }
+                    }
+                    TextButton({ passport = passport.copy(fields = passport.fields + ProjectField("")) }, enabled = passport.fields.size < 12) {
+                        Text("Додати власне поле")
+                    }
+                }
                 Field("Причина паузи", passport.pauseReason, 500) { passport = passport.copy(pauseReason = it) }
                 if (!valid) RhythmNotice("Перевір назву, дати, бюджет та заповнення пунктів.", error = true)
                 message?.let { RhythmNotice(it, error = true) }

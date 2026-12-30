@@ -7,6 +7,7 @@ import {taskFromEntry} from '@/app/life/(app)/areas/actions';
 import {areaNames,type Plan} from '@/lib/life/domain/plan';
 import {addDaysIso} from '@/lib/life/domain/recurrence';
 import {formatMinor} from '@/lib/life/domain/money';
+import {singleExpense,type JournalExpenses} from '@/lib/life/domain/journal';
 import {areaKinds,entryNames,journalSchema,unit,costKinds,isAction,periodData,shoppingRows,type Area,type Entry,type Kind} from '@/lib/life/domain/journal';
 import {JournalEditor,areas,kinds} from './JournalEditor';
 import s from './journal.module.css';
@@ -16,6 +17,7 @@ const views={list:'Огляд',shopping:'Покупки',history:'Мій шля�
 export type Section=keyof typeof sections;
 type View=keyof typeof views;
 type Props={
+  expenses?:JournalExpenses|null;
   initial:{area?:string;view?:string;entry?:string;add?:string};section:Section;today:string;
   body:Plan;revision:number;tasks:{id:string;title:string;project_id:string|null;status:string;done:string}[];
   projects:{id:string;name:string}[];
@@ -26,7 +28,7 @@ const dueFirst=(a:Entry,b:Entry)=>(a.due||'9999').localeCompare(b.due||'9999');
 function blank(area:Area,kind:Kind,day:string):Entry{
   return {area,kind,day,id:'',title:'',text:'',due:'',completed:'',archived:false};
 }
-export function Journal({section,body,revision,today,initial,tasks,projects}:Props){
+export function Journal({section,body,revision,today,initial,tasks,projects,expenses={}}:Props){
   const scope=areas.find(a=>a===initial.area);
   const first=scope??'personal';
   const add=kinds(first).find(k=>k===initial.add);
@@ -106,6 +108,8 @@ export function Journal({section,body,revision,today,initial,tasks,projects}:Pro
   }
   const scopeUrl=scope?'&area='+scope:'';
   const costs=item&&costKinds.includes(item.kind);
+  const paid=item&&expenses?.[item.id];
+  const unknown=item&&singleExpense(item.kind)&&expenses===null;
   const scaled=item&&item.kind==='recipe'?shoppingRows(item,Number(portions||item.value),today,()=> ''):[];
   const existing=item&&shopping.filter(e=>e.source===item.id);
   const current=scope&&body.visions?.find(v=>v.area===scope);
@@ -135,6 +139,9 @@ export function Journal({section,body,revision,today,initial,tasks,projects}:Pro
             {item.due&&<p>Термін {date(item.due)}</p>}
             {item.value&&<p>{item.value} {unit[item.kind]}</p>}
             {item.estimate&&<p>Орієнтовно {formatMinor(item.estimate)}</p>}
+            {paid && <p>{paid.voided?'Операцію змінено або скасовано. Перевір історію фінансів.':
+              'Записано витрату · '+formatMinor(paid.amount)+' · '+date(paid.day)}</p>}
+            {unknown && <p>Не вдалося звірити оплату. Онови сторінку перед записом витрати.</p>}
             {linked&&<Link href={'/life/tasks/'+linked.id}>Задача · {linked.status==='done'?'Виконано':linked.status==='todo'?'В роботі':'Скасована'} <ArrowUpRight size={17}/></Link>}
             {!item.archived&&<>
               {item.kind==='recipe'&&!!item.ingredients?.length&&<div className={s.stack}>
@@ -146,7 +153,7 @@ export function Journal({section,body,revision,today,initial,tasks,projects}:Pro
               <div className={s.line}>
                 {isAction(item)&&!linked&&<button className={s.primary} onClick={()=>update({...item,completed:item.completed?'':today})}>{item.completed?'Повернути в роботу':'Виконано'}</button>}
                 {item.kind==='thought'&&<button onClick={()=>update({...item,kind:'note'})}>У нотатки</button>}
-                {costs&&<Link href={'/life/finance#entry-'+item.id}>Записати витрату <ArrowUpRight size={16}/></Link>}
+                {costs&&!paid&&!unknown&&<Link href={'/life/finance#entry-'+item.id}>Записати витрату <ArrowUpRight size={16}/></Link>}
                 <button onClick={()=>edit(item)}>Редагувати</button>
               </div>
               {!linked&&!item.completed&&<details><summary>Створити задачу</summary>

@@ -9,6 +9,27 @@ import {listProjects} from './projects';
 import {listTasks} from './tasks';
 import {preservePlanFields} from '../domain/plan';
 import {cache} from 'react';
+import {singleExpense, type JournalExpenses} from '../domain/journal';
+
+// Only confirmed transactions are facts. Never write amounts or payment flags into plan JSON.
+export async function journalExpenses(db:LifeSupabase, uid:string, body:ReturnType<typeof planSchema.parse>):Promise<JournalExpenses|null> {
+  const ids = (body.journal ?? []).filter(row=>singleExpense(row.kind)).map(row=>row.id);
+  const expenses: JournalExpenses = {};
+  try {
+    for (let offset=0; offset<ids.length; offset+=50) {
+      const {data,error}=await db.from('life_transactions').select('id,amount_minor,occurred_on,kind,deleted_at')
+        .eq('user_id',uid).in('id',ids.slice(offset,offset+50));
+      if (error || !data) return null;
+      for (const row of data) {
+        const voided = !!row.deleted_at || row.kind!=='expense';
+        expenses[row.id] = {voided, day: row.occurred_on, amount: voided ? 0 : Number(row.amount_minor)};
+      }
+    }
+    return expenses;
+  } catch {
+    return null;
+  }
+}
 
 // Request-scoped cache for the authenticated shell and the current page.
 export const planSnapshot = cache(async (db:LifeSupabase,uid:string) => {
@@ -69,7 +90,8 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
     .eq('user_id',uid).eq('kind','expense').eq('occurred_on',date).is('deleted_at',null):null;
   const available=spending?.data && spending.data.length===spending.count?
     body.limit-spending.data.reduce((sum,row)=>sum+Number(row.amount_minor),0):null;
-  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:await weather(clean.city),completed};
+  const [forecast,expenses]=await Promise.all([weather(clean.city),journalExpenses(db,uid,body)]);
+  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:forecast,completed,expenses};
 }
 export type DayPlan=Awaited<ReturnType<typeof loadPlan>>;
 
