@@ -57,6 +57,20 @@ export async function listAccounts(supabase: LifeSupabase, userId: string, inclu
   if (error) throw error;
   if (requireComplete && count !== data?.length) throw new Error('Не вдалося отримати всі рахунки');
   const rows = ((data ?? []) as LifeAccountRow[]).map((r) => toInt(r, ['opening_balance_minor']));
+  if(rows.some(row=>row.type==='cash')) {
+    const result=await supabase.from('life_cash_reconciliations')
+      .select('account_id,occurred_on,correction_minor',{count:'exact'})
+      .eq('user_id',userId).gt('correction_minor',0).order('created_at',{ascending:false});
+    // A deployment without the additive migration cannot accept adjustments.
+    if(result.error && !['PGRST205','42P01'].includes(result.error.code))throw result.error;
+    if(!result.error){
+      if(result.count!==result.data?.length)throw new Error('Неповна історія коригувань готівки');
+      for(const row of rows)if(row.type==='cash'){
+        row.corrections=result.data.filter(item=>item.account_id===row.id)
+          .map(item=>({occurred_on:String(item.occurred_on),correction_minor:Number(item.correction_minor)}));
+      }
+    }
+  }
   return includeArchived ? rows : rows.filter((r) => !r.archived_at);
 }
 
@@ -521,6 +535,9 @@ export async function updateTransaction(
     .eq('user_id', userId)
     .select(TX_COLS)
     .single();
+  if (error?.message === 'LINKED_PAYMENT') {
+    throw new LifeApiError('LINKED_PAYMENT', 'Змінюй або скасовуй цей платіж у розділі «Борги».', 409);
+  }
   if (error) throw error;
   return toInt(data as LifeTransactionRow, ['amount_minor']);
 }
@@ -540,6 +557,9 @@ export async function deleteTransaction(supabase: LifeSupabase, userId: string, 
   }
   const now = new Date().toISOString();
   const { error } = await supabase.from('life_transactions').update({ deleted_at: now, updated_at: now }).eq('id', id).eq('user_id', userId);
+  if (error?.message === 'LINKED_PAYMENT') {
+    throw new LifeApiError('LINKED_PAYMENT', 'Скасовуй цей платіж у розділі «Борги».', 409);
+  }
   if (error) throw error;
 }
 

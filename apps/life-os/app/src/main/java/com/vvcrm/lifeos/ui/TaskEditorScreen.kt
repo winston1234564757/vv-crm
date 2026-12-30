@@ -213,6 +213,10 @@ fun TaskEditorScreen(
 
         if (existing?.needsPostponementReview() == true) {
             PostponementReviewCard(existing, controlsEnabled) { viewModel.savePostponementReason(existing, it) }
+        } else if (existing?.status=="todo") {
+            var help by rememberSaveable(existing.id) { mutableStateOf(false) }
+            TextButton({help=!help}) {Text(if(help)"Згорнути підказку" else "Я застряг")}
+            if(help) PostponementReviewCard(existing, true, manual=true) {}
         }
 
         OutlinedTextField(

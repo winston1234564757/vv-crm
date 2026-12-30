@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { parseMoneyToMinor } from '@/lib/life/domain/money';
+import { reconcileCash } from '@/lib/life/services/reconciliation';
 import {
   addAssetValuation,
   addFundContribution,
@@ -23,6 +24,7 @@ import {
   deleteTransaction,
   updateAccount,
   updateCategory,
+  updateTransaction,
   upsertBudget,
 } from '@/lib/life/services/finance';
 import {
@@ -35,6 +37,7 @@ import {
   recurringCreateSchema,
   sinkingFundCreateSchema,
   transactionCreateSchema,
+  transactionUpdateSchema,
   uuidSchema,
 } from '@/lib/life/validation/finance';
 
@@ -173,6 +176,49 @@ export async function deleteTransactionAction(fd: FormData): Promise<void> {
   const { user, supabase } = await requireLifePageUser();
   await deleteTransaction(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
   revalidateFinance();
+}
+
+export async function updateTransactionAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  try {
+    const { user, supabase } = await requireLifePageUser();
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
+    if (amountMinor === null || amountMinor <= 0) {
+      return { ok: false, error: 'Вкажіть коректну суму (> 0)' };
+    }
+    const kind = str(fd, 'kind');
+    const input = transactionUpdateSchema.parse({
+      kind,
+      amount_minor: amountMinor,
+      account_id: str(fd, 'account_id'),
+      to_account_id: kind === 'transfer' ? str(fd, 'to_account_id') || null : null,
+      category_id: kind === 'transfer' ? null : str(fd, 'category_id') || null,
+      occurred_on: str(fd, 'occurred_on'),
+      note: str(fd, 'note') || null,
+    });
+    await updateTransaction(supabase, user.id, id, input);
+    revalidateFinance();
+    return { ok: true, message: 'Операцію оновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
+}
+
+/** Q&A 19.3 and 28.9.11. Server locks and verifies the quoted balance. */
+export async function reconcileAccountBalanceAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  try {
+    const {supabase}=await requireLifePageUser();
+    const actual=parseMoneyToMinor(str(fd,'actual_balance'));
+    const quote=str(fd,'quoted_minor');
+    if(actual===null || !/^-?\d+$/.test(quote)) return {error:'Перевір фактичний і обліковий залишки.'};
+    const result=await reconcileCash(supabase,{
+      id:str(fd,'id'),account_id:str(fd,'account_id'),quoted_minor:Number(quote),
+      actual_minor:actual,confirmed:str(fd,'confirmed')==='yes',
+    });
+    revalidateFinance();
+    return {ok:true,message:!result.id?'Баланс збігається':actual>Number(quote)?
+      'Готівку скориговано без зміни доходу.':'Нестачу записано як витрату.'};
+  } catch(e) { return handleError(e); }
 }
 
 export async function upsertBudgetAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {

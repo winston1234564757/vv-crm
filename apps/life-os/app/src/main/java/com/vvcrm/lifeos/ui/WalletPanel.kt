@@ -56,11 +56,14 @@ private fun MoneyHero(w: Wallet, canEdit: Boolean, canRecord: Boolean, pick: (St
             Text("З чого починаємо?", style = MaterialTheme.typography.headlineMedium)
             Text("Додай картку або готівку з фактичним залишком. Його не зарахуємо до доходу.", style = MaterialTheme.typography.bodyMedium)
         } else {
-            Text("На активних рахунках", style = MaterialTheme.typography.labelLarge)
-            val balance = Money.formatMinor(w.balance)
+            Text("Вільні гроші до найближчих платежів", style = MaterialTheme.typography.labelLarge)
+            val balance = w.freeUntilNextMinor?.let(Money::formatMinor)
+                ?: if (w.freeMoneyStatus == "unconfigured") "Не налаштовано" else "Невідомо"
             val metricStyle = if (balance.length > 14) MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "'tnum' 1")
                 else MaterialTheme.typography.displaySmall
             Text(balance, style = metricStyle)
+            w.nextPaymentDate?.let { Text("Найближчий платіж · $it", style = MaterialTheme.typography.bodyMedium) }
+            Stripe("На рахунках", money(w.balance), Rhythm.onAccent)
             Text("Витрати за 7 днів", style = MaterialTheme.typography.labelLarge)
             val high = w.week.maxOrNull()?.coerceAtLeast(1L) ?: 1L
             val day = LocalDate.parse(w.date)
@@ -182,6 +185,7 @@ internal fun WalletPanel(
     var clearQueuedId by rememberSaveable { mutableStateOf<String?>(null) }
     val w = state.wallet
     val home = mode=="today"
+    var preset by remember { mutableStateOf<Purchase?>(null) }
     val idle = !state.loading && !state.walletBusy && !state.saving
     val canEdit = idle && !state.offline && state.walletError == null
     val canRecord = idle && (canEdit || state.offline && w?.accounts?.isNotEmpty() == true)
@@ -193,8 +197,9 @@ internal fun WalletPanel(
     }
     LaunchedEffect(requestedOperation, canRecord, w) {
         val operation = requestedOperation
-        if (mode == "finance" && canRecord && w?.accounts?.isNotEmpty() == true && operation in setOf("expense", "income")) {
-            openEditor(operation.orEmpty())
+        if (mode == "finance" && canRecord && w?.accounts?.isNotEmpty() == true && operation != null) {
+            preset = state.plan?.body?.purchases?.find { operation == it.routeKey() }
+            openEditor(if (operation == "income") "income" else "expense")
             onRequestedOperationHandled()
         }
     }
@@ -226,10 +231,16 @@ internal fun WalletPanel(
         if (home) DayTiles(state,vm,navigate,openEditor)
         else if (mode=="finance") {
             MoneyHero(w, canEdit, canRecord, openEditor)
-            RhythmAction("План бюджету", { navigate("budget") }, secondary = true)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RhythmAction("Бюджет", { navigate("budget") }, Modifier.weight(1f), secondary = true)
+                RhythmAction("Борги", { navigate("debts") }, Modifier.weight(1f), secondary = true)
+            }
             if (w.accounts.isNotEmpty()) {
                 Text("Рахунки",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                w.accounts.forEach { Stripe(it.name,money(it.balance)) }
+                w.accounts.forEach { account ->
+                    Stripe(account.name,money(account.balance))
+                    if(account.cash) CashReconciliation(account,canEdit,vm)
+                }
                 RhythmAction("+ Рахунок", { openEditor("account") }, enabled = canEdit, secondary = true)
                 Text("Останні операції",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 if (w.recent.isEmpty()) Text("Тут з’являться твої надходження й витрати.")
@@ -311,7 +322,7 @@ internal fun WalletPanel(
     }
     if (sheet.isNotEmpty() && w!=null) key(sheet,debtId) {
         if(sheet=="terms") w.debts.find { it.id==debtId }?.let { TermsEditor(it,w,state,vm){sheet=""} }
-        else WalletEditor(w,sheet,w.debts.find { it.id==debtId },state,vm){sheet=""}
+        else WalletEditor(w,sheet,w.debts.find { it.id==debtId },state,vm,preset){sheet="";preset=null}
     }
 }
 
@@ -441,7 +452,7 @@ private fun ChoiceRow(items:List<String>, selected:String, enabled: Boolean = tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiState, vm:LifeViewModel, close:()->Unit) {
+private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiState, vm:LifeViewModel, preset:Purchase?, close:()->Unit) {
     val id = rememberSaveable { UUID.randomUUID().toString() }
     val catId = rememberSaveable { UUID.randomUUID().toString() }
     var amount by rememberSaveable { mutableStateOf("") }
@@ -449,9 +460,15 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
     var name by rememberSaveable { mutableStateOf(if(kind=="account") (if(cash) "Готівка" else "Моно") else "") }
     var acc by rememberSaveable { mutableStateOf(if (kind=="payment" && w.accounts.size>1) "" else w.accounts.firstOrNull()?.id.orEmpty()) }
     val existing = w.categories.filter { it.kind==kind }
-    val defaults = if(kind=="income") listOf("Виплата з магазину","Інші доходи")
-        else listOf("Продукти","Кава","Транспорт","Дім","Авто","Здоров’я","Інше")
+    val defaults = if (kind == "income") listOf("Виплата з магазину", "Інші доходи") else emptyList()
+    val expenseOptions = w.expenseOptions ?: existing.map { ExpenseOption(it.id, it.name) }
     var category by rememberSaveable { mutableStateOf("") }
+    fun applyPurchase(item: Purchase) {
+        acc = w.accounts.find { it.id == item.accountId }?.id.orEmpty()
+        category = existing.find { it.id == item.categoryId }?.name.orEmpty()
+        amount = java.math.BigDecimal.valueOf(item.amount, 2).toPlainString().replace('.', ',')
+    }
+    LaunchedEffect(preset) { if (preset != null && kind == "expense") applyPurchase(preset) }
     var custom by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var rate by rememberSaveable { mutableStateOf("") }
@@ -463,11 +480,11 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
     var fee by rememberSaveable { mutableStateOf("") }
     val transaction = kind=="expense" || kind=="income"
     val cat = (if(category=="Своя…") custom else category).trim()
-    val known = existing.find { it.name.equals(cat,ignoreCase=true) }
+    val known = existing.find { it.name == cat } ?: existing.find { expenseKey(it.name) == expenseKey(cat) }
     val draft = WalletDraft(kind,id,amount,name,acc,if(cat.isBlank()) "" else known?.id ?: catId,cash,rate,
         debt?.remaining ?: 0,due,minimum,note,if(direction=="Я винен") "owe" else "owed_to_me",fee,manual,debt?.interest,start)
     val locked = state.saving
-    val enabled = draft.payload(w.date)!=null && !locked && !state.walletBusy && !state.loading &&
+    val enabled = draft.payload(w.date)!=null && !(transaction && state.offline && known == null) && !locked && !state.walletBusy && !state.loading &&
         (transaction && state.offline || !state.offline && state.walletError == null) &&
         ((!transaction && kind!="payment") || w.accounts.any { it.id==acc })
     val invalidAmount = transaction && amount.isNotBlank() &&
@@ -547,10 +564,23 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
                         modifier=Modifier.heightIn(min = Rhythm.minimumTarget),enabled=!locked) }
                 }
                 Text("Категорія",fontWeight=FontWeight.Bold)
-                ChoiceRow((existing.map {it.name}+defaults+"Своя…").distinct(),category,enabled=!locked){category=it}
+                if (kind == "expense") {
+                    state.plan?.let { plan ->
+                        val cents = Money.parseToMinor(amount)
+                        val candidate = if (known != null && cents != null && cents in 1L..9_007_199_254_740_991L &&
+                            w.accounts.any { it.id == acc }) Purchase(acc, known.id, cents) else null
+                        PurchasePicker(w, plan, candidate, !locked && !state.offline, ::applyPurchase) { items ->
+                            vm.savePlan(plan.revision, plan.body.copy(purchases=items))
+                        }
+                    }
+                    ExpensePicker(expenseOptions, state.email, category, !locked) { category = it }
+                } else {
+                    ChoiceRow((existing.map {it.name}+defaults+"Своя…").distinct(),category,enabled=!locked){category=it}
+                }
+                if (state.offline && known == null) Text("Без мережі доступні лише наявні категорії.")
                 if (category=="Своя…") OutlinedTextField(custom,{custom=it.take(120)},Modifier.fillMaxWidth(),
                     label={Text("Назва категорії")},singleLine=true,enabled=!locked,shape=MaterialTheme.shapes.small)
-                if (cat.isNotBlank() && known==null) Text("Разом із записом створиться категорія «$cat».",style=MaterialTheme.typography.bodySmall)
+                if (cat.isNotBlank() && known==null && !state.offline) Text("Разом із записом створиться категорія «$cat».",style=MaterialTheme.typography.bodySmall)
                 OutlinedTextField(note,{note=it.take(500)},Modifier.fillMaxWidth(),label={Text("Нотатка · необов’язково")},
                     singleLine=true,enabled=!locked,shape=MaterialTheme.shapes.small)
             }

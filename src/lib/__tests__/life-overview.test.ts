@@ -17,3 +17,16 @@ it('does not offset personal debt with money owed to me', () => {
   expect([r.owed,r.principal]).toEqual([4000,5000]);
   expect(r.accounts).toEqual([]);
 });
+it('marks CRM mirrors and linked debt payments cleanly in recent history', () => {
+  const rows = [
+    {...tx, id:'t1', crm_payout_id:'crm-1'},
+    {...tx, id:'t2', crm_payout_id:null},
+    {...tx, id:'t3', crm_payout_id:null},
+  ];
+  const r = overview('2026-01-01', accounts, [], rows, [], new Set(['t2']));
+  expect(r.recent.map((line) => [line.id, line.crmPayout, line.linkedPayment])).toEqual([
+    ['t1', true, false],
+    ['t2', false, true],
+    ['t3', false, false],
+  ]);
+});

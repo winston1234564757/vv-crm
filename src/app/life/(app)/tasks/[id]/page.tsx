@@ -71,6 +71,10 @@ export default async function LifeTaskDetailPage({
 
       {needsPostponementReview(task) && <PostponementReview key={task.id + ':' + task.postponement_count}
         taskId={task.id} count={task.postponement_count ?? 0} />}
+      {task.status==='todo' && !needsPostponementReview(task) && <details>
+        <summary className="min-h-12 cursor-pointer py-3 font-semibold">Я застряг</summary>
+        <PostponementReview key={task.id} taskId={task.id} count={task.postponement_count ?? 0} manual/>
+      </details>}
       <TaskDetailForm task={task} projects={projects} timezone={settings.timezone} />
 
       <SubtaskSection

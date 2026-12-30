@@ -58,6 +58,7 @@ private fun Town(modifier:Modifier,cloudy:Boolean=false){
 internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,archived:Set<String>,go:(String)->Unit,onOpenTask:(String)->Unit,focus:@Composable ()->Unit){
     val day=state.plan
     val date=now.atZone(zone).toLocalDate().toString()
+    val heavy = day?.date == date && day.body.rhythm.shifts.contains(date)
     val label=now.atZone(zone).format(DateTimeFormatter.ofPattern("EEEE, d MMMM",Locale.forLanguageTag("uk-UA"))).replaceFirstChar { it.titlecase() }
     val prefs=LocalContext.current.getSharedPreferences("morning",0)
     val key="brief-"+state.email.hashCode()
@@ -83,7 +84,12 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
             IconButton({go("settings")}) { Icon(Icons.Outlined.Settings, "Налаштування") }
         }
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        focus()
+        if (day != null && day.date == date) {
+            WeeklyControls(day, !state.saving && !state.offline) { rhythm ->
+                vm.savePlan(day.revision, day.body.copy(rhythm=rhythm))
+            }
+        }
+        if (!heavy) focus()
     }
     if(config&&day!=null)BoardEditor(day,vm,!state.saving){config=false}
     if(show) {
@@ -96,7 +102,7 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
                     Town(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium), cloudy = cloudy)
                     Text(label, style = MaterialTheme.typography.bodySmall)
                     Text("Наступна дія", style = MaterialTheme.typography.labelLarge)
-                    Text(first?.title ?: "Відкрий план дня", style = MaterialTheme.typography.titleMedium)
+                    Text(if (heavy) "Мінімум виконано. Залиш вечір вільним." else first?.title ?: "Відкрий план дня", style = MaterialTheme.typography.titleMedium)
                     Text("Справ на сьогодні: $count", style = MaterialTheme.typography.bodyMedium)
                     day?.conditions()?.takeIf { it.isNotBlank() }?.let { Text(it) }
                     wallet?.takeUnless { state.offline || state.walletError != null }?.let {
@@ -106,7 +112,7 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
                 }
             },
             confirmButton = {
-                RhythmAction("До справи", { show = false; first?.let { onOpenTask(it.id) } }, section = RhythmSection.Tasks)
+                RhythmAction(if (heavy) "Готово" else "До справи", { show = false; if (!heavy) first?.let { onOpenTask(it.id) } }, section = RhythmSection.Tasks)
             },
             dismissButton = { TextButton({show=false}) { Text("Пропустити") } },
         )
@@ -126,7 +132,7 @@ internal fun DayTiles(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit,pick:
     val b=day.body
     if(config)BoardEditor(day,vm,!state.saving){config=false}
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-        b.widgets.chunked(2).forEach { pair->
+        (b.phoneWidgets ?: b.widgets).chunked(2).forEach { pair->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 pair.forEach { key->
                     val blueTile=key=="money"
@@ -134,6 +140,7 @@ internal fun DayTiles(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit,pick:
                         "money" -> {{go("finance")}}
                         "debts" -> {{go("debts")}}
                         "goals" -> {{go("plans")}}
+                        "habits" -> {{go("habits")}}
                         "discipline" -> {{go("tasks")}}
                         else -> {{config=true}}
                     }

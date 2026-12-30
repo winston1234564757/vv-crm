@@ -307,6 +307,13 @@ export type StrategyDebtItem = {
   payoff_month: number | null;
 };
 
+export type DebtSavings = {
+  baseline_months: number | null;
+  months_saved: number | null;
+  days_saved_approx: number | null;
+  interest_saved_minor: number | null;
+};
+
 export type DebtStrategyResult = {
   strategy: DebtStrategyType;
   extra_minor: number;
@@ -319,7 +326,32 @@ export type DebtStrategyResult = {
   budget_minor: number;
   feasible: boolean;
   debts: StrategyDebtItem[];
+  savings?: DebtSavings | null;
 };
+
+/** Compares an accelerated debt strategy against the extra=0 baseline (Q&A 27.7). */
+export function computeDebtSavings(
+  baseline: Pick<DebtStrategyResult, 'feasible' | 'months' | 'total_interest_minor'>,
+  scenario: Pick<DebtStrategyResult, 'feasible' | 'months' | 'total_interest_minor' | 'extra_minor'>,
+): DebtSavings | null {
+  if (scenario.extra_minor <= 0 || !baseline.feasible || !scenario.feasible) return null;
+  if (
+    baseline.months === null ||
+    scenario.months === null ||
+    baseline.total_interest_minor === null ||
+    scenario.total_interest_minor === null
+  ) {
+    return null;
+  }
+  const monthsSaved = Math.max(0, baseline.months - scenario.months);
+  const interestSaved = Math.max(0, baseline.total_interest_minor - scenario.total_interest_minor);
+  return {
+    baseline_months: baseline.months,
+    months_saved: monthsSaved,
+    days_saved_approx: monthsSaved * 30,
+    interest_saved_minor: interestSaved,
+  };
+}
 
 /** Computes snowball/avalanche strategy per spec §7.7. */
 export function computeDebtStrategy(

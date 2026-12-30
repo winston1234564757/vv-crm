@@ -18,8 +18,8 @@ export function Entry({w,op,close}:{w:Wallet;op:Op;close:()=>void}) {
   const [newId] = useState(() => generateClientUuid());
   const [type,setType] = useState('card');
   const options = w.categories.filter(c=>c.kind===op);
-  const names = [...new Set([...options.map(c=>c.name),...(op==='expense' ?
-    ['Продукти','Кава','Транспорт','Дім','Авто','Здоров’я','Інше'] : ['Виплата з магазину','Інші доходи'])])];
+  const names = op === 'expense' ? w.expenseOptions.map(item=>item.name)
+    : [...new Set([...options.map(c=>c.name),'Виплата з магазину','Інші доходи'])];
   const [category,setCategory] = useState('');
   const existing = options.find(c=>c.name===category);
   const [result,save,pending] = useActionState(async (prev: {ok?:boolean;error?:string},fd:FormData)=>{

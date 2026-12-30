@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.LifeViewModel
@@ -34,6 +35,8 @@ import com.vvcrm.lifeos.data.BudgetCommitment
 import com.vvcrm.lifeos.data.BudgetDraft
 import com.vvcrm.lifeos.data.BudgetPlan
 import com.vvcrm.lifeos.network.ApiResult
+import com.vvcrm.lifeos.system.FinancialWidgetMetric
+import com.vvcrm.lifeos.system.FinancialWidgetPreferences
 import com.vvcrm.lifeos.ui.theme.Rhythm
 import com.vvcrm.lifeos.ui.theme.RhythmSection
 import com.vvcrm.lifeos.util.Money
@@ -43,7 +46,9 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
-    var plan by remember { mutableStateOf<BudgetPlan?>(null) }
+    val context = LocalContext.current
+    val metric = remember(context, state.email) { FinancialWidgetPreferences(context).read(state.email).metric }
+    var plan by remember(state.email) { mutableStateOf<BudgetPlan?>(null) }
     var items by remember { mutableStateOf<List<BudgetCommitment>>(emptyList()) }
     var days by rememberSaveable { mutableStateOf("") }
     var editor by remember { mutableStateOf<BudgetCommitment?>(null) }
@@ -60,7 +65,7 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
         days = value.days.toString()
         waitingForLatest = false
     }
-    LaunchedEffect(request, state.offline) {
+    LaunchedEffect(request, state.offline, state.email) {
         if (state.offline) {
             loading = false
             return@LaunchedEffect
@@ -85,16 +90,18 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
         )
         val saved = plan ?: return@Column
         RhythmSummary(RhythmSection.Finance) {
+            Text(metric.label, style = MaterialTheme.typography.labelLarge)
+            Text(metric.amountMinor(saved)?.let(Money::formatMinor) ?: "Невідомо", style = MaterialTheme.typography.headlineMedium)
             if (saved.status != null) {
                 Text("Вільні гроші до найближчих платежів", style = MaterialTheme.typography.labelLarge)
                 val freeMoney = saved.freeUntilNextMinor?.let(Money::formatMinor)
                     ?: if (saved.status == "unconfigured") "Не налаштовано" else "Невідомо"
-                Text(freeMoney, style = MaterialTheme.typography.headlineMedium)
+                Text(freeMoney, style = MaterialTheme.typography.titleMedium)
             }
             val forecast = if (saved.hasAccounts && saved.status != "unconfigured") Money.formatMinor(saved.free) else "Невідомо"
-            Text("Залишиться за планом: $forecast")
+            if (metric != FinancialWidgetMetric.Forecast) Text("Залишиться за планом: $forecast")
             Text("До ${saved.through} · зарезервовано ${Money.formatMinor(saved.planned)}")
-            if (saved.hasAccounts) Text("Баланс рахунків ${Money.formatMinor(saved.liquid)}")
+            if (saved.hasAccounts && metric != FinancialWidgetMetric.Balance) Text("Баланс рахунків ${Money.formatMinor(saved.liquid)}")
         }
         saved.deficitDate?.let { RhythmNotice("За цим планом грошей може не вистачити з $it.", error = true) }
         val horizon = days.toIntOrNull()?.takeIf { it in 1..365 }

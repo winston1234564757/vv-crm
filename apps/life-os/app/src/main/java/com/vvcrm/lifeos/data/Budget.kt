@@ -8,6 +8,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class BudgetRevision(val revision: Int)
 
+@Serializable data class BudgetWidgetSnapshot(
+    val balanceMinor: Long?,
+    val forecastMinor: Long?,
+    val forecastThrough: String?,
+    val updatedAt: String,
+)
+
 @Serializable data class BudgetPlan(
     val revision: Int,
     val days: Int,
@@ -20,4 +27,5 @@ import kotlinx.serialization.Serializable
     val status: String? = null,
     val freeUntilNextMinor: Long? = null,
     val hasAccounts: Boolean = true,
+    val widgetSnapshot: BudgetWidgetSnapshot? = null,
 )

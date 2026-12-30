@@ -9,12 +9,22 @@ import java.util.UUID
     val date:String="",val parent:String="",val projects:List<String> = emptyList(),
     val target:Double=0.0,val current:Double=0.0,val unit:String="",val done:Boolean=false,val archived:Boolean=false,
 )
-@Serializable data class Habit(val title:String,val id:String=UUID.randomUUID().toString(),val days:List<String> = emptyList())
+@Serializable data class Habit(val title:String,val id:String=UUID.randomUUID().toString(),val days:List<String> = emptyList(),val area:String="personal")
+@Serializable data class Vision(
+    val area:String, val priority:Boolean=false, val current:String="", val one:String="", val three:String="",
+    val five:String="", val reflection:String="", val goalId:String="",
+)
 @Serializable data class Board(
     val items:List<Aim>,val widgets:List<String>,val auto:Boolean,val name:String,val city:String,
-    val limit:Long,val sleep:Int,val night:String,val habits:List<Habit>
+    val limit:Long,val sleep:Int,val night:String,val habits:List<Habit>,
+    val phoneWidgets:List<String>? = null,
+    val rhythm:WeeklyRhythm = WeeklyRhythm(),
+    val purchases:List<Purchase> = emptyList(),
+    val collections:List<TaskCollection> = emptyList(),
+    val visions:List<Vision> = emptyList(),
 ) {
-    fun without(id:String)=copy(items=items.filter { it.id!=id }.map { if(it.parent==id) it.copy(parent="") else it })
+    fun without(id:String)=copy(items=items.filter { it.id!=id }.map { if(it.parent==id) it.copy(parent="") else it },
+        visions=visions.map { if(it.goalId==id) it.copy(goalId="") else it })
     fun upsert(a:Aim)=copy(items=if(items.any { it.id==a.id }) items.map { if(it.id==a.id) a else it } else items+a)
     fun mark(id:String,date:String)=copy(habits=habits.map { h->
         if (h.id!=id) h else h.copy(days=if(date in h.days) h.days-date else (h.days+date).sorted().takeLast(366))
@@ -24,7 +34,32 @@ import java.util.UUID
         put("body",Json { encodeDefaults=true }.encodeToJsonElement(serializer(),this@Board))
     }
 }
-@Serializable data class Turnover(val total:Long,val count:Int,val week:List<Long>)
+@Serializable data class Turnover(val total:Long,val count:Int,val week:List<Long>,val todayCount:Int?=null)
+@Serializable data class Purchase(val accountId:String,val categoryId:String,val amount:Long,val quick:Boolean=false)
+@Serializable data class TaskCollection(
+    val id: String, val name: String, val query: String, val status: String,
+    val projectId: String, val readyOnly: Boolean, val important: Boolean,
+) {
+    fun matches(task:LifeTask, project:String?, available:Set<String>): Boolean =
+        (status=="all" || status==task.status) && (projectId.isEmpty() || projectId==task.projectId) &&
+            (!important || task.priority==3) && (!readyOnly || task.id in available) &&
+            listOf(task.title,task.notes.orEmpty(),project.orEmpty()).joinToString(" ").contains(query.trim(),true)
+}
+@Serializable data class WeeklyRhythm(
+    val shifts: List<String> = emptyList(),
+    val sessions: List<String> = emptyList(),
+    val blocks: Int = 2,
+    val minutes: Int = 30,
+) {
+    fun changeShift(day:String) = copy(shifts = if (day in shifts) shifts-day else (shifts+day).sorted().takeLast(366))
+    fun completed(day:String):Int {
+        val date = java.time.LocalDate.parse(day)
+        val monday = date.minusDays(date.dayOfWeek.value.toLong()-1).toString()
+        return sessions.count { it in monday..day }
+    }
+    fun addBlock(day:String) = copy(sessions = (sessions+day).sorted().takeLast(1000))
+    fun undoBlock(day:String) = copy(sessions = sessions-day)
+}
 @Serializable data class Weather(val place:String,val degrees:Int,val sky:String)
 @Serializable data class SleepDay(val day: String, val minutes: Int? = null)
 @Serializable data class AdaptiveDayRequest(val endTime: String, val busyMinutes: Int, val strategicMinutes: Int)

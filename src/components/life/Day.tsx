@@ -8,6 +8,9 @@ import type {Wallet} from '@/lib/life/domain/overview';
 import {formatMinor} from '@/lib/life/domain/money';
 import {widgetNames} from '@/lib/life/domain/plan';
 import {Options,Sheet,useSave} from './Plans';
+import { WeeklyControls } from './WeeklyControls';
+import { initialRhythm } from '@/lib/life/domain/week';
+import { usePhoneLayout } from './useViewChoice';
 import {Entry} from './WalletBoard';
 import {SleepWeek} from './SleepWeek';
 import {AdaptiveDay} from './AdaptiveDay';
@@ -30,6 +33,9 @@ function Spark({values,color}:{values:number[];color:string}){
 type Props={day:DayPlan;wallet:Wallet|null;label:string;count:number;first:string;firstId?:string;children:ReactNode;profile:string;timezone?:string};
 export function Day({day,profile,wallet:w,label,count,first,firstId,children,timezone = 'Europe/Kyiv'}:Props){
   const b=day.body;
+  const widgets=usePhoneLayout()?b.phoneWidgets??b.widgets:b.widgets;
+  const week=b.rhythm ?? initialRhythm;
+  const heavy=week.shifts.includes(day.date);
   const evening=useEveningReview(profile);
   const [briefing, showBriefing] = useState(false);
   const [config,tune]=useState(false);
@@ -55,14 +61,14 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
         <div className="my-4 space-y-2 [overflow-wrap:anywhere]">
           <p className={`${rhythm.muted} text-sm`}>{label}{conditions && ` · ${conditions}`}</p>
           <h3 className={rhythm.sectionTitle}>Доброго ранку{name}</h3>
-          <p className="font-semibold">{first || 'На зараз немає доступної справи'}</p>
+          <p className="font-semibold">{heavy?'Мінімум дня виконано. Вечір вільний.':first || 'На зараз немає доступної справи'}</p>
           <p className={`${rhythm.muted} text-sm`}>На сьогодні: {count}</p>
           {day.available !== null && <p>З ліміту на день: <strong>{money(day.available)}</strong></p>}
           {w && w.principal > 0 && <p>Залишок боргів: <strong>{money(w.owed)}</strong></p>}
         </div>
         <div className="flex flex-wrap gap-2" data-life-area="tasks">
           <button type="button" className={pill} data-variant="quiet" onClick={() => showBriefing(false)}>Пропустити</button>
-          {firstId
+          {!heavy && firstId
             ? <Link href={`/life/tasks/${firstId}`} className={`${rhythm.action} flex-1`} onClick={() => showBriefing(false)}>До справи</Link>
             : <a href="#quick-add-title" className={`${rhythm.action} flex-1`} onClick={() => showBriefing(false)}>Додати задачу</a>}
         </div>
@@ -84,13 +90,15 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
       </div>
       <div aria-hidden="true" className="min-h-12 rounded-[var(--life-radius-control)] bg-cover bg-right sm:min-h-24" style={town}/>
     </header>
-    <div className="empty:hidden mb-4">
+    <WeeklyControls date={day.date} rhythm={week} receipts={day.shop?.todayCount} disabled={pending}
+      save={value=>save({...b,rhythm:value})}/>
+    {!heavy && <div className="empty:hidden mb-4">
       <EveningReview timezone={timezone} date={day.date} completed={day.completed} remaining={count}
         settings={evening.settings} hide={(hiddenDate) => evening.save({hiddenDate})} />
-    </div>
-    {children}
+    </div>}
+    {heavy ? <details className="mb-4"><summary className="cursor-pointer py-3 font-medium">Переглянути справи за бажанням</summary>{children}</details> : children}
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {b.widgets.map(k=><article key={k} data-life-area={k==='money'?'finance':k==='habits'?'health':k==='goals'?'plans':k==='discipline'?'tasks':k} className={`${k==='money'?rhythm.summary:rhythm.panel} flex min-w-0 flex-col gap-2 text-sm [overflow-wrap:anywhere]`}>
+      {widgets.map(k=><article key={k} data-life-area={k==='money'?'finance':k==='habits'?'health':k==='goals'?'plans':k==='discipline'?'tasks':k} className={`${k==='money'?rhythm.summary:rhythm.panel} flex min-w-0 flex-col gap-2 text-sm [overflow-wrap:anywhere]`}>
         {k==='money'?<>
           <Link className="font-bold" href="/life/finance">{day.available===null?'На рахунках':'Ліміт на день'} ↗</Link>
           <b className="text-xl tracking-tight sm:text-2xl">{day.available!==null?money(day.available):w?money(w.balance):'—'}</b>
@@ -103,7 +111,7 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
           {aims.slice(0,2).map(a=><div key={a.id}>{a.title} · {day.progress[a.id]}%<div className="mt-2 h-2 rounded-full bg-sky-100"><div className="h-full rounded-full bg-cyan-500" style={{width:day.progress[a.id]+'%'}}/></div></div>)}{!aims.length&&'+ Додати ціль'}</Link>
         :k==='debts'?<Link className="grid gap-3" href="/life/debts"><strong>Борги ↗</strong><b className="text-xl">{w?money(w.owed):'—'}</b>
           {!!w?.principal&&<progress className="h-2 w-full accent-violet-600" max={w.principal} value={w.principal-w.owed}/>}Залишок тіла</Link>
-        :k==='habits'?<><button className="text-left font-bold" onClick={()=>tune(true)}>Звички +</button>{b.habits.map(h=><label key={h.id} className="py-2">
+        :k==='habits'?<><Link className="text-left font-bold" href="/life/habits">Звички ↗</Link>{b.habits.map(h=><label key={h.id} className="py-2">
           <input disabled={pending} type="checkbox" checked={h.days.includes(day.date)} onChange={()=>save({...b,habits:b.habits.map(x=>x!==h?x:{...h,days:h.days.includes(day.date)?h.days.filter(d=>d!==day.date):[...h.days,day.date].sort().slice(-366)})})}/> {h.title}</label>)}{!b.habits.length&&<button className="py-2 text-left text-blue-700" onClick={()=>tune(true)}>Налаштувати</button>}</>
         :<Link href="/life/tasks" className="grid gap-2"><strong>{widgetNames[k]} ↗</strong><span>Виконано {day.completed}</span></Link>}
       </article>)}

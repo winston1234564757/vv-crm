@@ -4,6 +4,7 @@ internal enum class LifeDestination(val title: String) {
     Today("Сьогодні"),
     NextAction("Наступна дія"),
     Finance("Гроші сьогодні"),
+    Budget("План бюджету"),
     Plans("Мої цілі"),
     Capture("Швидке створення"),
     Stuck("Я застряг"),
@@ -28,7 +29,7 @@ internal enum class LifeWidget(
     val tertiary: WidgetAction? = null,
 ) {
     Next("Наступна дія", WidgetAction("Відкрити", LifeDestination.NextAction)),
-    Money("Гроші сьогодні", WidgetAction("Фінанси", LifeDestination.Finance), WidgetAction("Витрата", LifeDestination.Expense)),
+    Money("Гроші сьогодні", WidgetAction("Показник", LifeDestination.Budget), WidgetAction("Витрата", LifeDestination.Expense)),
     Goals("Мої цілі", WidgetAction("Цілі", LifeDestination.Plans)),
     Capture("Швидке створення", WidgetAction("Додати", LifeDestination.Capture), WidgetAction("Задача", LifeDestination.Task)),
     Today("Мій день", WidgetAction("Відкрити", LifeDestination.Today)),

@@ -12,12 +12,21 @@ export async function loadReserves(db: LifeSupabase, uid: string, today: string)
   ]);
   const liquid = accounts.reduce((sum,a) => sum + a.balance_minor, 0);
   const activeFunds = funds?.filter((fund) => !fund.archived_at) ?? null;
+  const forecast = forecastBudget(plan, liquid, today);
+  const hasAccounts = accounts.length > 0;
+  const hasForecast = hasAccounts && plan.items.length > 0;
   return {
     ...plan,
     revision,
-    ...forecastBudget(plan, liquid, today),
+    ...forecast,
     ...summarizeFreeMoney(plan, accounts.length ? liquid : null, today, activeFunds),
-    hasAccounts: accounts.length > 0,
+    hasAccounts,
+    widgetSnapshot: {
+      balanceMinor: hasAccounts ? liquid : null,
+      forecastMinor: hasForecast ? forecast.free : null,
+      forecastThrough: hasForecast ? forecast.through : null,
+      updatedAt: new Date().toISOString(),
+    },
     funds: activeFunds?.map(({id, name}) => ({id, name})) ?? [],
   };
 }

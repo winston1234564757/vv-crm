@@ -43,12 +43,20 @@ import androidx.compose.ui.unit.dp
 import com.vvcrm.lifeos.LifeUiState
 import com.vvcrm.lifeos.data.LifeProject
 import com.vvcrm.lifeos.data.LifeTask
+import com.vvcrm.lifeos.data.TaskCollection
+import com.vvcrm.lifeos.data.nextActions
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalContext
+import java.time.Instant
+import java.time.ZoneId
 import com.vvcrm.lifeos.ui.theme.Rhythm
 import com.vvcrm.lifeos.ui.theme.RhythmSection
 
 @Composable
 fun TasksScreen(
     state: LifeUiState,
+    vm: com.vvcrm.lifeos.LifeViewModel,
     onRetry: () -> Unit,
     onOpenTask: (String) -> Unit,
     onToggleTask: (LifeTask) -> Unit,
@@ -63,13 +71,39 @@ fun TasksScreen(
     val projects = state.bootstrap?.projects.orEmpty()
     val projectNames = remember(projects) { projects.associate { it.id to it.name } }
     val allTasks = state.tasks
-    val filteredTasks = remember(allTasks, statusFilter, projectFilter) {
-        allTasks.filter { task ->
-            val statusMatch = statusFilter == "all" || task.status == statusFilter
-            val projectMatch = projectFilter == null || task.projectId == projectFilter
-            statusMatch && projectMatch
-        }
+    val preferences=LocalContext.current.getSharedPreferences("life_navigation",0)
+    var group by rememberSaveable { mutableStateOf(preferences.getString("group","date") ?: "date") }
+    var search by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var important by rememberSaveable { mutableStateOf(false) }
+    var readyOnly by rememberSaveable { mutableStateOf(false) }
+    var manage by remember { mutableStateOf(false) }
+    val zone=runCatching { ZoneId.of(state.bootstrap?.settings?.timezone ?: "Europe/Kyiv") }.getOrDefault(ZoneId.systemDefault())
+    val now by androidx.compose.runtime.produceState(Instant.now(), zone) {
+        while(true) { kotlinx.coroutines.delay(60000); value=Instant.now() }
     }
+    val today=now.atZone(zone).toLocalDate().toString()
+    val ready=remember(allTasks,projects,now,zone) {
+        nextActions(allTasks,projects.filter { it.archivedAt!=null }.map { it.id }.toSet(),now,zone).ready
+    }
+    val available=ready.flatMap { listOfNotNull(it.task.id,it.parent?.id) }.toSet()
+    val rule=TaskCollection("",name.trim(),search,statusFilter,projectFilter.orEmpty(),readyOnly,important)
+    val filteredTasks=allTasks.filter { rule.matches(it,projectNames[it.projectId],available) }
+    val ids=filteredTasks.map { it.id }.toSet()
+    val children=filteredTasks.groupBy { it.parentTaskId }
+    val headings=listOf("Прострочені","Сьогодні","Далі","Без дати","Виконані","Скасовані","Можна зараз","Пізніше","Закрито")
+    val groups=filteredTasks.filter { it.parentTaskId !in ids }.groupBy { t ->
+        when {
+            group=="project" -> t.projectId.orEmpty()
+            group=="ready" -> if(t.status!="todo") headings[8] else if(t.id in available) headings[6] else headings[7]
+            t.status=="done" -> headings[4]
+            t.status=="cancelled" -> headings[5]
+            t.dueDate==null -> headings[3]
+            t.dueDate<today -> headings[0]
+            t.dueDate==today -> headings[1]
+            else -> headings[2]
+        }
+    }.entries.sortedBy { headings.indexOf(it.key) }
     val controlsEnabled = !state.offline && !state.saving && !state.loading
 
     LazyColumn(
@@ -91,14 +125,40 @@ fun TasksScreen(
                 )
             }
         }
-        if (allTasks.isNotEmpty()) {
-            item(key = "tasks_summary", contentType = "summary") {
-                RhythmSummary(RhythmSection.Tasks) {
-                    Text("Задачі", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        "${allTasks.count { it.status == "done" }} з ${allTasks.size} завершено",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
+        item(key="collections") {
+            Column {
+                OutlinedTextField(search,{search=it.take(120)},Modifier.fillMaxWidth(),singleLine=true,
+                    label={Text("Знайти задачу")})
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    listOf("date" to "Строк","project" to "Проєкт","ready" to "Готовність").forEach { (id,label) ->
+                        FilterChip(group==id,{group=id;preferences.edit().putString("group",id).apply()},{Text(label)})
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    FilterChip(readyOnly,{readyOnly=!readyOnly},{Text("Можна зараз")})
+                    FilterChip(important,{important=!important},{Text("Високий пріоритет")})
+                }
+                state.plan?.let { plan ->
+                    val saved=plan.body.collections
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({manage=!manage}) {Text("Мої добірки")}
+                        saved.forEach { c ->
+                            TextButton({search=c.query; statusFilter=c.status; projectFilter=c.projectId.ifEmpty{null}
+                                readyOnly=c.readyOnly;important=c.important}) { Text(c.name) }
+                        }
+                    }
+                    if(manage) {
+                        OutlinedTextField(name,{name=it.take(60)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Назва добірки")})
+                        TextButton({
+                            val c=rule.copy(id=java.util.UUID.randomUUID().toString())
+                            vm.savePlan(plan.revision,plan.body.copy(collections=saved+c)){name="";manage=false}
+                        },enabled=controlsEnabled && name.isNotBlank() && saved.size<30) { Text("Зберегти умови") }
+                        saved.forEach { c ->
+                            TextButton({vm.savePlan(plan.revision,plan.body.copy(collections=saved-c))},enabled=controlsEnabled) {
+                                Text("Прибрати добірку «${c.name}»")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -171,8 +231,12 @@ fun TasksScreen(
                 )
             }
         } else {
+            groups.forEach { (groupKey,rows) ->
+            item(key="group:$groupKey") {
+                SectionHeader(if(group=="project") projectNames[groupKey] ?: "Без проєкту" else groupKey,rows.size)
+            }
             items(
-                items = filteredTasks,
+                items = rows,
                 key = { it.id },
                 contentType = { "task_row" },
             ) { task ->
@@ -183,6 +247,19 @@ fun TasksScreen(
                     onOpen = { onOpenTask(task.id) },
                     onToggle = { onToggleTask(task) },
                 )
+                children[task.id]?.let { steps ->
+                    var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
+                    val first=ready.find { it.parent?.id==task.id }?.task
+                    if(first!=null && first.id in ids) TextButton({onOpenTask(first.id)}) {Text("Далі · "+first.title)}
+                    TextButton({expanded=!expanded}) { Text(if(expanded)"Згорнути" else "Підзадачі · ${steps.size}") }
+                    if(expanded) Column(Modifier.padding(start=16.dp)) {
+                        steps.forEach { step ->
+                            TaskRowCard(task=step,projectName=null,enabled=controlsEnabled,
+                                onOpen={onOpenTask(step.id)},onToggle={onToggleTask(step)})
+                        }
+                    }
+                }
+            }
             }
         }
 

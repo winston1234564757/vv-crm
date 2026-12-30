@@ -12,6 +12,7 @@ export type LifeAccountRow = {
   name: string;
   type: AccountType;
   opening_balance_minor: number;
+  corrections?: {occurred_on:string;correction_minor:number}[];
   color: string | null;
   sort_order: number;
   archived_at: string | null;
@@ -169,7 +170,7 @@ export function prevDayIso(isoDate: string): string {
  * Archived accounts are included; soft-deleted accounts/transactions are ignored.
  */
 export function computeAccountBalances(
-  accounts: Pick<LifeAccountRow, 'id' | 'opening_balance_minor' | 'deleted_at'>[],
+  accounts: Pick<LifeAccountRow, 'id' | 'opening_balance_minor' | 'deleted_at' | 'corrections'>[],
   transactions: Pick<
     LifeTransactionRow,
     'kind' | 'amount_minor' | 'account_id' | 'to_account_id' | 'occurred_on' | 'deleted_at'
@@ -180,6 +181,9 @@ export function computeAccountBalances(
   for (const acc of accounts) {
     if (acc.deleted_at) continue;
     balances[acc.id] = Number(acc.opening_balance_minor);
+    for(const row of acc.corrections??[]) {
+      if(!asOfDate || row.occurred_on<=asOfDate) balances[acc.id]+=Number(row.correction_minor);
+    }
   }
   for (const tx of transactions) {
     if (tx.deleted_at) continue;

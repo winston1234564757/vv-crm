@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeDebtBalance,
+  computeDebtSavings,
   computeDebtSchedule,
   computeDebtStrategy,
   roundHalfUp,
@@ -147,5 +148,17 @@ describe('monthly budget limits', () => {
     const r = computeDebtStrategy([free,d],'snowball',120300);
     expect(r).toMatchObject({months:1,total_interest_minor:1200,total_paid_minor:121300});
     expect(computeDebtStrategy([free],'snowball',0).reason).toBe('no_progress');
+  });
+  it('computes months and interest saved against baseline (Q&A 27.7)', () => {
+    const loan = {id:'loan', counterparty:'Mono', remaining_minor:1000000, interest_rate_bps:3600, minimum_payment_minor:60000};
+    const base = computeDebtStrategy([loan], 'avalanche', 0);
+    const faster = computeDebtStrategy([loan], 'avalanche', 50000);
+    const savings = computeDebtSavings(base, faster);
+    expect(savings).not.toBeNull();
+    expect(savings!.months_saved).toBeGreaterThan(0);
+    expect(savings!.days_saved_approx).toBe(savings!.months_saved! * 30);
+    expect(savings!.interest_saved_minor).toBeGreaterThan(0);
+    expect(computeDebtSavings(base, base)).toBeNull();
+    expect(computeDebtSavings({feasible:false, months:null, total_interest_minor:null}, faster)).toBeNull();
   });
 });

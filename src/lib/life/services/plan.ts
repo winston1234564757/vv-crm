@@ -7,6 +7,15 @@ import {parseMoneyToMinor} from '../domain/money';
 import {LifeApiError} from '../api/response';
 import {listProjects} from './projects';
 import {listTasks} from './tasks';
+import {preservePlanFields} from '../domain/plan';
+import {cache} from 'react';
+
+// Request-scoped cache for the authenticated shell and the current page.
+export const planSnapshot = cache(async (db:LifeSupabase,uid:string) => {
+  const {data,error}=await db.from('life_plans').select('body,revision').eq('user_id',uid).maybeSingle();
+  if(error) throw error;
+  return {revision:data?.revision ?? 0,body:planSchema.parse(data?.body ?? emptyPlan)};
+});
 
 async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
   const days=Array.from({length:7},(_,i)=>addDaysIso(date,i-6));
@@ -15,27 +24,29 @@ async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
     .lt('created_at',zonedDayRangeUtc(zone,date).endUtc);
   if(error||!data||count!==data.length) return null;
   const week=days.map(()=>0);
+  let todayCount = 0;
   for(const row of data){
     const index=days.indexOf(dateInTimeZone(zone,new Date(row.created_at)));
     const sum=parseMoneyToMinor(String(row.total_amount));
     if(index<0||sum===null)return null;
     week[index]+=sum;
+    if(index===6)todayCount++;
   }
-  return {week,count,total:week.reduce((a,b)=>a+b,0)};
+  return {week,count,todayCount,total:week.reduce((a,b)=>a+b,0)};
 }
 
 async function weather(city:string){
   if(!city) return null;
-  const get=async(url:string)=>{
-    const res=await fetch(url,{signal:AbortSignal.timeout(2200),next:{revalidate:1800}});
+  const get=async(url:string, revalidate:number)=>{
+    const res=await fetch(url,{signal:AbortSignal.timeout(1200),next:{revalidate}});
     if(!res.ok)throw Error();
     return res.json();
   };
   try{
-    const geo=await get('https://geocoding-api.open-meteo.com/v1/search?countryCode=UA&language=uk&count=1&name='+encodeURIComponent(city));
+    const geo=await get('https://geocoding-api.open-meteo.com/v1/search?countryCode=UA&language=uk&count=1&name='+encodeURIComponent(city),86400);
     const place=geo.results?.[0];
     if(!place)return null;
-    const data=await get('https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&latitude='+Number(place.latitude)+'&longitude='+Number(place.longitude));
+    const data=await get('https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&latitude='+Number(place.latitude)+'&longitude='+Number(place.longitude),1800);
     if(!Number.isFinite(data.current?.temperature_2m))return null;
     const code=data.current.weather_code;
     return {place:String(place.name),degrees:Math.round(data.current.temperature_2m),sky:code<2?'Сонячно':code<4?'Хмарно':code<50?'Туман':code>=95?'Гроза':code>=71&&code<=77?'Сніг':'Опади'};
@@ -63,7 +74,8 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
 export type DayPlan=Awaited<ReturnType<typeof loadPlan>>;
 
 export async function savePlan(db:LifeSupabase,uid:string,input:unknown){
-  const {body,revision}=z.object({body:planSchema,revision:z.number().int().min(0)}).strict().parse(input);
+  const {body:submitted,revision}=z.object({body:planSchema,revision:z.number().int().min(0)}).strict().parse(input);
+  let body=submitted;
   const projects=new Set((await listProjects(db,uid)).map(p=>p.id));
   if(body.items.some(i=>i.projects.some(id=>!projects.has(id))))throw new LifeApiError('PROJECT_MISSING','Проєкт недоступний. Онови плани.',409);
   let history: Record<string, number> = {};
@@ -72,7 +84,9 @@ export async function savePlan(db:LifeSupabase,uid:string,input:unknown){
       .eq('user_id', uid).eq('revision', revision).maybeSingle();
     if (previous.error) throw previous.error;
     if (!previous.data) throw new LifeApiError('STALE_PLAN','Плани змінилися на іншому пристрої. Онови й повтори зміни.',409);
-    history = readStoredPlan(previous.data.body,previous.data.sleep_history).history;
+    const stored = readStoredPlan(previous.data.body,previous.data.sleep_history);
+    history = stored.history;
+    body = preservePlanFields(body, stored.plan);
   }
   const row={body,sleep_history:updateSleepHistory(history,body),revision:revision+1,updated_at:new Date().toISOString()};
   const query=revision===0?db.from('life_plans').insert({...row,user_id:uid}):

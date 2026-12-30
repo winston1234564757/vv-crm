@@ -5,7 +5,14 @@ import { savePostponementReview } from '@/app/life/(app)/tasks/postponement-acti
 import { postponementReasons } from '@/lib/life/domain/postponement';
 import rhythm from '@/components/life/rhythm.module.css';
 
-export function PostponementReview({ taskId, count }: { taskId: string; count: number }) {
+export function PostponementReview({ taskId, count, manual=false }: { taskId: string; count: number; manual?:boolean }) {
+  const [hint,choose] = useState('');
+  const help = {
+    customers:'Запиши в підзадачі, на чому зупинився. Повернися після клієнта.',
+    tired:'Обери одну легку дію. Якщо сил немає, залиш задачу відкритою й відпочинь.',
+    unclear:'Що можна побачити через п’ять хвилин? Додай цей результат як першу підзадачу.',
+    not_needed:'Переглянь, якій цілі це допомагає. Якщо справа втратила сенс, її можна скасувати в деталях.',
+  };
   const [result, submit, pending] = useActionState(
     (_previous: { error?: string }, form: FormData) => savePostponementReview(taskId, count, form),
     {},
@@ -24,7 +31,7 @@ export function PostponementReview({ taskId, count }: { taskId: string; count: n
 
   return (
     <section aria-label="Перенесення задачі" className={rhythm.panel}>
-      <h2 className={rhythm.sectionTitle}>Перенесень: {count}</h2>
+      <h2 className={rhythm.sectionTitle}>{manual?'Що зараз заважає?':'Перенесень · '+count}</h2>
       {timer ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <p role="timer">{timer.remaining === 0 ? 'П’ять хвилин минули' :
@@ -37,7 +44,12 @@ export function PostponementReview({ taskId, count }: { taskId: string; count: n
         <button type="button" className={`${rhythm.action} mt-2`} data-variant="secondary"
           onClick={() => setTimer({ end: Date.now() + 300_000, remaining: 300 })}>5 хв зараз</button>
       )}
-      <form action={submit} className="mt-3">
+      {manual ? <>
+        <div className="mt-2 flex flex-wrap gap-2">{Object.entries(postponementReasons).map(([reason,label])=>
+          <button key={reason} type="button" className={rhythm.action} data-variant="quiet" onClick={()=>choose(help[reason as keyof typeof help])}>{label}</button>
+        )}</div>
+        <p className="mt-3" role="status">{hint}</p>
+      </> : <form action={submit} className="mt-3">
         <fieldset disabled={pending}>
           <legend className="text-sm font-medium">Причина перенесення</legend>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -47,7 +59,7 @@ export function PostponementReview({ taskId, count }: { taskId: string; count: n
           </div>
         </fieldset>
         {result.error && <p role="alert" className="mt-2">{result.error}</p>}
-      </form>
+      </form>}
     </section>
   );
 }

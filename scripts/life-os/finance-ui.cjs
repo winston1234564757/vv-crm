@@ -1,0 +1,299 @@
+// Run from the repo root with Chrome and Playwright (PW_LIFE may point to its package).
+// Render the actual client components with fake data and an in-memory action. No network.
+const { chromium } = require(process.env.PW_LIFE || 'playwright'),
+  assert = require('node:assert'),
+  path = require('path');
+const fixture = `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import '@/app/globals.css';
+import '@fontsource-variable/onest';
+import theme from '@/app/life/life-theme.module.css';
+import {LifeShell} from '@/components/life/LifeShell';
+import {FinanceWorkspace} from '@/components/life/finance/FinanceWorkspace';
+import {TaskBrowser} from '@/components/life/tasks/TaskBrowser';
+import {Plans} from '@/components/life/Plans';
+import {WeeklyControls} from '@/components/life/WeeklyControls';
+import {PersonalWorkspace} from '@/components/life/PersonalWorkspace';
+window.saved=[];
+const props={ownerId:'local-test',today:'2026-12-29',month:'2026-12',paymentIds:[],funds:[],recurring:[],assets:[],
+snapshot:{revision:7,body:{purchases:[]}},
+summary:{liquid_minor:500000,income_minor:140000,expense_minor:58000},netWorth:{current:{net_minor:120000}},
+accounts:[{id:'card',name:'Готівка',type:'cash',balance_minor:500000,corrections:[]}],
+transactions:[{id:'t',account_id:'card',category_id:'food',amount_minor:6500,kind:'expense',occurred_on:'2026-12-26'}],
+categories:[{kind:'expense',name:'Погашення боргів',is_system:true,id:'debt'},{kind:'expense',name:'Продукти',id:'food'}],
+budget:{lines:[],month:'2026-12',total_planned_minor:0,total_spent_minor:0},
+budgetPlan:{items:[{id:'1',title:'Інтернет',date:'2027-01-05',due:30000}],days:14,through:'2027-01-11',nextPaymentDate:'2027-01-05',freeUntilNextMinor:320000,planned:30000,free:320000,liquid:500000,hasAccounts:true,status:'ready'}};
+const project={id:'project',name:'Кухня',archived_at:null};
+const task={id:'root',title:'Підготувати кошторис',project_id:'project',priority:3,status:'todo',due_date:props.today,notes:null,recurrence_rule:null,scheduled_start:null,scheduled_end:null,remind_at:null};
+const tasks=[task,{...task,id:'child',title:'Порівняти ціни',parent_task_id:task.id},{...task,id:'future',title:'Замовити матеріали',due_date:'2027-01-01',parent_task_id:task.id}];
+const day={body:{items:[{kind:'dream',id:'d',title:'Власний дім',archived:false,projects:[]},{kind:'goal',id:'g',parent:'d',title:'Нові меблі',archived:false,projects:['project']}],habits:[],widgets:[]},progress:{d:0,g:0},revision:1};
+function Schedule(){
+  const [value,set]=React.useState({blocks:2,minutes:30,shifts:[],sessions:[]});
+  return <WeeklyControls rhythm={value} date={props.today} disabled={false} save={set}/>;
+}
+const screens={
+  me:<PersonalWorkspace date={props.today} body={day.body} revision={1} habits={false}/>,
+  habits:<PersonalWorkspace date={props.today} body={day.body} revision={1} habits/>,
+  tasks:<TaskBrowser projects={[project]} tasks={tasks} today={props.today} timezone="Europe/Kyiv" initialTime={Date.parse('2026-12-29T10:00:00Z')} snapshot={props.snapshot}/>,
+  plans:<Plans day={day} tasks={[task]} projects={[project]}/>, week:<Schedule/>,
+};
+createRoot(document.getElementById('root')).render(<div className={theme.root}><LifeShell email="demo@example.invalid" timezone="Europe/Kyiv">{screens[location.pathname.split('/').pop()]??<FinanceWorkspace {...props}/>}</LifeShell></div>);
+`;
+const mocks =
+  `
+export function usePathname(){return location.pathname;}
+export function writeProjectPassport(){return {}}
+export function useRouter(){return {refresh(){}}}
+export default "a";
+export const writePlan=async(revision,body)=>{window.testPlan=body; return ''};
+export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
+    window.failOnce = false;
+    window.failed = Object.fromEntries(fd);
+    throw new Error('Offline');
+  }
+  window.saved.push(Object.fromEntries(fd));return {ok:true,message:'Операцію записано'}};
+` +
+  [
+    'addAssetValuation',
+    'addFundContribution',
+    'archiveAccount',
+    'archiveCategory',
+    'confirmRecurring',
+    'createAccount',
+    'createAsset',
+    'createCategory',
+    'createRecurring',
+    'createSinkingFund',
+    'deleteAsset',
+    'deleteRecurring',
+    'deleteSinkingFund',
+    'deleteTransaction',
+    'upsertBudget',
+    'logoutLife',
+    'saveBudgetPlan',
+    'confirmCrmPayout',
+    'reconcileAccountBalance',
+    'createTask', 'setTaskStatus', 'createProject', 'updateProject', 'deleteProject', 'createQuickTask',
+  ]
+    .map((n) => 'export const ' + n + 'Action=()=>({});')
+    .join('\n');
+(async () => {
+  const { build } = await import('vite');
+  const res = await build({
+    configFile: false,
+    logLevel: 'error',
+    resolve: { alias: { '@': path.resolve('src') } },
+    plugins: [
+      {
+        name: 'synthetic',
+        enforce: 'pre',
+        resolveId(id) {
+          if (id === 'demo.tsx') return path.resolve(id);
+          if (id.startsWith('next/') || id.endsWith('actions')) return '\0stubs';
+        },
+        load(id) {
+          if (id.endsWith('demo.tsx')) return fixture;
+          if (id === '\0stubs') return mocks;
+        },
+      },
+    ],
+    build: {
+      write: false,
+      cssCodeSplit: false,
+      assetsInlineLimit: 1000000,
+      minify: false,
+      rollupOptions: { input: 'demo.tsx', output: { format: 'iife', name: 'demo' } },
+    },
+  });
+  const outputs = (Array.isArray(res) ? res[0] : res).output;
+  const js = outputs.find((o) => o.type === 'chunk').code,
+    css = outputs
+      .filter((o) => o.fileName.endsWith('.css'))
+      .map((o) => o.source)
+      .join('\n');
+  const b = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    for (const width of [1366, 390, 320, 768, 1024]) {
+      const p = await b.newPage({ viewport: { width, height: width === 1366 ? 768 : 844 } });
+      p.setDefaultTimeout(20000);
+      const errors = [];
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.route('**/*', (r) =>
+        r.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><html lang="uk"><meta charset=utf-8><body><div id=root></div></body></html>',
+        }),
+      );
+      await p.goto('https://example.invalid/life/finance');
+      await p.addStyleTag({ content: css });
+      await p.addScriptTag({ content: js });
+      const loc = (s) => p.locator(s),
+        click = (s) => loc(s).first().click();
+      const shot = async (n) => {
+        await p.evaluate(() => document.fonts.ready);
+        if ([390, 1366].includes(width))
+          await p.screenshot({ path: require('node:os').tmpdir() + '/life-289-' + width + n + '.png' });
+      };
+      await loc('main h1').waitFor();
+      await shot('overview');
+      assert(await p.evaluate(() => innerWidth >= document.documentElement.scrollWidth));
+      await p.getByRole('button', { name: 'Додати витрату', exact: true }).click();
+      await loc('main dialog[open]').waitFor();
+      assert.equal(await p.evaluate(() => document.activeElement.name), 'amount');
+      assert.equal(
+        await loc('main dialog button[aria-pressed]').filter({ hasText: 'Погашення боргів' }).count(),
+        0,
+      );
+      assert.equal(
+        await loc('main dialog section[aria-label="Категорія витрати"] button[aria-pressed]').count(),
+        20,
+      );
+      await loc('[name="amount"]').fill('85,55');
+      await shot('sheet');
+      await p.getByRole('button', { name: 'Налаштувати категорії' }).click();
+      await p.getByRole('button', { name: 'Закріпити Кава', exact: true }).click();
+      await p.getByRole('checkbox', { name: 'Спорт', exact: true }).uncheck();
+      await p.getByRole('button', { name: 'Готово' }).click();
+      await p.evaluate(() => { window.failOnce = true; });
+      await loc('main input[type="search"]').fill('паль');
+      await p.getByRole('button', { name: 'Пальне', exact: true }).click();
+      await click('main dialog button[type=submit]');
+      await p.getByText('Не вдалося підтвердити запис.', { exact: false }).waitFor();
+      assert.equal(await loc('[name="amount"]').inputValue(), '85,55');
+      await click('main dialog button[type=submit]');
+      await loc('main dialog[open]').waitFor({ state: 'hidden' });
+      const data = await p.evaluate(() => window.saved);
+      assert.equal(data.length, 1);
+      assert.deepStrictEqual(data[0], await p.evaluate(() => window.failed));
+      assert.equal(data[0].new_category, 'Пальне');
+      assert.equal(data[0].amount, '85,55');
+      assert(data[0].id && data[0].category_id && data[0].id !== data[0].category_id);
+      await p.getByRole('button', { name: 'Додати витрату', exact: true }).click();
+      await p.getByRole('button', { name: 'Продукти', exact: true }).click();
+      await loc('[name="amount"]').fill('200');
+      await p.getByRole('button', {name:'Зберегти як шаблон'}).click();
+      await p.waitForFunction(()=>window.testPlan?.purchases?.length===1);
+      assert.equal(await p.evaluate(()=>window.testPlan.purchases[0].amount),20000);
+      assert.equal(await p.evaluate(()=>window.saved.length),1);
+      await click('main dialog button[type=submit]');
+      await loc('main dialog[open]').waitFor({ state: 'hidden' });
+      const two = await p.evaluate(() => window.saved);
+      assert.equal(two.length, 2);
+      assert.equal(two[1].category_id, 'food');
+      assert(!two[1].new_category);
+      assert.notEqual(two[0].id, two[1].id);
+      await p.getByRole('button', { name: 'Додати', exact: true }).click();
+      await p.getByRole('link', { name: 'Витрата', exact: true }).click();
+      await loc('main dialog[open]').waitFor();
+      await p.keyboard.press('Escape');
+      assert.equal(await p.evaluate(() => window.saved.length), 2);
+      await p.getByRole('button', { name: 'Налаштувати вкладки' }).click();
+      await p.getByLabel('Вкладка 1').selectOption('budget');
+      await p.getByRole('button', { name: 'Готово' }).click();
+      await p.getByRole('button', { name: 'Змінити порядок' }).click();
+      await p.reload();
+      await p.addStyleTag({ content: css });
+      await p.addScriptTag({ content: js });
+      await loc('main nav[aria-label="Розділи фінансів"] button')
+        .first()
+        .filter({ hasText: 'Бюджет' })
+        .waitFor();
+      await p.waitForFunction(() => document.querySelector('main section[style]')?.style.order === '2');
+      assert(await p.evaluate(() => innerWidth >= document.documentElement.scrollWidth));
+      await p.getByRole('button', { name: 'Додати витрату', exact: true }).click();
+      const list = loc('main dialog section[aria-label="Категорія витрати"] button[aria-pressed]');
+      assert.equal(await list.first().innerText(), 'Кава');
+      assert.equal(await list.filter({ hasText: /^Спорт$/ }).count(), 0);
+      await loc('main input[type="search"]').fill('спорт');
+      assert.equal(await list.filter({ hasText: /^Спорт$/ }).count(), 1);
+      async function openScreen(name) {
+        await p.goto('https://example.invalid/life/'+name);
+        await p.addStyleTag({content:css});
+        await p.addScriptTag({content:js});
+        await loc('main').waitFor();
+      }
+      const byName=(name)=>p.getByRole('button',{name,exact:true});
+      await loc('main dialog[open] button[aria-label="Закрити"]').click();
+      await byName('Рахунки').click();
+      await p.getByText('Звірити готівку', {exact:true}).click();
+      const actual = p.getByLabel('Фактично на руках');
+      await actual.fill('5000');
+      await p.getByText('Баланс збігається').waitFor();
+      assert.equal(await loc('button[name="confirmed"]').count(),0);
+      await actual.fill('5001,25');
+      await p.getByText(/Надлишок.*1,25.*Коригування не збільшить дохід/).waitFor();
+      await byName('Підтвердити коригування').waitFor();
+      await actual.fill('4999,75');
+      await p.getByText(/Нестача.*0,25.*Невраховані витрати/).waitFor();
+      await byName('Записати нестачу').waitFor();
+      await byName('Перевірити операції').click();
+      await actual.waitFor({state:'hidden'});
+      assert.equal(await p.evaluate(()=>window.saved.length),0);
+      await openScreen('tasks');
+      await p.getByText('Далі · Порівняти ціни').waitFor();
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await shot('tasks');
+      await p.getByText('Підзадачі · 2').click();
+      await p.getByText('Замовити матеріали',{exact:true}).waitFor();
+      if(width<1024)await byName('Фільтри').click();
+      await p.getByLabel('Групувати').selectOption('project');
+      await p.getByText('Мої добірки',{exact:true}).click();
+      await p.getByLabel('Назва добірки').fill('Перша');
+      await byName('Зберегти умови').click();
+      await p.waitForFunction(()=>window.testPlan?.collections?.length===1);
+      await openScreen('tasks');
+      await p.waitForFunction(()=>document.querySelector('[aria-label="Групувати"]').value==='project');
+      await openScreen('plans');
+      await byName('Дерево').click();
+      await byName('Кухня →').waitFor();
+      await openScreen('plans');
+      await byName('Кухня →').click();
+      await byName('Розгорнути').click();
+      await byName('Показати список').click();
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await shot('plans');
+      await openScreen('week');
+      await byName('Важка зміна').click();
+      await byName('Скасувати позначку').click();
+      await byName('Тиждень · 0/2 по 30 хв').click();
+      await byName('Блок виконано').click();
+      await byName('Тиждень · 1/2 по 30 хв').waitFor();
+      await byName('Скасувати один блок').click();
+      await byName('Тиждень · 0/2 по 30 хв').waitFor();
+      await openScreen('me');
+      await byName('Здоров’я').click();
+      await p.getByLabel('Пріоритет зараз').check();
+      await p.getByLabel('Через рік').fill('Регулярні прогулянки');
+      await byName('Зберегти бачення').click();
+      await p.waitForFunction(()=>window.testPlan?.visions?.[0].area==='health');
+      await p.getByRole('link',{name:'Власний дім →'}).waitFor();
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await openScreen('habits');
+      await byName('Дім').click();
+      await p.getByLabel('Нова звичка').fill('Полити квіти');
+      await byName('Додати · Дім').click();
+      await p.waitForFunction(()=>window.testPlan?.habits?.[0].area==='home');
+      if(width<768){
+        await byName('Більше').click();
+        await p.getByText('Нижня панель',{exact:true}).click();
+        await p.getByLabel('Кнопка 1').selectOption('finance');
+        assert.equal(await p.getByLabel('Кнопка 4').inputValue(),'today');
+        await p.getByLabel('Кнопка 5').selectOption('plans');
+        await p.keyboard.press('Escape');
+        await byName('Більше').click();
+        await p.getByText('Нижня панель',{exact:true}).waitFor();
+        await byName('Початковий порядок').click();
+      }
+      assert.deepStrictEqual(errors, []);
+      console.log('PASS', width);
+      await p.close();
+    }
+  } finally {
+    await b.close();
+  }
+})().catch((e) => {
+  console.log(e.stack.substring(0, 800));
+  process.exitCode = 1;
+});

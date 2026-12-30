@@ -1,8 +1,12 @@
 'use client';
 
-import { startTransition, useActionState, useRef, useState } from 'react';
+import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Plus } from 'lucide-react';
+import { Plus, X, ArrowUpDown, ChevronRight, Settings2 } from 'lucide-react';
+import { expenseOptions } from '@/lib/life/domain/expense-options';
+import { ExpensePicker, expenseId } from './ExpensePicker';
+import { ReconcileCash } from './ReconcileCash';
+import styles from './finance.module.css';
 import rhythm from '@/components/life/rhythm.module.css';
 import { generateClientUuid } from '@/components/life/tasks/types';
 import { BudgetPlan, type BudgetPlanData } from './BudgetPlan';
@@ -26,7 +30,10 @@ import {
   upsertBudgetAction,
   type FinanceActionState,
 } from '@/app/life/(app)/finance/actions';
-import { formatMinor } from '@/lib/life/domain/money';
+import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
+import type {Plan} from '@/lib/life/domain/plan';
+import {purchaseKey, repeatPurchases, type Purchase} from '@/lib/life/domain/week';
+import {writePlan} from '@/app/life/(app)/plans/actions';
 import type {
   AnalyticsCategoryItem,
   AnalyticsMonthItem,
@@ -47,6 +54,8 @@ type FundWithProgress = LifeSinkingFundRow & { saved_minor: number; percent: num
 type AssetWithValuations = LifeAssetRow & { current_value_minor: number; valuations: LifeAssetValuationRow[] };
 
 type Props = {
+  ownerId: string;
+  snapshot?: {revision:number;body:Plan}|null;
   today: string;
   month: string;
   summary: {
@@ -88,17 +97,39 @@ type Props = {
   crmPayouts?: CrmPayoutData | null;
 };
 
-type Tab = 'overview' | 'transactions' | 'accounts' | 'recurring' | 'funds' | 'assets' | 'analytics';
+type Tab = 'budget' | 'overview' | 'transactions' | 'accounts' | 'recurring' | 'funds' | 'assets' | 'analytics';
 
 const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'overview', label: 'Огляд і план/факт' },
-  { id: 'transactions', label: 'Транзакції' },
+  { id: 'overview', label: 'Огляд' },
+  { id: 'budget', label: 'Бюджет' },
+  { id: 'transactions', label: 'Операції' },
   { id: 'accounts', label: 'Рахунки й категорії' },
   { id: 'recurring', label: 'Регулярні й прогноз' },
   { id: 'funds', label: 'Цілі' },
-  { id: 'assets', label: 'Майно й Net Worth' },
+  { id: 'assets', label: 'Майно й капітал' },
   { id: 'analytics', label: 'Аналітика' },
 ];
+
+type Slot = Tab | 'debts';
+type Layout = {slots: Slot[]; accountsFirst: boolean};
+const DEFAULT_LAYOUT: Layout = {slots: ['overview','transactions','budget','debts'], accountsFirst: false};
+
+function readLayout(raw: string | null): Layout {
+  try {
+    const data = JSON.parse(raw ?? '{}');
+    if (Array.isArray(data?.slots) && data.slots.length === 4 &&
+        new Set(data.slots).size === 4 &&
+        data.slots.every((id: unknown) => id === 'debts' || TABS.some(tab => tab.id === id))) {
+      return { slots: data.slots, accountsFirst: data.accountsFirst === true };
+    }
+  } catch { /* Invalid local settings fall back to the initial layout. */ }
+  return DEFAULT_LAYOUT;
+}
+
+function subscribeLayout(listener: () => void) {
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
 
 const INITIAL: FinanceActionState = {};
 const ACCOUNT_LABELS: Record<string, string> = {
@@ -127,6 +158,28 @@ function shiftMonth(month: string, delta: number): string {
 
 export function FinanceWorkspace(props: Props) {
   const [tab, setTab] = useState<Tab>('overview');
+  const panel = useRef<HTMLDialogElement>(null);
+  const newCategory = useRef<{key:string;id:string} | null>(null);
+  const layoutKey = 'life.finance.layout.' + props.ownerId;
+  const saved = useSyncExternalStore(subscribeLayout, () => {
+    try { return localStorage.getItem(layoutKey); } catch { return null; }
+  }, () => null);
+  const [local, setLocal] = useState<{key:string; layout:Layout}>();
+  const {slots, accountsFirst} = local?.key === layoutKey ? local.layout : readLayout(saved);
+  function saveLayout(layout: Layout) {
+    setLocal({key: layoutKey, layout});
+    try { localStorage.setItem(layoutKey, JSON.stringify(layout)); } catch { /* Session only. */ }
+  }
+  const [configure,setConfigure] = useState(false);
+  const [templateState, changeTemplates, savingTemplates] = useActionState(
+    async (_previous:string, purchases:Purchase[]) => {
+      if (!props.snapshot) return 'Онови сторінку, щоб завантажити шаблони.';
+      try {
+        return await writePlan(props.snapshot.revision,{...props.snapshot.body,purchases});
+      } catch { return 'Не вдалося оновити шаблони. Перевір з’єднання.'; }
+    },'');
+  const templates = props.snapshot?.body.purchases ?? [];
+  const updateTemplates = (next:Purchase[])=>startTransition(()=>changeTemplates(next));
   const [txKind, setTxKind] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [recKind, setRecKind] = useState<'expense' | 'income'>('expense');
   const [draft, setDraft] = useState({ amount: '', account: '', destination: '', category: '', date: props.today, note: '' });
@@ -134,10 +187,14 @@ export function FinanceWorkspace(props: Props) {
   const draftIdInput = useRef<HTMLInputElement | null>(null);
   const amountInput = useRef<HTMLInputElement | null>(null);
 
+  const suggestions = expenseOptions(props.categories, props.transactions
+    .filter(t=>!t.deleted_at && t.occurred_on<=props.today && t.kind==='expense').map(t=>t.category_id));
+
   function clearDraft() {
     draftId.current = null;
+    newCategory.current = null;
     if (draftIdInput.current) draftIdInput.current.value = '';
-    setDraft((current) => ({ ...current, amount: '', date: props.today, note: '' }));
+    setDraft((current) => ({ ...current, amount: '', category:'', date: props.today, note: '' }));
   }
 
   const [txState, txAction, txPending] = useActionState(async (previous: FinanceActionState, fields: FormData | null) => {
@@ -149,6 +206,14 @@ export function FinanceWorkspace(props: Props) {
     const id = (typeof postedId === 'string' && postedId) || (draftId.current ||= generateClientUuid());
     if (!id) return { ok: false, error: 'Не вдалося підготувати операцію. Спробуйте оновити сторінку.' };
     fields.set('id', id);
+    const selected = fields.get('category_id');
+    if (typeof selected === 'string' && selected.startsWith('preset:')) {
+      const option = suggestions.find(item => expenseId(item) === selected);
+      if (!option || option.id) return {ok:false, error:'Обери категорію повторно.'};
+      if (newCategory.current?.key !== selected) newCategory.current = {key:selected,id:generateClientUuid()};
+      fields.set('category_id',newCategory.current.id);
+      fields.set('new_category',option.name);
+    }
     let result: FinanceActionState;
     try {
       result = await createTransactionAction(previous, fields);
@@ -157,6 +222,7 @@ export function FinanceWorkspace(props: Props) {
     }
     if (result.ok && draftId.current === id) {
       clearDraft();
+      panel.current?.close();
     }
     return result;
   }, INITIAL);
@@ -174,18 +240,70 @@ export function FinanceWorkspace(props: Props) {
   const accountMap = new Map(props.accounts.map((a) => [a.id, a]));
   const catMap = new Map(props.categories.map((c) => [c.id, c]));
 
-  const txCategories = activeCategories.filter((c) => c.kind === (txKind === 'income' ? 'income' : 'expense'));
-  const recCategories = activeCategories.filter((c) => c.kind === recKind);
+  const txCategories = activeCategories.filter((c) => !c.is_system && c.kind === (txKind === 'income' ? 'income' : 'expense'));
+  const recCategories = activeCategories.filter((c) => !c.is_system && c.kind === recKind);
   const sourceAccount = activeAccounts.find((a) => a.id === draft.account) ?? activeAccounts[0];
   const destinationAccounts = activeAccounts.filter((a) => a.id !== sourceAccount?.id);
   const destinationAccount = destinationAccounts.find((a) => a.id === draft.destination) ?? destinationAccounts[0];
-  const selectedCategory = txCategories.find((c) => c.id === draft.category) ?? txCategories[0];
-  const canSave = Boolean(sourceAccount && (txKind === 'transfer' ? destinationAccount : selectedCategory));
+  const selectedCategory = txKind === 'expense' ? suggestions.find(c=>expenseId(c)===draft.category)
+    : txCategories.find(c=>c.id===draft.category);
+  const missingAccount = !!draft.account && draft.account!==sourceAccount?.id;
+  const canSave = Boolean(sourceAccount && !missingAccount && (txKind === 'transfer' ? destinationAccount : selectedCategory));
+  const amount = parseMoneyToMinor(draft.amount);
+  const candidate = amount && amount>0 && sourceAccount && !missingAccount && selectedCategory?.id ?
+    {accountId:sourceAccount.id,categoryId:selectedCategory.id,amount,quick:false} : null;
+  const exists = (p:Purchase) => templates.some(t=>purchaseKey(t)===purchaseKey(p));
+  const frequent = repeatPurchases(props.transactions.filter(t=>!t.deleted_at && t.occurred_on<=props.today))
+    .find(p=>!exists(p) && activeAccounts.some(a=>a.id===p.accountId) && suggestions.some(s=>s.id===p.categoryId));
+  const proposed = candidate ?? frequent;
+  function applyTemplate(p:Purchase) {
+    setDraft(prev=>({...prev, account:p.accountId, category:p.categoryId,
+      amount:(p.amount/100).toFixed(2).replace('.',',')}));
+    amountInput.current?.focus();
+  }
+  const plan = props.budgetPlan;
+  const available = plan?.freeUntilNextMinor != null ? formatMinor(plan.freeUntilNextMinor)
+    : plan?.status === 'unconfigured' ? 'Не налаштовано' : 'Невідомо';
+  const navItems = [...TABS, {id:'debts' as const, label:'Борги'}];
+  const payments = (plan?.items ?? []).filter(i=>i.date<=plan!.through).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
 
-  function selectExpense() {
-    setTxKind('expense');
-    setTab(sourceAccount ? 'overview' : 'accounts');
-    if (sourceAccount) requestAnimationFrame(() => amountInput.current?.focus());
+  function openOperation(kind:'expense'|'income'|'transfer') {
+    if (!sourceAccount) { setTab('accounts'); return; }
+    if (txPending) return;
+    if (kind !== txKind) {
+      setDraft(prev=>({...prev,category:''}));
+      setTxKind(kind);
+    }
+    panel.current?.showModal();
+    amountInput.current?.focus();
+  }
+
+  useEffect(() => {
+    const openHash = () => {
+      const kind = location.hash.slice(1);
+      const purchase = /^purchase-(\d+)-(\d+)$/.exec(kind);
+      if (purchase) {
+        window.history.replaceState(window.history.state, '', location.pathname+location.search);
+        openOperation('expense');
+        const template = templates[Number(purchase[2])];
+        if (template?.quick && props.snapshot?.revision===Number(purchase[1])) applyTemplate(template);
+        return;
+      }
+      if (kind !== 'expense' && kind !== 'income') return;
+      window.history.replaceState(window.history.state, '', location.pathname+location.search);
+      openOperation(kind);
+    };
+    window.addEventListener('hashchange',openHash);
+    const frame = requestAnimationFrame(openHash);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('hashchange',openHash); };
+  });
+
+  function switchSlot(index:number,next:Tab|'debts') {
+    const updated = [...slots];
+    const swap = slots.indexOf(next);
+    if (swap>=0) updated[swap]=slots[index];
+    updated[index]=next;
+    saveLayout({slots: updated, accountsFirst});
   }
 
   return (
@@ -213,47 +331,73 @@ export function FinanceWorkspace(props: Props) {
         </nav>
       </div>
 
-      <section aria-labelledby="finance-balance" className={`${rhythm.summary} grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end`}>
-        <div className="min-w-0">
-          <h2 id="finance-balance" className="font-medium">На активних рахунках</h2>
-          <p className={rhythm.metric}>{formatMinor(props.summary.liquid_minor)}</p>
+      <nav className={styles.tabs} aria-label="Розділи фінансів">
+        {slots.map(id=>id==='debts' ? <Link key={id} href="/life/debts">Борги</Link> :
+          <button key={id} type="button" aria-pressed={id===tab} onClick={()=>setTab(id)}>{navItems.find(t=>t.id===id)?.label}</button>)}
+        <button type="button" aria-label="Налаштувати вкладки" aria-expanded={configure} onClick={()=>setConfigure(!configure)}><Settings2 size={18}/></button>
+      </nav>
+      {configure && <div className={rhythm.panel+" grid grid-cols-2 gap-3 lg:grid-cols-4"}>
+        {slots.map((slot,i)=><label key={i} className="text-sm">Вкладка {i+1}
+          <select className={rhythm.field} value={slot} onChange={e=>switchSlot(i,e.target.value as Tab|'debts')}>
+            {navItems.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>)}
+        <button className={rhythm.action} type="button" onClick={()=>setConfigure(false)}>Готово</button>
+      </div>}
+      {tab!=='overview' && !slots.includes('overview') && <button className={styles.link} onClick={()=>setTab('overview')}>← До огляду</button>}
+      <section aria-labelledby="finance-balance" className={styles.balance}>
+        <div>
+          <h2 id="finance-balance">Вільні гроші до найближчих платежів</h2>
+          <p className={styles.value}>{available}</p>
+          <p className={rhythm.muted}>{plan?.nextPaymentDate ? 'Найближчий платіж · '+plan.nextPaymentDate.split('-').reverse().join('.') :
+            'Перевір план бюджету й резерви'}</p>
         </div>
-        <button type="button" className={rhythm.action} data-variant="quiet" onClick={selectExpense}>
-          <Plus size={18} aria-hidden="true" />
-          {sourceAccount ? 'Додати витрату' : 'Додати рахунок'}
+        <button type="button" className={rhythm.action} onClick={()=>openOperation('expense')}>
+          <Plus size={18} aria-hidden="true"/>{sourceAccount?'Додати витрату':'Додати рахунок'}
         </button>
       </section>
-      <dl className={`${rhythm.panel} grid grid-cols-2 gap-3 sm:grid-cols-3`}>
-        <KpiCard label="Доходи місяця" value={formatMinor(props.summary.income_minor)} tone="positive" />
-        <KpiCard label="Витрати місяця" value={formatMinor(props.summary.expense_minor)} />
-        <KpiCard label="Чистий капітал" value={formatMinor(props.netWorth.current.net_minor)} />
-      </dl>
-
-      {/* Tabs */}
-      <div role="group" aria-label="Розділи фінансів" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            aria-pressed={tab === t.id}
-            className={`${rhythm.action} text-xs`}
-            data-variant={tab === t.id ? 'secondary' : 'quiet'}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* OVERVIEW & BUDGET */}
-      {tab === 'overview' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <section className={rhythm.panel} aria-labelledby="finance-operation">
-            <h2 id="finance-operation" className={rhythm.sectionTitle}>Швидка операція</h2>
-            <div id="finance-operation-feedback"><ActionFeedback state={txState} /></div>
+      {txState.ok && <ActionFeedback state={txState}/>}
+      {tab==='overview' && <>
+        <div className={styles.tools}>
+          <button className={styles.link} onClick={()=>openOperation('income')}>Додати дохід</button>
+          <button className={styles.link} onClick={()=>openOperation('transfer')}>Переказ</button>
+          <button className={styles.link} onClick={()=>saveLayout({slots, accountsFirst: !accountsFirst})}><ArrowUpDown size={15}/> Змінити порядок</button>
+        </div>
+        <div className={styles.sections}>
+          <section style={{order:accountsFirst?2:1}}>
+            <h2 className={rhythm.sectionTitle}>Найближчі платежі</h2>
+            {!payments.length && <p className={rhythm.muted}>{plan?'Немає платежів у плані на цей період.':'План тимчасово недоступний.'}</p>}
+            {payments.map(i=><div className={styles.line} key={i.id}><span>{i.title}<small>{i.date.split('-').reverse().join('.')}</small></span><b>{formatMinor(i.due)}</b></div>)}
+            <div className={styles.tools}><Link className={styles.link} href="/life/debts">Борги <ChevronRight size={16}/></Link>
+            <button className={styles.link} onClick={()=>setTab('budget')}>Бюджет <ChevronRight size={16}/></button></div>
+          </section>
+          <section style={{order:accountsFirst?1:2}}>
+            <h2 className={rhythm.sectionTitle}>Рахунки й операції</h2>
+            <div className={styles.line}><span>На рахунках</span><b>{activeAccounts.length?formatMinor(props.summary.liquid_minor):'Немає рахунків'}</b></div>
+            {props.transactions.slice(0,3).map(t=><div className={styles.line} key={t.id}><span>{catMap.get(t.category_id??'')?.name ?? (t.kind==='transfer'?'Переказ':'Операція')}<small>{accountMap.get(t.account_id)?.name}</small></span>
+              <b>{t.kind==='income'?'+':t.kind==='expense'?'−':''}{formatMinor(t.amount_minor)}</b></div>)}
+            <div className={styles.tools}><button className={styles.link} onClick={()=>setTab('accounts')}>Рахунки <ChevronRight size={16}/></button>
+            <button className={styles.link} onClick={()=>setTab('transactions')}>Операції <ChevronRight size={16}/></button></div>
+          </section>
+        </div>
+        <dl className={rhythm.panel+" grid grid-cols-2 gap-3 sm:grid-cols-3"}>
+          <KpiCard label="Доходи місяця" value={formatMinor(props.summary.income_minor)} tone="positive" />
+          <KpiCard label="Витрати місяця" value={formatMinor(props.summary.expense_minor)} />
+          <KpiCard label="Чистий капітал" value={formatMinor(props.netWorth.current.net_minor)} />
+        </dl>
+        <div className={styles.tools}>{TABS.filter(t=>!slots.includes(t.id)&&t.id!=='overview').map(t=>
+          <button className={styles.link} key={t.id} onClick={()=>setTab(t.id)}>{t.label} <ChevronRight size={15}/></button>)}</div>
+      </>}
+      <dialog ref={panel} className={styles.sheet} aria-labelledby="finance-operation"
+        onCancel={e=>{if(txPending)e.preventDefault();}}>
+        <div className="flex items-center justify-between">
+          <h2 id="finance-operation" className={rhythm.sectionTitle}>Нова операція</h2>
+          <button type="button" className="grid size-12 place-items-center" disabled={txPending} onClick={()=>panel.current?.close()} aria-label="Закрити"><X size={20}/></button>
+        </div>
+            <div id="finance-operation-feedback">{!txState.ok && <ActionFeedback state={txState} />}</div>
             {txState.code === 'CONFLICT' && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" className={rhythm.action} data-variant="quiet" onClick={() => setTab('transactions')}>Історія операцій</button>
+                <button type="button" className={rhythm.action} data-variant="quiet" onClick={() => { panel.current?.close(); setTab('transactions'); }}>Історія операцій</button>
                 <button type="button" className={rhythm.action} data-variant="quiet" disabled={txPending} onClick={() => startTransition(() => txAction(null))}>Нова чернетка</button>
               </div>
             )}
@@ -264,7 +408,7 @@ export function FinanceWorkspace(props: Props) {
                   type="button"
                   aria-pressed={txKind === k}
                   disabled={txPending}
-                  onClick={() => setTxKind(k)}
+                  onClick={() => {if(txKind!==k){setTxKind(k);setDraft({...draft,category:''});}}}
                   className={`${rhythm.action} flex-1 !px-2 text-xs`}
                   data-variant={txKind === k ? 'secondary' : 'quiet'}
                 >
@@ -298,7 +442,8 @@ export function FinanceWorkspace(props: Props) {
                   </label>
                   <label className="block space-y-1">
                     <span className="block text-sm font-medium">{txKind === 'transfer' ? 'З рахунку' : 'Рахунок'}</span>
-                    <select name="account_id" required className={rhythm.field} value={sourceAccount.id} onChange={(event) => setDraft({ ...draft, account: event.target.value })}>
+                    <select name="account_id" required className={rhythm.field} value={missingAccount?'':sourceAccount.id} onChange={(event) => setDraft({ ...draft, account: event.target.value })}>
+                      {missingAccount && <option value="">Обери доступний рахунок</option>}
                       {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({formatMinor(a.balance_minor)})</option>)}
                     </select>
                   </label>
@@ -310,31 +455,61 @@ export function FinanceWorkspace(props: Props) {
                         {destinationAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                       </select>
                     </label>
-                  ) : (
+                  ) : txKind === 'expense' ? <>
+                    <input type="hidden" name="category_id" value={draft.category}/>
+                    {templates.length>0 && <div className="flex flex-wrap gap-2">
+                      {templates.map(t=><button type="button" key={purchaseKey(t)} className={rhythm.action}
+                        data-variant="secondary" onClick={()=>applyTemplate(t)}>
+                        {suggestions.find(c=>c.id===t.categoryId)?.name ?? 'Обери категорію'} · {formatMinor(t.amount)}
+                        {' · '}{activeAccounts.find(a=>a.id===t.accountId)?.name ?? 'Обери рахунок'}
+                      </button>)}
+                    </div>}
+                    <ExpensePicker owner={props.ownerId} items={suggestions} selected={draft.category} onSelect={category=>setDraft({...draft,category})}/>
+                    {props.snapshot && proposed && !exists(proposed) && templates.length<20 &&
+                      <button type="button" className={styles.link} disabled={savingTemplates}
+                        onClick={()=>updateTemplates([...templates,proposed])}>
+                        {candidate?'Зберегти як шаблон':'Часта покупка · зберегти шаблон «'+
+                          suggestions.find(c=>c.id===proposed.categoryId)?.name+' · '+formatMinor(proposed.amount)+'»'}
+                      </button>}
+                    {templates.length>0 && <details><summary className="cursor-pointer py-3 text-sm">Налаштувати шаблони</summary>
+                      {templates.map(t=><div key={purchaseKey(t)} className={styles.line}>
+                        <span>{suggestions.find(c=>c.id===t.categoryId)?.name ?? 'Категорія недоступна'} · {formatMinor(t.amount)}</span>
+                        <button type="button" className={styles.link}
+                          disabled={savingTemplates || (!t.quick && templates.filter(i=>i.quick).length>=3)}
+                          onClick={()=>updateTemplates(templates.map(i=>i===t?{...i,quick:!i.quick}:i))}>
+                          {t.quick?'Прибрати з «+»':'Додати в «+»'}</button>
+                        <button type="button" className={styles.link} disabled={savingTemplates}
+                          onClick={()=>updateTemplates(templates.filter(i=>i!==t))}>Прибрати шаблон</button>
+                      </div>)}
+                    </details>}
+                    {templateState && <p role="alert">{templateState}</p>}
+                  </> : (
                     <label className="block space-y-1">
                       <span className="block text-sm font-medium">Категорія</span>
-                      <select name="category_id" required className={rhythm.field} value={selectedCategory?.id ?? ''} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>
-                        {txCategories.length === 0 && <option value="">Додайте категорію</option>}
-                        {txCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      <select name="category_id" required className={rhythm.field} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>
+                        <option value="">Обери категорію</option>
+                        {txCategories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
                       </select>
+                      {!txCategories.length && <button type="button" className={styles.link} onClick={()=>{panel.current?.close();setTab('accounts');}}>Створити категорію доходу</button>}
                     </label>
                   )}
                   <label className="block space-y-1">
                     <span className="block text-sm font-medium">Дата</span>
                     <input name="occurred_on" type="date" required value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className={rhythm.field} />
                   </label>
-                  <label className="block space-y-1">
-                    <span className="block text-sm font-medium">Нотатка (необов’язково)</span>
-                    <input name="note" type="text" maxLength={500} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} className={rhythm.field} />
-                  </label>
+                  <details>
+                    <summary className="cursor-pointer py-3 text-sm font-medium">{draft.note ? 'Змінити нотатку' : 'Додати нотатку'}</summary>
+                    <input aria-label="Нотатка" name="note" type="text" maxLength={500} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} className={rhythm.field} />
+                  </details>
                   <button type="submit" disabled={!canSave || txPending} className={`${rhythm.action} w-full`}>
                     {txPending ? 'Зберігаємо…' : 'Записати'}
                   </button>
                 </fieldset>
               </form>
             )}
-          </section>
-          <div className="min-w-0 space-y-4 lg:col-span-2">
+      </dialog>
+      {tab==='budget' && (<div>
+          <div className="min-w-0 space-y-4">
             <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#0B1220]">План / факт ({props.budget.month})</h2>
@@ -393,10 +568,10 @@ export function FinanceWorkspace(props: Props) {
           </div>
 
         </div>
-      ) : null}
+      )}
 
-      {tab === 'overview' && props.budgetPlan && <BudgetPlan plan={props.budgetPlan} today={props.today} />}
-      {tab === 'overview' && props.budgetPlan === null && <p className={rhythm.notice}>План бюджету тимчасово недоступний.</p>}
+      {tab === 'budget' && props.budgetPlan && <BudgetPlan plan={props.budgetPlan} today={props.today} />}
+      {tab === 'budget' && props.budgetPlan === null && <p className={rhythm.notice}>План бюджету тимчасово недоступний.</p>}
       {tab === 'overview' && props.crmPayouts !== undefined && <CrmPayouts payouts={props.crmPayouts} accounts={activeAccounts} categories={activeCategories.filter((category) => category.kind === 'income' && !category.is_system)} />}
 
       {/* TRANSACTIONS */}
@@ -468,7 +643,7 @@ export function FinanceWorkspace(props: Props) {
             </form>
             <div className="mt-4 divide-y divide-[#DDE4F0]">
               {props.accounts.map((a) => (
-                <div key={a.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                   <div>
                     <div className="font-medium text-[#0B1220]">
                       {a.name} {a.archived_at ? <span className="text-xs text-[#64748B]">(архів)</span> : null}
@@ -485,6 +660,11 @@ export function FinanceWorkspace(props: Props) {
                       </button>
                     </form>
                   </div>
+                  {a.type==='cash'&&a.corrections&&!a.archived_at&&<>
+                    <ReconcileCash accountId={a.id} balance={a.balance_minor} review={()=>setTab('transactions')}/>
+                    {a.corrections?.filter(row=>row.correction_minor>0).map((row,index)=>
+                      <p className="basis-full text-xs" key={index}>{row.occurred_on.split('-').reverse().join('.')} · Коригування готівки +{formatMinor(row.correction_minor)}</p>)}
+                  </>}
                 </div>
               ))}
             </div>

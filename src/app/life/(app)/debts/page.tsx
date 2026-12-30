@@ -3,7 +3,7 @@ import { DebtsWorkspace } from '@/components/life/debts/DebtsWorkspace';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { computeDebtSchedule } from '@/lib/life/domain/debts';
-import { getDebtDetail, getDebtsStrategy, listDebts } from '@/lib/life/services/debts';
+import { getDebtDetail, getDebtsStrategyPair, listDebts } from '@/lib/life/services/debts';
 import { listAccountsWithBalances } from '@/lib/life/services/finance';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 
@@ -14,12 +14,12 @@ export default async function LifeDebtsPage({searchParams}:{searchParams:Promise
   const { settings } = await getOrCreateSettings(supabase, user.id);
   const today = dateInTimeZone(settings.timezone);
 
-  const [debts, accounts, snowball, avalanche] = await Promise.all([
+  const [debts, accounts, strategies] = await Promise.all([
     listDebts(supabase, user.id),
     listAccountsWithBalances(supabase, user.id),
-    getDebtsStrategy(supabase, user.id, 'snowball', extra??0),
-    getDebtsStrategy(supabase, user.id, 'avalanche', extra??0),
+    getDebtsStrategyPair(supabase, user.id, extra ?? 0),
   ]);
+  const { snowball, avalanche } = strategies;
 
   const details = await Promise.all(
     debts.map((d) => getDebtDetail(supabase, user.id, d.id)),

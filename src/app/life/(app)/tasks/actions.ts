@@ -6,6 +6,7 @@ import type { ActionResult } from '@/components/life/tasks/types';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone, zonedLocalInputToUtcIso } from '@/lib/life/domain/dates';
+import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { RecurrenceFreq, RecurrenceRule } from '@/lib/life/domain/recurrence';
 import {
   createProject,
@@ -276,6 +277,46 @@ export async function deleteTaskAction(_prev: ActionResult, formData: FormData):
     await deleteTask(supabase, user.id, id);
     revalidateTaskPaths(id);
     return { ok: true, taskId: id };
+  } catch (error) {
+    return toActionResult(error);
+  }
+}
+
+const POSTPONE_REASONS = new Set(['клієнти', 'втома', 'не знаю з чого почати', 'уже не треба']);
+
+/** Reschedules a task quickly and optionally appends a 1-click postpone reason (Q&A 27.4). */
+export async function rescheduleTaskAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = parseUuid(fieldString(formData, 'id'));
+    if (!id) return invalidIdResult();
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const today = dateInTimeZone(settings.timezone);
+    const preset = fieldString(formData, 'preset').trim();
+    const nextDue =
+      preset === 'today' ? today :
+      preset === 'tomorrow' ? addDaysIso(today, 1) :
+      preset === 'plus3' ? addDaysIso(today, 3) :
+      preset === 'clear' ? null :
+      fieldString(formData, 'due_date').trim() || null;
+
+    const reason = fieldString(formData, 'reason').trim().toLowerCase();
+    const patch: TaskUpdateInput = { due_date: nextDue };
+    if (reason && POSTPONE_REASONS.has(reason)) {
+      const { data: current } = await supabase
+        .from('life_tasks')
+        .select('notes')
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .is('deleted_at', null)
+        .maybeSingle();
+      const stamp = `[Перенесено ${today}: ${reason}]`;
+      const existing = typeof current?.notes === 'string' && current.notes.trim() ? `${current.notes.trim()}\n` : '';
+      patch.notes = `${existing}${stamp}`.slice(0, 4000);
+    }
+    const { task } = await updateTask(supabase, user.id, id, patch);
+    revalidateTaskPaths(id);
+    return { ok: true, taskId: task.id };
   } catch (error) {
     return toActionResult(error);
   }

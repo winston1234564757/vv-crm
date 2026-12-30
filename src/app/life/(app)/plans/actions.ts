@@ -15,8 +15,7 @@ export async function writePlan(revision:number,body:Plan){
   const {user,supabase}=await requireLifePageUser();
   try{
     await savePlan(supabase,user.id,{revision,body});
-    revalidatePath('/life');
-    revalidatePath('/life/plans');
+    revalidatePath('/life','layout');
     return '';
   }catch(e){return e instanceof LifeApiError?e.message:'Не вдалося зберегти. Перевір поля та з’єднання.';}
 }

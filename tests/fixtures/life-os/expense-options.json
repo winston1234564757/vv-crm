@@ -1,0 +1,17 @@
+[
+  {
+    "id": "coffee",
+    "name": "Кава",
+    "uses": 3
+  },
+  {
+    "id": "health",
+    "name": "Здоров'я",
+    "uses": 1
+  },
+  {
+    "id": null,
+    "name": "Пальне",
+    "uses": 0
+  }
+]

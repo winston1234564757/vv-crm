@@ -48,8 +48,8 @@ export async function createDebtAction(_prev: DebtActionState, fd: FormData): Pr
       return { ok: false, error: 'Вкажіть коректну суму боргу' };
     }
     const rateRaw = str(fd, 'interest_rate_pct');
-    const interestRateBps = rateRaw ? Math.round(Number(rateRaw.replace(',', '.')) * 100) : null;
-    if (rateRaw && (interestRateBps === null || !Number.isFinite(interestRateBps) || interestRateBps < 0 || interestRateBps > 100000)) {
+    const interestRateBps = rateRaw ? parseMoneyToMinor(rateRaw) : null;
+    if (rateRaw && (interestRateBps === null || interestRateBps < 0 || interestRateBps > 100000)) {
       return { ok: false, error: 'Некоректна річна ставка (%)' };
     }
     const minRaw = str(fd, 'minimum_payment');

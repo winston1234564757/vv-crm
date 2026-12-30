@@ -81,7 +81,7 @@ export function TaskItem({
     <div
       data-life-area="tasks"
       className={[
-        'flex items-start gap-3 py-2.5',
+        listRow ? 'flex items-start gap-2 py-1.5' : 'flex items-start gap-3 py-2.5',
         listRow ? '' : 'rounded-[var(--life-radius-summary)] border border-[var(--life-separator)] bg-[var(--life-surface)] px-3',
         task.parent_task_id ? 'ml-3 md:ml-6' : '',
       ].join(' ')}
@@ -95,7 +95,7 @@ export function TaskItem({
           aria-busy={pending || undefined}
           aria-label={toggleLabel}
           title={toggleTitle}
-          className={`${rhythm.action} !p-0`}
+          className={listRow?'grid size-12 cursor-pointer place-items-center rounded-full text-[var(--life-accent)] hover:bg-[var(--life-accent-tint)]':`${rhythm.action} !p-0`}
           data-variant={task.status === 'done' ? 'secondary' : 'quiet'}
         >
           {pending ? (
@@ -128,7 +128,7 @@ export function TaskItem({
           <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-[#64748B]">{task.notes}</p>
         ) : null}
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 pb-1 empty:hidden">
           {task.status !== 'todo' || !compact ? (
             <span className={`${BADGE_BASE} ${STATUS_BADGE_CLASS[task.status]}`}>{STATUS_LABELS[task.status]}</span>
           ) : null}
@@ -165,7 +165,7 @@ export function TaskItem({
                 title={overdue ? 'Прострочено' : 'Дата виконання'}
               >
                 <CalendarDays className="h-3 w-3" aria-hidden="true" />
-                {overdue ? `Прострочено · ${formatDueDate(task.due_date)}` : formatDueDate(task.due_date)}
+                {overdue ? 'Прострочено · ' : ''}{task.due_date.split('-').reverse().join('.')}
               </span>
             ) : (
               <span className={`${BADGE_BASE} bg-[#F6F8FC] text-[#64748B]`}>

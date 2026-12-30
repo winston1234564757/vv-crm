@@ -1,0 +1,35 @@
+.tabs,.tools,.balance,.line,.link {
+  display:flex;
+  align-items:center;
+  gap: .5rem 1.25rem;
+  flex-wrap:wrap;
+}
+.tabs {border-bottom:1px solid var(--life-separator); font-weight:600}
+.tabs button,.tabs a,.link {display:inline-flex; align-items:center; min-height:var(--life-touch-min); font-size:.94rem; cursor:pointer}
+.tabs button:last-child {margin-inline-start:auto;justify-content:center;width:var(--life-touch-min)}
+.tabs [aria-pressed=true]{box-shadow:inset 0 -3px var(--life-accent); color:var(--life-accent)}
+.balance {justify-content:space-between; padding:1.4rem; border-radius:var(--life-radius-summary);background:var(--life-surface);border:1px solid var(--life-separator)}
+.balance h2 {font-weight:600}
+.balance p:last-child, .line small {font-size:.86rem}
+.value {font-weight:730;font-size:clamp(1.85rem,4vw,2.75rem);font-variant-numeric:tabular-nums;letter-spacing:-.035em;line-height:1.32;overflow-wrap:anywhere}
+.link {color:var(--life-accent);font-weight:600;gap:.3rem}
+.tools {gap:0 1rem; justify-content:space-between}
+.sections {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.sections section {min-width:0;padding:1.25rem;background:var(--life-surface);border-radius:var(--life-radius-summary);border:1px solid var(--life-separator)}
+.sections h2 {margin-bottom:.75rem}
+.line {justify-content:space-between;min-height:52px;border-top:1px solid var(--life-separator);padding:.6rem 0;font-size:.93rem;overflow-wrap:anywhere}
+.line span{flex:1;min-width:7rem}
+.line small {display:block;color:var(--life-text-muted)}
+.line b {font-variant-numeric:tabular-nums;font-weight:580}
+.sheet {position:fixed;inset:0 0 0 auto;margin:0;background:var(--life-surface);color:var(--life-text);width:min(100%,480px);max-width:100%;height:100dvh;max-height:100dvh;overscroll-behavior:contain;padding:1.5rem;overflow:auto}
+.sheet::backdrop {background:rgb(15 23 42 / 38%)}
+.sheet {scroll-padding-bottom:5rem}
+.sheet fieldset > button[type=submit] {position:sticky;bottom:0;box-shadow:0 0 0 .6rem var(--life-surface)}
+@media(max-width: 1023px){.sections{grid-template-columns:1fr}}
+@media(max-width: 767px){
+  .tabs{gap:0 .75rem}
+  .tabs button,.tabs a{font-size:.85rem}
+  .balance,.sections section{padding:1rem}
+  .sheet {inset:auto 0 0;width:100%;height:auto;max-height:94dvh;border-radius:1.25rem 1.25rem 0 0;padding:1rem 1rem calc(1.5rem + env(safe-area-inset-bottom))}
+}
+@media(hover:hover){.tabs a:hover,.tabs button:hover,.link:hover{color:var(--life-accent);text-decoration:underline;text-underline-offset:4px}}

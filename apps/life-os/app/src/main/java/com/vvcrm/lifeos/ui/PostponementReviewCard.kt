@@ -24,7 +24,8 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PostponementReviewCard(task: LifeTask, enabled: Boolean, saveReason: (String) -> Unit) {
+internal fun PostponementReviewCard(task: LifeTask, enabled: Boolean, manual:Boolean=false, saveReason: (String) -> Unit) {
+    var hint by remember(task.id) { mutableStateOf("") }
     var deadline by remember(task.id, task.postponementCount) { mutableStateOf<Long?>(null) }
     var remaining by remember(task.id, task.postponementCount) { mutableStateOf(300) }
     LaunchedEffect(deadline) {
@@ -36,7 +37,7 @@ internal fun PostponementReviewCard(task: LifeTask, enabled: Boolean, saveReason
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Перенесень: ${task.postponementCount}", style = MaterialTheme.typography.titleMedium)
+            Text(if(manual)"Що зараз заважає?" else "Перенесень · ${task.postponementCount}", style = MaterialTheme.typography.titleMedium)
             if (deadline == null) {
                 TextButton(enabled = enabled, onClick = {
                     remaining = 300
@@ -49,15 +50,23 @@ internal fun PostponementReviewCard(task: LifeTask, enabled: Boolean, saveReason
                     Text(if (remaining > 0) "Зупинити таймер" else "Закрити таймер")
                 }
             }
-            Text("Причина перенесення", style = MaterialTheme.typography.labelLarge)
+            if(!manual) Text("Причина перенесення", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((reason, label) in listOf(
                     "customers" to "Клієнти", "tired" to "Втома",
                     "unclear" to "Не знаю, з чого почати", "not_needed" to "Уже не треба",
                 )) {
-                    TextButton(enabled = enabled, onClick = { saveReason(reason) }) { Text(label) }
+                    TextButton(enabled = enabled, onClick = {
+                        if(!manual) saveReason(reason) else hint=when(reason) {
+                            "customers" -> "Запиши в підзадачі, де зупинився. Повернися після клієнта."
+                            "tired" -> "Обери одну легку дію. Якщо сил немає, залиш задачу відкритою й відпочинь."
+                            "unclear" -> "Що можна побачити через п’ять хвилин? Додай цей результат як першу підзадачу."
+                            else -> "Переглянь ціль. Якщо справа втратила сенс, її можна скасувати в деталях."
+                        }
+                    }) { Text(label) }
                 }
             }
+            if(manual && hint.isNotEmpty()) Text(hint)
         }
     }
 }

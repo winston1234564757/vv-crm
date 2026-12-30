@@ -3,6 +3,7 @@ import { isoDateSchema, uuidSchema } from '../validation/finance';
 import { LifeApiError } from '@/lib/life/api/response';
 import {
   computeDebtBalance,
+  computeDebtSavings,
   computeDebtSchedule,
   computeDebtStrategy,
   type DebtDirection,
@@ -227,7 +228,29 @@ export async function getDebtsStrategy(
   extraMinor: number,
 ) {
   const openOwe = await listDebts(supabase, userId, { direction: 'owe', status: 'open' });
-  return computeDebtStrategy(openOwe, strategy, extraMinor);
+  const scenario = computeDebtStrategy(openOwe, strategy, extraMinor);
+  if (extraMinor <= 0) return { ...scenario, savings: null };
+  const baseline = computeDebtStrategy(openOwe, strategy, 0);
+  return { ...scenario, savings: computeDebtSavings(baseline, scenario) };
+}
+
+export async function getDebtsStrategyPair(
+  supabase: LifeSupabase,
+  userId: string,
+  extraMinor: number,
+) {
+  const openOwe = await listDebts(supabase, userId, { direction: 'owe', status: 'open' });
+  const snowball = computeDebtStrategy(openOwe, 'snowball', extraMinor);
+  const avalanche = computeDebtStrategy(openOwe, 'avalanche', extraMinor);
+  if (extraMinor <= 0) {
+    return { snowball: { ...snowball, savings: null }, avalanche: { ...avalanche, savings: null } };
+  }
+  const snowBase = computeDebtStrategy(openOwe, 'snowball', 0);
+  const avalBase = computeDebtStrategy(openOwe, 'avalanche', 0);
+  return {
+    snowball: { ...snowball, savings: computeDebtSavings(snowBase, snowball) },
+    avalanche: { ...avalanche, savings: computeDebtSavings(avalBase, avalanche) },
+  };
 }
 
 const termsSchema = z.object({

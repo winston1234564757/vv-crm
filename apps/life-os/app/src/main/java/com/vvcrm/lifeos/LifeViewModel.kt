@@ -308,6 +308,19 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reconcileCash(id:String,account:com.vvcrm.lifeos.data.Pocket,actual:Long,done:()->Unit) {
+        if(!account.cash || actual<0 || actual==account.balance || _state.value.walletBusy) return
+        runMutation(onSuccess=done) { token ->
+            api.record(token,"reconcile",buildJsonObject {
+                put("id",id)
+                put("account_id",account.id)
+                put("quoted_minor",account.balance)
+                put("actual_minor",actual)
+                put("confirmed",true)
+            })
+        }
+    }
+
     fun renameProject(id: String, name: String, passport: com.vvcrm.lifeos.data.ProjectPassport? = null, done: () -> Unit) {
         runMutation(onSuccess=done) { api.updateProject(it,id,projectUpdateJson(name=name, passport=passport)) }
     }

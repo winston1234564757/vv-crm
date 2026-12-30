@@ -5,8 +5,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.*
 
-@Serializable data class Pocket(val id:String, val name:String, val balance:Long)
+@Serializable data class Pocket(val id:String, val name:String, val balance:Long, val cash:Boolean=false)
 @Serializable data class WalletCategory(val id:String, val name:String, val kind:String)
+@Serializable data class ExpenseOption(val id: String? = null, val name: String, val uses: Int = 0)
+
+fun expenseKey(value: String) = value.trim().lowercase().replace(Regex("[’ʼ]"), "'").replace(Regex("\\s+"), " ")
+
+fun List<ExpenseOption>.rankedExpenses(pinned: Set<String>, query: String): List<ExpenseOption> {
+    val term = expenseKey(query)
+    return filter { expenseKey(it.name).contains(term) }
+        .sortedWith(compareByDescending<ExpenseOption> { it.name in pinned }.thenByDescending { it.uses })
+}
+
 @Serializable data class WalletLine(val day:String, val label:String, val account:String, val amount:Long, val kind:String)
 @Serializable data class Obligation(
     val interest:Long? = null, val days:Int? = null, val lastPayment:String? = null,
@@ -17,6 +27,9 @@ import kotlinx.serialization.json.*
     val date:String, val balance:Long, val income:Long, val expense:Long,
     val accounts:List<Pocket>, val categories:List<WalletCategory>, val recent:List<WalletLine>,
     val week:List<Long>, val debts:List<Obligation>, val principal:Long, val owed:Long,
+    val expenseOptions: List<ExpenseOption>? = null,
+    val repeatPurchases: List<Purchase> = emptyList(),
+    val freeUntilNextMinor: Long? = null, val nextPaymentDate: String? = null, val freeMoneyStatus: String? = null,
 )
 
 @Serializable data class DebtForecast(

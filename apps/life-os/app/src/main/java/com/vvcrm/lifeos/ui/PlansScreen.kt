@@ -49,20 +49,47 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     var archive by rememberSaveable { mutableStateOf(false) }
     var project by remember { mutableStateOf<LifeProject?>(null) }
     var expanded by rememberSaveable { mutableStateOf("") }
+    val preferences=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("life_navigation",0)
+    var view by rememberSaveable { mutableStateOf(preferences.getString("plans","project") ?: "project") }
+    fun switchTo(key:String) {
+        view=key
+        preferences.edit().putString("plans",key).apply()
+    }
     val enabled=!state.saving && !state.loading
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Rhythm.spaceLg),
         verticalArrangement=Arrangement.spacedBy(Rhythm.spaceMd)) {
-        RhythmSummary(RhythmSection.Plans) {
-            Text(if (archive) "Архів планів" else "Мої плани", style = MaterialTheme.typography.labelLarge)
-            val listed = body.items.filter { it.archived == archive }
-            Text("${listed.count { it.done }} з ${listed.size} завершено", style = MaterialTheme.typography.headlineMedium)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf("project" to "Проєкти","goal" to "Цілі","dream" to "Мрії","tree" to "Дерево").forEach { (id,label) ->
+                FilterChip(view==id,{switchTo(id)},{Text(label)})
+            }
         }
-        if (!archive) AdaptiveDayPanel(vm, enabled)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             TextButton({settings=true}) { Text("Налаштувати день") }
             TextButton({archive=!archive}) { Text(if(archive)"Активні" else "Архів") }
         }
-        listOf("dream","goal").forEach { kind->
+        if(view=="tree") {
+            val listed=body.items.filter { it.archived==archive }
+            val dreams=listed.filter { it.kind=="dream" }
+            val visible=projects.filter { (it.archivedAt!=null)==archive }
+            (dreams+listOf<Aim?>(null)).forEach { dream ->
+                val goals=listed.filter { g -> g.kind=="goal" && (if(dream==null) dreams.none { it.id==g.parent } else g.parent==dream.id) }
+                if(dream!=null) TextButton({editing=dream}) { Text(dream.title,style=MaterialTheme.typography.titleLarge) }
+                else if(goals.isNotEmpty()) Text("Самостійні цілі",style=MaterialTheme.typography.titleMedium)
+                goals.forEach { goal ->
+                    Column(Modifier.padding(start=16.dp)) {
+                        TextButton({editing=goal}) { Text(goal.title+" · "+(day.progress[goal.id]?:0)+"%") }
+                        visible.filter { it.id in goal.projects }.forEach { p ->
+                            TextButton({expanded=p.id;switchTo("project")},modifier=Modifier.padding(start=16.dp)){Text(p.name+" →")}
+                        }
+                    }
+                }
+            }
+            visible.filter { p -> listed.none { p.id in it.projects } }.forEach { p ->
+                TextButton({expanded=p.id;switchTo("project")}) {Text(p.name+" →")}
+            }
+            if(visible.isEmpty()&&listed.isEmpty()) Text("Тут з’являться мрії, цілі та проєкти.")
+        }
+        listOf("dream","goal").filter { it==view }.forEach { kind->
             val dream=kind=="dream"
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text(if(dream)"Мрії" else "Цілі",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=22.sp)
@@ -91,15 +118,21 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
                 }
             }
         }
+        if(view=="project") {
         Row(verticalAlignment=Alignment.CenterVertically){
-            Text("Проєкти",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=22.sp)
+            Text(if(archive)"Архів проєктів" else "Проєкти",Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=22.sp)
             if(!archive)TextButton({project=LifeProject("","")}){Text("+ Проєкт")}
         }
-        projects.filter { (it.archivedAt!=null)==archive }.forEach { p->
+        if(!archive && projects.count { it.archivedAt==null }>=3)
+            Text("Орієнтир — три активні проєкти. Наступний варто почати, якщо маєш час на перший крок.",style=MaterialTheme.typography.bodySmall)
+        projects.filter { (it.archivedAt!=null)==archive }.sortedByDescending { it.id==expanded }.forEach { p->
             val tasks=state.tasks.filter { it.projectId==p.id && it.parentTaskId==null && it.status!="cancelled" }
             Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.padding(14.dp)) {
                     Text(p.name,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                    if(p.passport?.nextAction.isNullOrBlank()) tasks.firstOrNull { it.status=="todo" }?.let { next ->
+                        TextButton({go("task/"+next.id)}) {Text("Далі · "+next.title)}
+                    }
                     p.passport?.let { passport ->
                         passport.result.takeIf(String::isNotBlank)?.let { Text(it) }
                         passport.nextAction.takeIf(String::isNotBlank)?.let { Text("Наступна дія: $it") }
@@ -118,6 +151,8 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
                 }
             }
         }
+        }
+        if (!archive) AdaptiveDayPanel(vm, enabled)
         TextButton({vm.refreshData()},enabled=enabled){Text("Оновити плани")}
         Spacer(Modifier.height(48.dp))
     }
@@ -286,7 +321,7 @@ private fun AimEditor(initial:Aim,day:DayPlan,projects:List<LifeProject>,vm:Life
 @Composable
 internal fun BoardEditor(day:DayPlan,vm:LifeViewModel,enabled:Boolean,close:()->Unit){
     val base=remember { day }
-    var b by remember { mutableStateOf(day.body) }
+    var b by remember { mutableStateOf(day.body.copy(widgets=day.body.phoneWidgets ?: day.body.widgets)) }
     var limit by remember { mutableStateOf(if(b.limit>0)Money.formatMinor(b.limit).substringBefore("₴").trim() else "") }
     var sleep by remember { mutableStateOf(if(b.night==day.date&&b.sleep>0)"%d:%02d".format(b.sleep/60,b.sleep%60) else "") }
     var habit by remember { mutableStateOf("") }
@@ -320,6 +355,7 @@ internal fun BoardEditor(day:DayPlan,vm:LifeViewModel,enabled:Boolean,close:()->
             if(minutes<0||cents==null)Text("Перевір ліміт і тривалість сну")
         }
     },confirmButton={Button({
-        vm.savePlan(base.revision,b.copy(sleep=minutes,night=base.date,limit=cents!!),close)
+        vm.savePlan(base.revision,b.copy(sleep=minutes,night=base.date,limit=cents!!,
+            widgets=base.body.widgets,phoneWidgets=b.widgets),close)
     },enabled=enabled&&minutes>=0&&cents!=null&&habit.isBlank()){Text("Зберегти")}},dismissButton={TextButton(close){Text("Назад")}})
 }

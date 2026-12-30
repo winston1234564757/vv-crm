@@ -1,6 +1,8 @@
 package com.vvcrm.lifeos.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,7 +11,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Settings
@@ -88,14 +97,35 @@ internal fun LifeOsApp(
 
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
-    val items = remember {
-        listOf(
-            BottomItem("today", "Сьогодні", Icons.Outlined.Today, RhythmSection.Settings),
-            BottomItem("tasks", "Задачі", Icons.Outlined.CheckCircle, RhythmSection.Tasks),
-            BottomItem("plans", "Плани", Icons.Outlined.Flag, RhythmSection.Plans),
-            BottomItem("finance", "Фінанси", Icons.Outlined.AccountBalanceWallet, RhythmSection.Finance),
-            BottomItem("debts", "Борги", Icons.Outlined.CreditCard, RhythmSection.Debts),
-        )
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("life_navigation", android.content.Context.MODE_PRIVATE) }
+    var more by remember { mutableStateOf(false) }
+    var editSlot by remember { mutableStateOf(-1) }
+    val choices = listOf(
+        BottomItem("today", "Сьогодні", Icons.Outlined.Today, RhythmSection.Settings),
+        BottomItem("tasks", "Задачі", Icons.Outlined.CheckCircle, RhythmSection.Tasks),
+        BottomItem("debts", "Борги", Icons.Outlined.CreditCard, RhythmSection.Debts),
+        BottomItem("plans", "Проєкти", Icons.Outlined.Flag, RhythmSection.Plans),
+        BottomItem("progress","Прогрес",Icons.Outlined.EmojiEvents,RhythmSection.Plans),
+        BottomItem("insights","Аналітика",Icons.Outlined.BarChart,RhythmSection.Finance),
+        BottomItem("me","Я",Icons.Outlined.Person,RhythmSection.Settings),
+        BottomItem("habits","Звички",Icons.Outlined.Repeat,RhythmSection.Tasks),
+        BottomItem("add", "Додати", Icons.Outlined.Add, RhythmSection.Finance),
+        BottomItem("finance", "Фінанси", Icons.Outlined.AccountBalanceWallet, RhythmSection.Finance),
+        BottomItem("more", "Більше", Icons.Outlined.MoreHoriz, RhythmSection.Settings),
+    )
+    val defaults=listOf("today","tasks","add","finance","more")
+    var slots by remember {
+        val old=prefs.getString("shortcut","tasks")
+        val stored=prefs.getString("slots",null)?.split(",")
+        mutableStateOf(stored?.takeIf { keys -> keys.size==5 && keys.distinct().size==5 &&
+            keys.all { key->choices.any { it.route==key } } } ?: defaults.map { if(it=="tasks" && (old=="plans"||old=="debts")) old!! else it })
+    }
+    val items=slots.map { key -> choices.first { it.route==key } }
+    fun saveSlots(next:List<String>) {
+        slots=next
+        prefs.edit().putString("slots",next.joinToString(",")).apply()
+        editSlot=-1
     }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "today"
@@ -103,7 +133,7 @@ internal fun LifeOsApp(
     val title = when {
         currentRoute == "today" -> "Сьогодні"
         currentRoute == "tasks" -> "Задачі"
-        currentRoute == "plans" -> "Мої плани"
+        currentRoute == "plans" -> "Цілі й проєкти"
         currentRoute.startsWith("new/") -> "Нова задача"
         currentRoute == "task/new" -> "Нова задача"
         currentRoute.startsWith("task/") -> "Задача"
@@ -112,6 +142,10 @@ internal fun LifeOsApp(
         currentRoute == "settings" -> "Налаштування"
         currentRoute == "health" -> "Здоров’я"
         currentRoute == "budget" -> "План бюджету"
+        currentRoute == "progress" -> "Мій прогрес"
+        currentRoute == "me" -> "Я"
+        currentRoute == "habits" -> "Звички"
+        currentRoute == "insights" -> "Аналітика"
         else -> "Life OS"
     }
 
@@ -128,6 +162,10 @@ internal fun LifeOsApp(
         val request = systemRequest ?: return@LaunchedEffect
         when (request.destination) {
             LifeDestination.Finance -> navController.navigate("finance") { launchSingleTop = true }
+            LifeDestination.Budget -> {
+                if (navController.currentDestination?.route == "budget") navController.popBackStack()
+                navController.navigate("budget") { launchSingleTop = true }
+            }
             LifeDestination.Plans -> navController.navigate("plans") { launchSingleTop = true }
             LifeDestination.Task -> navController.navigate("task/new") { launchSingleTop = true }
             LifeDestination.Expense -> openWalletOperation("expense")
@@ -139,14 +177,55 @@ internal fun LifeOsApp(
         onSystemRequestHandled()
     }
 
-        if (chooseCapture) AlertDialog(
+    if (more) AlertDialog(
+        onDismissRequest = { more = false },
+        title = { Text("Більше") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TextButton({more=false;chooseCapture=true},modifier=Modifier.fillMaxWidth()) { Text("Додати") }
+                listOf("today" to "Сьогодні","finance" to "Фінанси","tasks" to "Задачі", "plans" to "Цілі й проєкти", "debts" to "Борги",
+                    "me" to "Я","habits" to "Звички",
+                    "budget" to "Бюджет", "progress" to "Мій прогрес", "insights" to "Аналітика",
+                    "settings" to "Налаштування").filter { it.first !in slots }.forEach { (key, name) ->
+                    TextButton(onClick = {
+                        more = false
+                        navController.navigate(key) { launchSingleTop = true }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(name) }
+                }
+                Text("Нижня панель",style=MaterialTheme.typography.titleSmall)
+                items.forEachIndexed { index,item ->
+                    TextButton({editSlot=if(editSlot==index)-1 else index}) { Text("${index+1} · ${item.label}") }
+                    if(editSlot==index) choices.forEach { option ->
+                        TextButton({
+                            val next=slots.toMutableList()
+                            val existing=slots.indexOf(option.route)
+                            if(existing>=0)next[existing]=slots[index]
+                            next[index]=option.route
+                            saveSlots(next)
+                        },enabled=option.route!=item.route,modifier=Modifier.fillMaxWidth()){Text(option.label)}
+                    }
+                }
+                TextButton({saveSlots(defaults)}) { Text("Початковий порядок") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { more = false }) { Text("Готово") } },
+    )
+
+    if (chooseCapture) AlertDialog(
             onDismissRequest = { chooseCapture = false },
             title = { Text("Швидке створення") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     TextButton(onClick = { chooseCapture = false; openWalletOperation("expense") }) { Text("Витрата") }
                     TextButton(onClick = { chooseCapture = false; openWalletOperation("income") }) { Text("Дохід") }
                     TextButton(onClick = { chooseCapture = false; navController.navigate("task/new") }) { Text("Задача") }
+                    state.wallet?.let { wallet ->
+                        state.plan?.body?.purchases?.filter { it.quick && it.available(wallet) }?.take(3)?.forEach { entry ->
+                            TextButton({ chooseCapture = false; openWalletOperation(entry.routeKey()) }) {
+                                Text(entry.label(wallet))
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { chooseCapture = false }) { Text("Закрити") } },
@@ -170,7 +249,7 @@ internal fun LifeOsApp(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            if(currentRoute!="today") TopAppBar(
+            if(currentRoute!="today" || "more" !in slots) TopAppBar(
                 title = { Text(title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) },
                 navigationIcon = {
                     if (isTaskDetailOrNew || currentRoute in setOf("settings", "health", "budget")) {
@@ -180,6 +259,7 @@ internal fun LifeOsApp(
                     }
                 },
                 actions = {
+                    if ("more" !in slots) IconButton({more=true}) {Icon(Icons.Outlined.MoreHoriz,"Більше")}
                     if (currentRoute != "settings") {
                         IconButton(onClick = { navController.navigate("settings") { launchSingleTop = true } }) {
                             Icon(Icons.Outlined.Settings, contentDescription = "Налаштування")
@@ -202,7 +282,9 @@ internal fun LifeOsApp(
         bottomBar = {
               NavigationBar(containerColor=MaterialTheme.colorScheme.surface, tonalElevation=0.dp) {
                 items.forEach { item ->
-                    val selected = if (item.route == "tasks") {
+                    val selected = if (item.route == "more") {
+                        items.none { it.route == currentRoute } && !isTaskDetailOrNew
+                    } else if (item.route == "tasks") {
                         currentRoute == "tasks" || isTaskDetailOrNew
                     } else {
                         currentRoute == item.route
@@ -214,14 +296,16 @@ internal fun LifeOsApp(
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            navController.navigate(item.route) {
+                            if (item.route == "add") chooseCapture = true
+                            else if (item.route == "more") more = true
+                            else navController.navigate(item.route) {
                                 popUpTo("today") { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                         },
                         icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(item.label) },
+                        label = { Text(item.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = selectedColor,
                             selectedTextColor = selectedColor,
@@ -234,6 +318,10 @@ internal fun LifeOsApp(
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             NavHost(navController = navController, startDestination = "today") {
+                composable("me") { PersonalScreen(state,viewModel,false){navController.navigate(it)} }
+                composable("habits") { PersonalScreen(state,viewModel,true){navController.navigate(it)} }
+                composable("progress") { ReviewScreen(state, false) { navController.navigate(it) } }
+                composable("insights") { ReviewScreen(state, true) { navController.navigate(it) } }
                 composable("today") {
                     TodayScreen(
                         vm = viewModel,
@@ -255,6 +343,7 @@ internal fun LifeOsApp(
                 composable("tasks") {
                     TasksScreen(
                         state = state,
+                        vm = viewModel,
                         onRetry = viewModel::refreshData,
                         onOpenTask = { id -> navController.navigate("task/$id") { launchSingleTop = true } },
                         onToggleTask = { task ->
