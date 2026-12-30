@@ -93,7 +93,12 @@ export function WalletBoard({data}:{data:Promise<Wallet|null>}) {
         <strong className="text-3xl tracking-tight">{fmt(w.owed)}</strong>
         <div className="h-3 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-teal-300" style={{width:paid+'%'}}/></div>
         <p>Погашено {paid}% з {fmt(w.principal)}</p>
-        {w.debts.filter(d=>d.direction==='owe' && d.remaining).slice(0,3).map(d=><div key={d.id} className="flex justify-between gap-3 text-sm"><span className="truncate">{d.name}</span><strong className="shrink-0">{fmt(d.remaining)}</strong></div>)}
+        {w.debts.filter(d=>d.direction==='owe' && d.remaining).slice(0,3).map(d=><div key={d.id} className="flex justify-between gap-3 text-sm">
+          <div className="min-w-0"><p className="truncate">{d.name}</p>
+            {d.deadline && <p className="text-xs text-violet-100">
+              {d.deadline.date < w.date ? 'Строк минув' : d.deadline.final ? 'До' : 'За графіком'} · {d.deadline.date.split('-').reverse().join('.')}
+            </p>}
+          </div><strong className="shrink-0">{fmt(d.remaining)}</strong></div>)}
       </> : <><h2 className="text-2xl font-semibold">Скільки залишилося?</h2><p className="mb-4 text-violet-100">Додай перший борг, щоб бачити залишок і прогрес погашення.</p></>}
       <span className={action+' mt-auto self-start'}>{w.principal?'До боргів →':'+ Додати борг'}</span>
     </Link>

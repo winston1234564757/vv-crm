@@ -1,4 +1,4 @@
-import { monthlyCharge } from './debts';
+import { monthlyCharge, type DebtDeadline } from './debts';
 import { expenseOptions } from './expense-options';
 import { computeAccountBalances, type LifeAccountRow, type LifeCategoryRow, type LifeTransactionRow } from './finance';
 import { addDaysIso } from './recurrence';
@@ -10,6 +10,7 @@ type Tx = Pick<LifeTransactionRow, 'account_id'|'to_account_id'|'category_id'|'o
   crm_payout_id?: string | null;
 };
 type Debt = {id:string;counterparty:string;direction:string;principal_minor:number;remaining_minor:number;
+  updated_at?:string; deadline?:DebtDeadline;
   payment_day?:number|null;interest_today?:number;interest_days?:number;last_payment?:string;
   due_date:string|null;minimum_payment_minor:number|null;interest_rate_bps:number|null};
 
@@ -39,6 +40,7 @@ export function overview(
     if (t.kind==='expense' && day>=0) week[day]+=t.amount_minor;
   }
   const debts=entries.map(d=>({id:d.id,name:d.counterparty,direction:d.direction,principal:d.principal_minor,
+    deadline:d.deadline,updatedAt:d.updated_at,
     monthly:monthlyCharge(d.remaining_minor,d.interest_rate_bps),paymentDay:d.payment_day,remaining:d.remaining_minor,rate:d.interest_rate_bps,due:d.due_date,minimum:d.minimum_payment_minor,
     interest:d.interest_today,days:d.interest_days,lastPayment:d.last_payment}));
   const own=debts.filter(d=>d.direction==='owe');

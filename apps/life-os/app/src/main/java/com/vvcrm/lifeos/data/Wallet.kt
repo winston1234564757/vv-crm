@@ -18,11 +18,22 @@ fun List<ExpenseOption>.rankedExpenses(pinned: Set<String>, query: String): List
 }
 
 @Serializable data class WalletLine(val day:String, val label:String, val account:String, val amount:Long, val kind:String)
+@Serializable data class DebtDeadline(
+    val id: String, val date: String, @SerialName("final") val isFinal: Boolean,
+    val paidToday: Long? = null, val coveredDate: String? = null,
+) {
+    fun formattedDate() = date.split("-").reversed().joinToString(".")
+}
+
 @Serializable data class Obligation(
     val interest:Long? = null, val days:Int? = null, val lastPayment:String? = null,
     val id:String, val name:String, val direction:String, val principal:Long, val remaining:Long,
     val monthly:Long?=null,val paymentDay:Int?=null,val rate:Int? = null, val due:String? = null, val minimum:Long? = null,
+    val deadline: DebtDeadline? = null, val updatedAt: String? = null,
 )
+
+// The server orders dated liabilities first, then undated ones.
+fun List<Obligation>.nextObligation() = firstOrNull { it.direction == "owe" && it.remaining > 0 }
 @Serializable data class Wallet(
     val date:String, val balance:Long, val income:Long, val expense:Long,
     val accounts:List<Pocket>, val categories:List<WalletCategory>, val recent:List<WalletLine>,
@@ -41,7 +52,25 @@ fun List<ExpenseOption>.rankedExpenses(pinned: Set<String>, query: String): List
     @SerialName("total_paid_minor") val totalMinor: Long?,
 )
 
-@Serializable data class DebtPaymentHistory(val payments: List<DebtPayment>)
+@Serializable data class DebtPaymentHistory(
+    val payments: List<DebtPayment>,
+    val terms: List<DebtTermsRevision>? = null,
+)
+
+@Serializable data class DebtTermsRevision(
+    val revision: Int,
+    @SerialName("recorded_at") val recordedAt: String,
+    @SerialName("partial_start") val partialStart: Boolean = false,
+    @SerialName("interest_rate_bps") val rateBps: Int? = null,
+    @SerialName("minimum_payment_minor") val minimumMinor: Long? = null,
+    @SerialName("payment_day") val paymentDay: Int? = null,
+    @SerialName("due_date") val dueDate: String? = null,
+) {
+    fun localTime(timezone: String): String = runCatching {
+        java.time.OffsetDateTime.parse(recordedAt).atZoneSameInstant(java.time.ZoneId.of(timezone))
+            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+    }.getOrDefault(recordedAt)
+}
 
 @Serializable data class DebtPayment(
     val id: String, val note: String? = null,
@@ -50,7 +79,10 @@ fun List<ExpenseOption>.rankedExpenses(pinned: Set<String>, query: String): List
     @SerialName("principal_minor") val principalMinor: Long? = null,
     @SerialName("interest_minor") val interestMinor: Long? = null,
     @SerialName("fee_minor") val feeMinor: Long? = null,
-)
+    @SerialName("transaction_id") val transactionId: String? = null,
+) {
+    val incomplete: Boolean get() = interestMinor == null || transactionId == null
+}
 
 data class PaymentSplit(val fee:Long,val due:Long,val interest:Long,val principal:Long,val carry:Long)
 
@@ -60,7 +92,7 @@ data class WalletDraft(
     val rate:String="", val limit:Long=0, val due:String="", val minimum:String="",
     val note:String="", val direction:String="owe",
     val fee:String="", val manual:String="", val estimate:Long?=null,
-    val start:String="",val payDay:String="",
+    val start:String="",val payDay:String="",val expectedUpdatedAt:String?=null,
 ) {
     fun split():PaymentSplit? {
         fun parse(raw:String)=Money.parseToMinor(raw)?.takeIf { it in 0L..9_007_199_254_740_991L }
@@ -81,6 +113,7 @@ data class WalletDraft(
             if(due.isNotBlank() && runCatching { java.time.LocalDate.parse(due) }.isFailure) return null
             return buildJsonObject {
                 put("id",id)
+                expectedUpdatedAt?.let { put("expected_updated_at", it) }
                 put("interest_rate_bps",JsonPrimitive(annual))
                 put("minimum_payment_minor",JsonPrimitive(min))
                 put("payment_day",JsonPrimitive(day))

@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Plus, X, ArrowUpDown, ChevronRight, Settings2 } from 'lucide-react';
-import { expenseOptions } from '@/lib/life/domain/expense-options';
+import { expenseOptions, incomeOptions, type ExpenseOption } from '@/lib/life/domain/expense-options';
 import { ExpensePicker, expenseId } from './ExpensePicker';
 import { ReconcileCash } from './ReconcileCash';
 import styles from './finance.module.css';
@@ -181,7 +181,6 @@ export function FinanceWorkspace(props: Props) {
   const templates = props.snapshot?.body.purchases ?? [];
   const updateTemplates = (next:Purchase[])=>startTransition(()=>changeTemplates(next));
   const [txKind, setTxKind] = useState<'expense' | 'income' | 'transfer'>('expense');
-  const [recKind, setRecKind] = useState<'expense' | 'income'>('expense');
   const [draft, setDraft] = useState({ amount: '', account: '', destination: '', category: '', date: props.today, note: '' });
   const draftId = useRef<string | null>(null);
   const draftIdInput = useRef<HTMLInputElement | null>(null);
@@ -229,7 +228,6 @@ export function FinanceWorkspace(props: Props) {
   const [accState, accAction, accPending] = useActionState(createAccountAction, INITIAL);
   const [catState, catAction, catPending] = useActionState(createCategoryAction, INITIAL);
   const [budgetState, budgetAction, budgetPending] = useActionState(upsertBudgetAction, INITIAL);
-  const [recState, recAction, recPending] = useActionState(createRecurringAction, INITIAL);
   const [fundState, fundAction, fundPending] = useActionState(createSinkingFundAction, INITIAL);
   const [contribState, contribAction, contribPending] = useActionState(addFundContributionAction, INITIAL);
   const [assetState, assetAction, assetPending] = useActionState(createAssetAction, INITIAL);
@@ -241,7 +239,6 @@ export function FinanceWorkspace(props: Props) {
   const catMap = new Map(props.categories.map((c) => [c.id, c]));
 
   const txCategories = activeCategories.filter((c) => !c.is_system && c.kind === (txKind === 'income' ? 'income' : 'expense'));
-  const recCategories = activeCategories.filter((c) => !c.is_system && c.kind === recKind);
   const sourceAccount = activeAccounts.find((a) => a.id === draft.account) ?? activeAccounts[0];
   const destinationAccounts = activeAccounts.filter((a) => a.id !== sourceAccount?.id);
   const destinationAccount = destinationAccounts.find((a) => a.id === draft.destination) ?? destinationAccounts[0];
@@ -715,30 +712,11 @@ export function FinanceWorkspace(props: Props) {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="rounded-2xl border border-[#DDE4F0] bg-white p-5">
             <h2 className="text-base font-semibold text-[#0B1220]">Регулярні платежі</h2>
-            <ActionFeedback state={recState} />
-            <form action={recAction} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <select value={recKind} onChange={(e) => setRecKind(e.target.value as 'expense' | 'income')} name="kind" className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                <option value="expense">Витрата</option>
-                <option value="income">Дохід</option>
-              </select>
-              <input name="amount" required inputMode="decimal" placeholder="Сума, ₴" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-              <select name="account_id" required className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-              <select name="category_id" required className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                {recCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <select name="freq" className="rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm">
-                <option value="monthly">Щомісяця</option>
-                <option value="weekly">Щотижня</option>
-                <option value="yearly">Щороку</option>
-              </select>
-              <input name="anchor_date" type="date" required defaultValue={props.today} className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm" />
-              <input name="note" placeholder="Назва/опис" className="rounded-xl border border-[#C5D1E5] px-3 py-2 text-sm sm:col-span-2" />
-              <button type="submit" disabled={recPending} className="rounded-xl bg-[#1338BE] px-4 py-2 text-sm font-semibold text-white sm:col-span-2">
-                Додати шаблон
-              </button>
-            </form>
+            {activeAccounts.length ? (
+              <RecurringForm accounts={activeAccounts} today={props.today} expenses={suggestions} incomes={incomeOptions(props.categories)} />
+            ) : (
+              <button className={styles.link} onClick={() => setTab('accounts')}>Додати рахунок для платежів <ChevronRight size={16}/></button>
+            )}
             <div className="mt-4 divide-y divide-[#DDE4F0]">
               {props.recurring.map((r) => (
                 <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
@@ -976,6 +954,89 @@ function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 
       <dd className={`mt-1 break-words text-lg font-semibold tracking-tight ${tone === 'positive' ? 'text-[var(--life-positive)]' : ''}`}>{value}</dd>
     </div>
   );
+}
+
+function RecurringForm({ accounts, today, expenses, incomes }: {
+  accounts: LifeAccountRow[];
+  today: string;
+  expenses: ExpenseOption[];
+  incomes: ExpenseOption[];
+}) {
+  const [draft, setDraft] = useState({
+    kind: 'expense', amount: '', account: accounts[0].id, category: '', custom: '',
+    frequency: 'monthly', date: today, note: '',
+  });
+  const choices = draft.kind === 'expense' ? expenses : incomes;
+  const selected = choices.find(item => expenseId(item) === draft.category);
+  const custom = draft.category === 'custom';
+  const request = useRef<{ key: string; id: string; categoryId: string } | null>(null);
+  const [state, submit, pending] = useActionState(async (previous: FinanceActionState, data: FormData) => {
+    if (!selected && !custom) return { error: 'Обери категорію платежу.' };
+    const name = custom ? draft.custom.trim() : selected?.name;
+    if (!name) return { error: 'Введи назву категорії.' };
+    const key = JSON.stringify(draft);
+    if (request.current?.key !== key) {
+      request.current = { key, id: generateClientUuid(), categoryId: selected?.id ?? generateClientUuid() };
+    }
+    data.set('id', request.current.id);
+    data.set('category_id', request.current.categoryId);
+    if (!selected?.id) data.set('new_category', name);
+    try {
+      const result = await createRecurringAction(previous, data);
+      if (result.ok) {
+        request.current = null;
+        setDraft(current => ({ ...current, amount: '', category: '', custom: '', note: '' }));
+      }
+      return result;
+    } catch {
+      return { error: 'Немає підтвердження. Перевір список шаблонів або повтори спробу.' };
+    }
+  }, INITIAL);
+  const field = 'min-w-0 w-full rounded-xl border border-[#C5D1E5] bg-white px-3 py-2 text-sm';
+  return <>
+    <ActionFeedback state={state} />
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (pending) return;
+      const fields = new FormData(event.currentTarget);
+      startTransition(() => submit(fields));
+    }}>
+      <fieldset disabled={pending} className="mt-3 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+        <select aria-label="Тип платежу" name="kind" value={draft.kind} className={field}
+          onChange={e => setDraft({ ...draft, kind: e.target.value, category: '', custom: '' })}>
+          <option value="expense">Витрата</option>
+          <option value="income">Дохід</option>
+        </select>
+        <input aria-label="Сума, ₴" name="amount" required inputMode="decimal" placeholder="Сума, ₴" className={field}
+          value={draft.amount} onChange={e => setDraft({ ...draft, amount: e.target.value })} />
+        <select aria-label="Рахунок" name="account_id" required className={field} value={draft.account}
+          onChange={e => setDraft({ ...draft, account: e.target.value })}>
+          {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <select aria-label="Категорія платежу" name="category_id" required className={field}
+          value={custom || selected ? draft.category : ''} onChange={e => setDraft({ ...draft, category: e.target.value })}>
+          <option value="" disabled>Обери категорію</option>
+          {choices.map(item => <option key={expenseId(item)} value={expenseId(item)}>{item.name}</option>)}
+          <option value="custom">Своя категорія…</option>
+        </select>
+        {custom && <input aria-label="Назва категорії" placeholder="Назва категорії" required maxLength={120}
+          className={field + ' sm:col-span-2'} value={draft.custom} onChange={e => setDraft({ ...draft, custom: e.target.value })} />}
+        <select aria-label="Періодичність" name="freq" className={field} value={draft.frequency}
+          onChange={e => setDraft({ ...draft, frequency: e.target.value })}>
+          <option value="monthly">Щомісяця</option>
+          <option value="weekly">Щотижня</option>
+          <option value="yearly">Щороку</option>
+        </select>
+        <input aria-label="Перший платіж" name="anchor_date" type="date" required className={field}
+          value={draft.date} onChange={e => setDraft({ ...draft, date: e.target.value })} />
+        <input aria-label="Назва або опис" name="note" placeholder="Назва або опис" maxLength={500}
+          className={field + ' sm:col-span-2'} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} />
+        <button type="submit" className="rounded-xl bg-[#1338BE] px-4 py-2 text-sm font-semibold text-white sm:col-span-2">
+          {pending ? 'Зберігаю…' : 'Додати шаблон'}
+        </button>
+      </fieldset>
+    </form>
+  </>;
 }
 
 function ActionFeedback({ state }: { state: FinanceActionState }) {

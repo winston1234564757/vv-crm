@@ -1,0 +1,5 @@
+[
+  {"id":"partial","date":"2028-02-29","final":false,"paidToday":9900},
+  {"id":"final","date":"2028-03-07","final":true,"paidToday":10000,"coveredDate":"2028-02-29"},
+  {"id":"full","date":"2028-03-31","final":false,"paidToday":10000,"coveredDate":"2028-02-29"}
+]

@@ -256,7 +256,11 @@ export async function createRecurringAction(_prev: FinanceActionState, fd: FormD
       anchor_date: str(fd, 'anchor_date'),
       end_date: str(fd, 'end_date') || null,
     });
-    await createRecurring(supabase, user.id, input);
+    const name = str(fd, 'new_category');
+    const category = name
+      ? categoryCreateSchema.parse({ id: input.category_id, name, kind: input.kind })
+      : undefined;
+    await createRecurring(supabase, user.id, input, category?.name);
     revalidateFinance();
     return { ok: true, message: 'Регулярний платіж додано' };
   } catch (e) {

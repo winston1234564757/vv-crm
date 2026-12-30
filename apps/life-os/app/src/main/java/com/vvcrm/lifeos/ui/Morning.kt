@@ -182,6 +182,9 @@ internal fun DayTiles(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit,pick:
                                     Text(if(w==null)"—" else if(w.debts.isEmpty())"+ Додати борг" else amount(w.owed),fontWeight=FontWeight.Bold,fontSize=19.sp)
                                     if(w!=null&&w.principal>0)LinearProgressIndicator({1-w.owed.toFloat()/w.principal},Modifier.fillMaxWidth(),color=Color(0xff8057ef))
                                     Text("Залишок тіла",fontSize=12.sp)
+                                    w?.debts?.nextObligation()?.let { next ->
+                                        next.deadline?.let { Text(it.formattedDate() + " · " + next.name, fontSize=12.sp) }
+                                    }
                                 }
                                 "habits"->{
                                     if(b.habits.isEmpty())Text("+ Налаштувати")

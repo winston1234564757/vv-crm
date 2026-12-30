@@ -16,6 +16,7 @@ import { interestQuote, splitPayment } from '@/lib/life/domain/settlement';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import type {
   DebtScheduleResult,
+  DebtTermsRevision,
   DebtStrategyResult,
   DebtWithBalance,
   LifeDebtPaymentRow,
@@ -25,6 +26,8 @@ import type { LifeAccountRow } from '@/lib/life/domain/finance';
 type Props = {
   invalidExtra?:boolean;
   today: string;
+  timezone: string;
+  terms: DebtTermsRevision[] | null;
   debts: DebtWithBalance[];
   accounts: Array<LifeAccountRow & { balance_minor: number }>;
   paymentsByDebt: Record<string, LifeDebtPaymentRow[]>;
@@ -118,6 +121,8 @@ function PaymentForm({d, accounts, payments, today}:{
 
 export function DebtsWorkspace({invalidExtra,
   today,
+  timezone,
+  terms,
   debts,
   accounts,
   paymentsByDebt,
@@ -130,28 +135,49 @@ export function DebtsWorkspace({invalidExtra,
 
   const totalOwe = debts.filter((d) => d.direction === 'owe').reduce((s, d) => s + d.remaining_minor, 0);
   const totalOwedToMe = debts.filter((d) => d.direction === 'owed_to_me').reduce((s, d) => s + d.remaining_minor, 0);
+  const next = debts.find(d => d.direction === 'owe' && d.status === 'open');
+  const deadline = next?.deadline;
+  const displayDate = (date: string) => date.split('-').reverse().join('.');
 
   return (
     <div data-life-area="debts" className="mx-auto max-w-6xl space-y-5">
       <div>
         <h1 className={rhythm.screenTitle}>Борги</h1>
-        <p className={`${rhythm.muted} mt-1 max-w-prose text-sm`}>
-          Платіж одразу змінює баланс рахунку. Залишок тіла зменшується на суму після відсотків і комісії. Графіки — орієнтовний місячний прогноз.
-        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <section className={rhythm.summary} aria-label="Залишок моїх боргів">
-          <p className="text-sm font-medium">Я винен · залишок</p>
-          <p className={rhythm.metric}>{formatMinor(totalOwe)}</p>
+        <section className={rhythm.summary} aria-label="Найближчий платіж">
+          {next ? <>
+            <p className="text-sm font-medium">
+              {!deadline ? 'Уточни дату платежу' : deadline.date < today ? 'Строк погашення минув' :
+                deadline.final ? 'Строк погашення' : 'Найближчий платіж за графіком'}
+            </p>
+            <p className={rhythm.metric}>{deadline ? displayDate(deadline.date) : 'Дата невідома'}</p>
+            <p className="break-words text-sm">
+              {next.counterparty}
+              {deadline?.final ? ' · залишок тіла ' + formatMinor(next.remaining_minor) :
+                next.minimum_payment_minor ? ' · мінімум ' + formatMinor(next.minimum_payment_minor) : ' · мінімум не вказано'}
+            </p>
+            {!!deadline?.paidToday && <p className="mt-1 text-sm">
+              Сьогодні внесено {formatMinor(deadline.paidToday)} без комісій.{' '}
+              {deadline.coveredDate ? 'Мінімум за сьогодні покрито.' : 'Перевір зарахування перед повторною сплатою.'}
+            </p>}
+            <a href={'#debt-' + next.id} className="mt-2 inline-block py-2 text-sm font-semibold underline underline-offset-4">
+              {deadline ? 'Відкрити борг' : 'Перевірити умови'}
+            </a>
+          </> : <p>Немає відкритих боргів до сплати.</p>}
         </section>
-        <dl className={`${rhythm.panel} grid grid-cols-2 gap-3`}>
+        <dl className={`${rhythm.panel} grid grid-cols-2 content-center gap-3`}>
+          <div className="col-span-2 min-w-0"><dt className={rhythm.muted}>Я винен · залишок тіла</dt>
+            <dd className="break-words text-2xl font-semibold">{formatMinor(totalOwe)}</dd></div>
           <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Мені винні · залишок</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe)}</dd></div>
           <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Сальдо</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe - totalOwe)}</dd></div>
         </dl>
       </div>
 
-      <form className={`${rhythm.panel} flex flex-wrap items-end gap-3`}>
+      <details className={rhythm.panel} open={invalidExtra || snowball.extra_minor > 0 || undefined}>
+      <summary className="cursor-pointer py-2 font-semibold">Порівняти стратегії погашення</summary>
+      <form className="my-3 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">Додатково щомісяця, ₴
           <input name="extra" inputMode="decimal" defaultValue={snowball.extra_minor/100} className={rhythm.field}/>
         </label>
@@ -163,15 +189,14 @@ export function DebtsWorkspace({invalidExtra,
         <StrategyCard title="Snowball (найменший борг першим)" data={snowball} />
         <StrategyCard title="Avalanche (найвища ставка першою)" data={avalanche} />
       </div>
+      </details>
 
       {/* Create Debt Form */}
-      <section className={rhythm.panel}>
-        <h2 className="text-base font-semibold text-[#0B1220]">Новий борг</h2>
+      <details className={rhythm.panel} open={!debts.length || !!createState.error || undefined}>
+        <summary className="cursor-pointer py-2 font-semibold">Додати нову позику</summary>
+        <p className={rhythm.muted}>Це запис боргу. Погашення внось у відповідному договорі нижче.</p>
         {createState.error ? (
           <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-700">{createState.error}</p>
-        ) : null}
-        {createState.ok && createState.message ? (
-          <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700">{createState.message}</p>
         ) : null}
         <form action={createAction} className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <select name="direction" aria-label="Напрям боргу" className={rhythm.field}>
@@ -193,10 +218,8 @@ export function DebtsWorkspace({invalidExtra,
             {createPending ? 'Додаємо…' : 'Додати борг'}
           </button>
         </form>
-      </section>
-
-
-
+      </details>
+      {createState.ok && <p role="status" className="text-sm text-emerald-700">{createState.message}</p>}
       {/* Debts List */}
       <div className="space-y-4">
         {debts.length === 0 ? (
@@ -206,17 +229,18 @@ export function DebtsWorkspace({invalidExtra,
         ) : (
           debts.map((d) => {
             const payments = paymentsByDebt[d.id] ?? [];
+            const date = d.deadline;
+            const incomplete = payments.some(p => !p.deleted_at && (p.interest_minor == null || !p.transaction_id));
             const schedule = schedulesByDebt[d.id];
             const progress = d.principal_minor > 0 ? Math.round((d.paid_minor / d.principal_minor) * 100) : 0;
             const isOpen = expandedId === d.id;
 
             return (
-              <section key={d.id} className={rhythm.panel}>
-                {d.status==="open" && <Terms key={d.updated_at} d={d}/>}
+              <section key={d.id} id={'debt-' + d.id} className={rhythm.panel + ' scroll-mt-6'}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-semibold text-[#0B1220]">{d.counterparty}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="break-words text-base font-semibold text-[#0B1220]">{d.counterparty}</h3>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           d.direction === 'owe' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'
@@ -231,8 +255,14 @@ export function DebtsWorkspace({invalidExtra,
                     <div className="mt-1 text-xs text-[#64748B]">
                       Залишок: <strong className="text-[#0B1220]">{formatMinor(d.remaining_minor)}</strong> із {formatMinor(d.principal_minor)} ({progress}%)
                       {d.interest_rate_bps ? ` · ${(d.interest_rate_bps / 100).toFixed(2)}% річних` : ''}
-                      {d.due_date ? ` · до ${d.due_date}` : ''}
+                      {d.due_date ? ' · до ' + displayDate(d.due_date) : ''}
                     </div>
+                    {d.status === 'open' && d.direction === 'owe' && <p className="mt-1 text-sm">
+                      {date ? (date.final ? 'Строк погашення' : 'За графіком') + ' · ' + displayDate(date.date)
+                        : 'Дату не вказано. Уточни день платежу або строк погашення.'}
+                    </p>}
+                    {date?.coveredDate && <p className="mt-1 text-sm text-emerald-700">Мінімум за {displayDate(date.coveredDate)} покрито.</p>}
+                    {incomplete && <p className="mt-1 text-xs text-amber-800">Історія неповна. Є платіж без розподілу суми або без пов’язаної операції.</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -256,12 +286,14 @@ export function DebtsWorkspace({invalidExtra,
                   />
                 </div>
 
+                {d.status === 'open' && <div className="mt-3"><Terms key={d.updated_at} d={d}/></div>}
                 {d.status === 'open' ? (
                   <PaymentForm key={payments[0]?.id??'start'} d={d} accounts={accounts} payments={payments} today={today}/>
                 ) : null}
 
                 {isOpen ? (
                   <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[#DDE4F0] pt-4 lg:grid-cols-2">
+                    <TermsHistory timezone={timezone} rows={terms?.filter(row => row.debt_id === d.id) ?? []}/>
                     <div>
                       <h4 className="text-xs font-semibold text-[#475569]">Історія платежів ({payments.length})</h4>
                       {payments.length === 0 ? (
@@ -345,6 +377,30 @@ function StrategyCard({ title, data }: { title: string; data: DebtStrategyResult
   );
 }
 
+function TermsHistory({ rows, timezone }: { rows: DebtTermsRevision[]; timezone: string }) {
+  const date = new Intl.DateTimeFormat('uk-UA', {timeZone: timezone, dateStyle:'short', timeStyle:'short'});
+  return <section className="lg:col-span-2">
+    <h4 className="text-sm font-semibold">Історія умов</h4>
+    {!rows.length && <p className="mt-1 text-sm">Історія умов поки недоступна.</p>}
+    {rows.some(row => row.partial_start) && <p className="mt-1 text-sm text-amber-800">
+      Збережено умови на момент підключення. Попередні зміни невідомі.
+    </p>}
+    <ol className="divide-y divide-[#DDE4F0]">
+      {rows.map((row, index) => <li key={row.revision} className="py-2 text-sm">
+        <div className="font-medium">
+          {index === 0 ? 'Поточні умови' : 'Попередні умови'} · №{row.revision} · {date.format(new Date(row.recorded_at))}
+        </div>
+        <p className={rhythm.muted}>
+          {row.interest_rate_bps == null ? 'Ставку не вказано' : (row.interest_rate_bps / 100).toLocaleString('uk-UA') + '% річних'}
+          {' · '}{row.minimum_payment_minor == null ? 'Мінімум не вказано' : 'Мінімум ' + formatMinor(row.minimum_payment_minor)}
+          {' · '}{row.payment_day ? 'День платежу ' + row.payment_day : 'День не вказано'}
+          {' · '}{row.due_date ? 'До ' + row.due_date.split('-').reverse().join('.') : 'Без строку'}
+        </p>
+      </li>)}
+    </ol>
+  </section>;
+}
+
 function Terms({d}:{d:DebtWithBalance}){
   const [result,action,pending]=useActionState(termsAction,INITIAL);
   const field="block w-full rounded-lg border border-slate-200 bg-white p-2";
@@ -352,6 +408,7 @@ function Terms({d}:{d:DebtWithBalance}){
     <summary className="cursor-pointer font-medium text-blue-700">{d.interest_rate_bps?d.interest_rate_bps/100+'% річних':'Без відсотків'} · {d.minimum_payment_minor?formatMinor(d.minimum_payment_minor)+'/міс.':'Платіж не задано'} · Змінити умови</summary>
     <form action={action} className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
       <input type="hidden" name="id" value={d.id}/>
+      <input type="hidden" name="updated_at" value={d.updated_at}/>
       <label>Річна ставка, %<input className={field} name="rate" inputMode="decimal" defaultValue={(d.interest_rate_bps??0)/100}/></label>
       <label>Мінімум, ₴<input className={field} name="minimum" inputMode="decimal" defaultValue={d.minimum_payment_minor?d.minimum_payment_minor/100:''}/></label>
       <label>День платежу<input className={field} name="day" type="number" min="1" max="31" defaultValue={d.payment_day??''}/></label>

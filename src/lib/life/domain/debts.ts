@@ -22,6 +22,15 @@ export type LifeDebtRow = {
   deleted_at: string | null;
 };
 
+export type DebtTermsRevision = Pick<LifeDebtRow,
+  'interest_rate_bps' | 'minimum_payment_minor' | 'payment_day' | 'due_date'> & {
+  debt_id: string;
+  revision: number;
+  previous_revision: number | null;
+  recorded_at: string;
+  partial_start: boolean;
+};
+
 export type LifeDebtPaymentRow = {
   principal_minor?: number;
   interest_minor?: number | null;
@@ -42,6 +51,7 @@ export type LifeDebtPaymentRow = {
 };
 
 export type DebtWithBalance = LifeDebtRow & {
+  deadline?: DebtDeadline;
   interest_today?: number;
   interest_days?: number;
   last_payment?: string;
@@ -153,6 +163,53 @@ export function firstPaymentDate(today: string, paymentDay: number | null): {
 
   const next = addMonthClamped(y, mo, d, 1);
   return { ...next, anchorDay: d };
+}
+
+export type DebtDeadline = {
+  id: string;
+  date: string;
+  final: boolean;
+  paidToday?: number;
+  coveredDate?: string;
+};
+
+/** Only contractual dates. Earlier payments do not identify the installment they covered. */
+export function debtDeadlines(
+  debts: (Pick<DebtWithBalance, 'id' | 'direction' | 'status' | 'payment_day' | 'start_date' | 'due_date'> &
+    Partial<Pick<DebtWithBalance, 'minimum_payment_minor'>>)[],
+  today: string,
+  payments: Pick<LifeDebtPaymentRow,'debt_id'|'paid_on'|'amount_minor'|'fee_minor'|'deleted_at'>[] = [],
+) {
+  const paid = new Map<string, number>();
+  for (const p of payments) {
+    if (p.deleted_at || p.paid_on !== today) continue;
+    const net = Math.max(0, Number(p.amount_minor) - Number(p.fee_minor ?? 0));
+    paid.set(p.debt_id, (paid.get(p.debt_id) ?? 0) + net);
+  }
+  const dates: DebtDeadline[] = [];
+  for (const debt of debts) {
+    if (debt.direction !== 'owe' || debt.status !== 'open') continue;
+    const start = debt.start_date > today ? debt.start_date : today;
+    const paidToday = paid.get(debt.id) ?? 0;
+    let monthly = debt.payment_day ? firstPaymentDate(start, debt.payment_day) : null;
+    const covered = monthly?.date === today && (!debt.due_date || debt.due_date > today) &&
+      !!debt.minimum_payment_minor && paidToday >= debt.minimum_payment_minor;
+    if (covered && monthly) {
+      monthly = {...monthly, ...addMonthClamped(monthly.year, monthly.month, monthly.anchorDay, 1)};
+    }
+    const final = !!debt.due_date && (!monthly || debt.due_date <= monthly.date);
+    const date = final ? debt.due_date : monthly?.date;
+    if (date) dates.push({id:debt.id, date, final, ...(paidToday ? {paidToday} : {}),
+      ...(covered ? {coveredDate:today} : {})});
+  }
+  return dates.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function orderDebtCards(debts: DebtWithBalance[]) {
+  return [...debts].sort((a,b) =>
+    Number(a.status === 'closed') - Number(b.status === 'closed') ||
+    Number(a.direction !== 'owe') - Number(b.direction !== 'owe') ||
+    (a.deadline?.date ?? '9999').localeCompare(b.deadline?.date ?? '9999'));
 }
 
 function monthsUntilDueDate(first: { year: number; month: number; anchorDay: number; date: string }, dueDate: string): number {

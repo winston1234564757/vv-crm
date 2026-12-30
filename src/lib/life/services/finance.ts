@@ -1,4 +1,5 @@
 import { LifeApiError } from '@/lib/life/api/response';
+import { categoryKey } from '@/lib/life/domain/expense-options';
 import type { LifeSupabase } from '@/lib/life/supabase/server';
 import {
   addMonthsToMonthStart,
@@ -656,9 +657,24 @@ export async function createRecurring(
     next_occurrence?: string;
     end_date?: string | null;
   },
+  newCategoryName?: string,
 ) {
   await assertActiveAccount(supabase, userId, input.account_id, 'account_id');
-  await assertActiveCategoryForKind(supabase, userId, input.category_id, input.kind);
+  const categories = (await listCategories(supabase, userId)).filter(c => c.kind === input.kind);
+  const matches = newCategoryName
+    ? categories.filter(c => categoryKey(c.name) === categoryKey(newCategoryName))
+    : categories.filter(c => c.id === input.category_id);
+  let category = matches.find(c => !c.archived_at && !c.is_system);
+  if (!category && newCategoryName && !matches.length) {
+    const result = await createCategory(supabase, userId, {
+      id: input.category_id, kind: input.kind, name: newCategoryName,
+    });
+    category = result.category;
+  }
+  if (!category || category.is_system || category.archived_at || category.kind !== input.kind ||
+      (newCategoryName && categoryKey(category.name) !== categoryKey(newCategoryName))) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Категорія недоступна. Обери іншу або віднови її в рахунках.', 400);
+  }
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('life_recurring')
@@ -668,7 +684,7 @@ export async function createRecurring(
       kind: input.kind,
       amount_minor: input.amount_minor,
       account_id: input.account_id,
-      category_id: input.category_id,
+      category_id: category.id,
       note: input.note ?? null,
       freq: input.freq,
       interval: input.interval ?? 1,
@@ -681,6 +697,20 @@ export async function createRecurring(
     })
     .select(RECURRING_COLS)
     .single();
+  if (error?.code === '23505') {
+    // A response can be lost after the insert. Never overwrite a schedule on retry.
+    const { data: saved, error: readError } = await supabase.from('life_recurring')
+      .select(RECURRING_COLS).eq('user_id', userId).eq('id', input.id).is('deleted_at', null).maybeSingle();
+    if (readError) throw readError;
+    const row = saved && toInt(saved as LifeRecurringRow, ['amount_minor', 'interval']);
+    if (row && row.kind === input.kind && row.amount_minor === input.amount_minor &&
+        row.account_id === input.account_id && row.category_id === category.id &&
+        row.note === (input.note ?? null) && row.freq === input.freq && row.interval === (input.interval ?? 1) &&
+        row.anchor_date === input.anchor_date && row.end_date === (input.end_date ?? null)) {
+      return row;
+    }
+    throw new LifeApiError('CONFLICT', 'Платіж уже змінено. Перевір список шаблонів.', 409);
+  }
   if (error) throw error;
   return toInt(data as LifeRecurringRow, ['amount_minor', 'interval']);
 }

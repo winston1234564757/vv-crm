@@ -112,7 +112,28 @@ private fun MoneyHero(w: Wallet, canEdit: Boolean, canRecord: Boolean, pick: (St
 @Composable
 private fun DebtHero(w: Wallet, canEdit: Boolean, open: () -> Unit) {
     RhythmSummary(RhythmSection.Debts) {
-        Text("Мої борги", style = MaterialTheme.typography.labelLarge)
+        val next = w.debts.nextObligation()
+        val deadline = next?.deadline
+        if (next != null && deadline != null) {
+            Text(when {
+                deadline.date < w.date -> "Строк погашення минув"
+                deadline.isFinal -> "Строк погашення"
+                else -> "Найближчий платіж за графіком"
+            }, style = MaterialTheme.typography.labelLarge)
+            Text(deadline.formattedDate(), style = MaterialTheme.typography.headlineMedium)
+            Text(next.name + when {
+                deadline.isFinal -> " · залишок тіла " + money(next.remaining)
+                next.minimum != null -> " · мінімум " + money(next.minimum)
+                else -> " · мінімум не вказано"
+            })
+            deadline.paidToday?.let {
+                Text("Сьогодні внесено " + money(it) + " без комісій. " +
+                    if (deadline.coveredDate != null) "Мінімум покрито." else "Перевір зарахування перед повторною сплатою.")
+            }
+        } else if (next != null && next.paymentDay == null && next.due == null) {
+            Text(next.name + " · уточни дату платежу в умовах боргу.")
+        }
+        Text("Я винен · залишок тіла", style = MaterialTheme.typography.labelLarge)
         if (w.principal > 0) {
             Text(Money.formatMinor(w.owed), style = MaterialTheme.typography.headlineMedium)
             val progress = (1.0 - w.owed.toDouble()/w.principal).toFloat().coerceIn(0f,1f)
@@ -121,7 +142,7 @@ private fun DebtHero(w: Wallet, canEdit: Boolean, open: () -> Unit) {
             Text("Погашено ${(100*progress).toInt()}%  ·  з ${money(w.principal)}",style=MaterialTheme.typography.bodyMedium)
         } else Text("Додай борг, щоб бачити залишок і прогрес погашення.")
     }
-    RhythmAction("Додати борг", open, section = RhythmSection.Debts, enabled = canEdit)
+    RhythmAction("Додати нову позику", open, section = RhythmSection.Debts, enabled = canEdit, secondary = w.debts.isNotEmpty())
 }
 
 @Composable
@@ -258,7 +279,11 @@ internal fun WalletPanel(
         } else {
             DebtHero(w,canEdit) { openEditor("debt") }
             if (w.debts.any { it.direction == "owe" && it.remaining > 0 }) {
-                DebtForecastPanel(w, vm, !state.offline && !state.saving && !state.walletBusy && !state.loading)
+                var showForecast by rememberSaveable { mutableStateOf(false) }
+                TextButton({ showForecast = !showForecast }) {
+                    Text(if (showForecast) "Сховати прогноз" else "Порівняти стратегії погашення")
+                }
+                if (showForecast) DebtForecastPanel(w, vm, !state.offline && !state.saving && !state.walletBusy && !state.loading)
             }
             if (w.accounts.isEmpty() && w.debts.isNotEmpty()) {
                 RhythmAction("+ Рахунок для платежів", { openEditor("account") }, section = RhythmSection.Debts,
@@ -269,6 +294,10 @@ internal fun WalletPanel(
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                         Text(if(d.direction=="owe") "Я винен" else "Мені винні",style=MaterialTheme.typography.labelMedium)
                         Stripe(d.name,money(d.remaining))
+                        d.deadline?.let { date ->
+                            if (!date.isFinal) Text("За графіком · " + date.formattedDate())
+                            if (date.coveredDate != null) Text("Мінімум за сьогодні покрито.")
+                        }
                         LinearProgressIndicator(progress={1f-d.remaining.toFloat()/d.principal.coerceAtLeast(1)}, modifier=Modifier.fillMaxWidth())
                         Text("Початкова сума  "+money(d.principal))
                         d.minimum?.let { Text("Мінімальний платіж  "+money(it)) }
@@ -287,7 +316,7 @@ internal fun WalletPanel(
                             }
                         }
                         else Text("Погашено",fontWeight=FontWeight.Bold)
-                        TextButton({historyId=d.id}, enabled = !state.offline) { Text("Історія платежів") }
+                        TextButton({historyId=d.id}, enabled = !state.offline) { Text("Платежі й умови") }
                         d.lastPayment?.let { last ->
                             TextButton({undo=last},enabled=canEdit) {
                                 Text("Скасувати останній платіж")
@@ -303,7 +332,7 @@ internal fun WalletPanel(
         }
     }
     w?.debts?.firstOrNull { it.id == historyId }?.let { debt ->
-        DebtHistoryDialog(debt, vm) { historyId = null }
+        DebtHistoryDialog(debt, vm, state.bootstrap?.settings?.timezone ?: "Europe/Kyiv") { historyId = null }
     }
     clearQueuedId?.let { id ->
         AlertDialog(
@@ -387,7 +416,7 @@ private fun DebtForecastPanel(wallet: Wallet, vm: LifeViewModel, enabled: Boolea
 }
 
 @Composable
-private fun DebtHistoryDialog(debt: Obligation, vm: LifeViewModel, close: () -> Unit) {
+private fun DebtHistoryDialog(debt: Obligation, vm: LifeViewModel, timezone: String, close: () -> Unit) {
     var request by rememberSaveable(debt.id) { mutableIntStateOf(0) }
     var result by remember(debt.id, request) { mutableStateOf<ApiResult<DebtPaymentHistory>?>(null) }
     LaunchedEffect(debt.id, request) {
@@ -400,9 +429,31 @@ private fun DebtHistoryDialog(debt: Obligation, vm: LifeViewModel, close: () -> 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
                 when (val current = result) {
                     is ApiResult.Success -> {
+                        val revisions = current.value.terms.orEmpty()
+                        var showTerms by rememberSaveable(debt.id) { mutableStateOf(false) }
+                        if (revisions.isNotEmpty()) {
+                            TextButton({ showTerms = !showTerms }) {
+                                Text(if (showTerms) "Сховати історію умов" else "Історія умов · " + revisions.size)
+                            }
+                            if (showTerms) {
+                                if (revisions.any { it.partialStart }) Text("Попередні зміни до підключення невідомі.")
+                                revisions.forEachIndexed { index, row ->
+                                    val label = if (index == 0) "Поточні умови" else "Попередні умови"
+                                    Text("$label · №" + row.revision, fontWeight = FontWeight.SemiBold)
+                                    Text(row.localTime(timezone), style = MaterialTheme.typography.bodySmall)
+                                    Text(row.rateBps?.let { String.format(Locale.forLanguageTag("uk-UA"), "%.2f%% річних", it / 100.0) }
+                                        ?: "Ставку не вказано")
+                                    Text(row.minimumMinor?.let { "Мінімум " + Money.formatMinor(it) } ?: "Мінімум не вказано")
+                                    Text(row.paymentDay?.let { "День платежу $it" } ?: "День не вказано")
+                                    Text(row.dueDate?.let { "До " + it.split("-").reversed().joinToString(".") } ?: "Без строку")
+                                    HorizontalDivider()
+                                }
+                            }
+                        } else Text("Історія умов поки недоступна.", style = MaterialTheme.typography.bodySmall)
                         if (current.value.payments.isEmpty()) Text("Платежів ще немає.")
                         current.value.payments.forEach { payment ->
                             Stripe(payment.paidOn, Money.formatMinor(payment.amountMinor))
+                            if (payment.incomplete) Text("Неповна історія платежу", style = MaterialTheme.typography.bodySmall)
                             payment.principalMinor?.let { Stripe("Тіло боргу", Money.formatMinor(it)) }
                             payment.interestMinor?.let { Stripe("Відсотки", Money.formatMinor(it)) }
                             payment.feeMinor?.takeIf { it > 0 }?.let { Stripe("Комісія", Money.formatMinor(it)) }
@@ -625,7 +676,8 @@ private fun TermsEditor(d:Obligation,w:Wallet,state:LifeUiState,vm:LifeViewModel
     var minimum by rememberSaveable { mutableStateOf(d.minimum?.let { Money.formatMinor(it).substringBefore("₴").trim() }.orEmpty()) }
     var day by rememberSaveable { mutableStateOf(d.paymentDay?.toString().orEmpty()) }
     var due by rememberSaveable { mutableStateOf(d.due.orEmpty()) }
-    val draft=WalletDraft("terms",d.id,"",rate=rate,minimum=minimum,due=due,payDay=day)
+    val version = rememberSaveable(d.id) { d.updatedAt.orEmpty() }
+    val draft=WalletDraft("terms",d.id,"",rate=rate,minimum=minimum,due=due,payDay=day,expectedUpdatedAt=version.ifBlank { null })
     val keyboard=KeyboardOptions(keyboardType=KeyboardType.Decimal)
     AlertDialog(onDismissRequest=close,title={Text(d.name)},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {

@@ -123,7 +123,7 @@ export async function termsAction(_:DebtActionState,fd:FormData):Promise<DebtAct
   try {
     const {user,supabase}=await requireLifePageUser();
     const value=(key:string)=>str(fd,key)?parseMoneyToMinor(str(fd,key))??-1:null;
-    await saveTerms(supabase,user.id,{id:str(fd,'id'),interest_rate_bps:value('rate'),
+    await saveTerms(supabase,user.id,{id:str(fd,'id'),expected_updated_at:str(fd,'updated_at')||undefined,interest_rate_bps:value('rate'),
       minimum_payment_minor:value('minimum'),payment_day:Number(str(fd,'day'))||null,due_date:str(fd,'due')||null});
     revalidateDebts();
     return {ok:true,message:'Умови збережено'};

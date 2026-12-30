@@ -3,7 +3,7 @@ import { DebtsWorkspace } from '@/components/life/debts/DebtsWorkspace';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { computeDebtSchedule } from '@/lib/life/domain/debts';
-import { getDebtDetail, getDebtsStrategyPair, listDebts } from '@/lib/life/services/debts';
+import { getDebtDetail, getDebtsStrategyPair, listDebts, listDebtTerms } from '@/lib/life/services/debts';
 import { listAccountsWithBalances } from '@/lib/life/services/finance';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 
@@ -14,10 +14,11 @@ export default async function LifeDebtsPage({searchParams}:{searchParams:Promise
   const { settings } = await getOrCreateSettings(supabase, user.id);
   const today = dateInTimeZone(settings.timezone);
 
-  const [debts, accounts, strategies] = await Promise.all([
-    listDebts(supabase, user.id),
+  const [debts, accounts, strategies, terms] = await Promise.all([
+    listDebts(supabase, user.id, {asOf:today}),
     listAccountsWithBalances(supabase, user.id),
     getDebtsStrategyPair(supabase, user.id, extra ?? 0),
+    listDebtTerms(supabase, user.id),
   ]);
   const { snowball, avalanche } = strategies;
 
@@ -47,6 +48,8 @@ export default async function LifeDebtsPage({searchParams}:{searchParams:Promise
   return (
     <DebtsWorkspace invalidExtra={extra===null}
       today={today}
+      timezone={settings.timezone}
+      terms={terms}
       debts={debts}
       accounts={accounts.filter((a) => !a.archived_at)}
       paymentsByDebt={paymentsByDebt}

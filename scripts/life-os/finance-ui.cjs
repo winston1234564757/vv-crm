@@ -11,12 +11,16 @@ import '@fontsource-variable/onest';
 import theme from '@/app/life/life-theme.module.css';
 import {LifeShell} from '@/components/life/LifeShell';
 import {FinanceWorkspace} from '@/components/life/finance/FinanceWorkspace';
+import {DebtsWorkspace} from '@/components/life/debts/DebtsWorkspace';
+import {orderDebtCards} from '@/lib/life/domain/debts';
 import {TaskBrowser} from '@/components/life/tasks/TaskBrowser';
 import {Plans} from '@/components/life/Plans';
 import {WeeklyControls} from '@/components/life/WeeklyControls';
 import {PersonalWorkspace} from '@/components/life/PersonalWorkspace';
 window.saved=[];
+window.schedules=[];
 const props={ownerId:'local-test',today:'2026-12-29',month:'2026-12',paymentIds:[],funds:[],recurring:[],assets:[],
+forecast:{month:'2026-12',starting_balance_minor:0,forecast_end_balance_minor:0,planned_income_minor:0,planned_expense_minor:0,occurrences:[]},
 snapshot:{revision:7,body:{purchases:[]}},
 summary:{liquid_minor:500000,income_minor:140000,expense_minor:58000},netWorth:{current:{net_minor:120000}},
 accounts:[{id:'card',name:'Готівка',type:'cash',balance_minor:500000,corrections:[]}],
@@ -32,7 +36,21 @@ function Schedule(){
   const [value,set]=React.useState({blocks:2,minutes:30,shifts:[],sessions:[]});
   return <WeeklyControls rhythm={value} date={props.today} disabled={false} save={set}/>;
 }
+const debt={id:'near',counterparty:'Кредит на техніку',direction:'owe',status:'open',principal_minor:700000,remaining_minor:600000,paid_minor:100000,minimum_payment_minor:100000,payment_day:30,start_date:'2026-10-01',due_date:null};
+const strategy={debts:[],extra_minor:0,budget_minor:0,first_interest_minor:0};
 const screens={
+  debts:<DebtsWorkspace today={props.today} accounts={props.accounts} timezone="Europe/Kyiv"
+    terms={[
+      {debt_id:'near',revision:2,recorded_at:'2026-12-18T08:00:00Z',interest_rate_bps:750,payment_day:30},
+      {debt_id:'near',revision:1,recorded_at:'2026-10-01T08:00:00Z',partial_start:true,interest_rate_bps:1000},
+      {debt_id:'later',revision:1,recorded_at:'2026-10-01T08:00:00Z',interest_rate_bps:1500},
+    ]} debts={orderDebtCards([
+    {...debt,id:'later',counterparty:'Розстрочка',payment_day:null},
+    {...debt,id:'incoming',counterparty:'Повернення',direction:'owed_to_me',payment_day:29},
+    {...debt,interest_rate_bps:750,deadline:{id:'near',date:'2026-12-30',final:false}},
+  ])} paymentsByDebt={{near:[{id:'prior',paid_on:'2026-11-30',amount_minor:100000}]}}
+    schedulesByDebt={{}} snowball={strategy} avalanche={strategy}/>,
+  empty:<FinanceWorkspace {...props} categories={[props.categories[0]]}/>,
   me:<PersonalWorkspace date={props.today} body={day.body} revision={1} habits={false}/>,
   habits:<PersonalWorkspace date={props.today} body={day.body} revision={1} habits/>,
   tasks:<TaskBrowser projects={[project]} tasks={tasks} today={props.today} timezone="Europe/Kyiv" initialTime={Date.parse('2026-12-29T10:00:00Z')} snapshot={props.snapshot}/>,
@@ -44,9 +62,19 @@ const mocks =
   `
 export function usePathname(){return location.pathname;}
 export function writeProjectPassport(){return {}}
+export function termsAction(){return {}}
 export function useRouter(){return {refresh(){}}}
 export default "a";
 export const writePlan=async(revision,body)=>{window.testPlan=body; return ''};
+export const createRecurringAction=async(_,fd)=>{
+  if (window.dropSchedule) {
+    window.dropSchedule = false;
+    window.retrySchedule = Object.fromEntries(fd);
+    throw new Error('Offline');
+  }
+  window.schedules.push(Object.fromEntries(fd));
+  return {ok:true,message:'Регулярний платіж додано'};
+};
 export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
     window.failOnce = false;
     window.failed = Object.fromEntries(fd);
@@ -63,7 +91,7 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
     'createAccount',
     'createAsset',
     'createCategory',
-    'createRecurring',
+    'createDebt','createDebtPayment','deleteDebt','deleteDebtPayment',
     'createSinkingFund',
     'deleteAsset',
     'deleteRecurring',
@@ -231,6 +259,71 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Перевірити операції').click();
       await actual.waitFor({state:'hidden'});
       assert.equal(await p.evaluate(()=>window.saved.length),0);
+      await openScreen('empty');
+      await byName('Регулярні й прогноз').click();
+      const recurring = loc('form:has(select[name="freq"])');
+      const category = recurring.locator('select[name="category_id"]');
+      const names = () => category.locator('option').allTextContents();
+      assert((await names()).includes('Підписки'), 'No expense presets with system category only');
+      assert(!(await names()).includes('Погашення боргів'));
+      await category.selectOption({label:'Підписки'});
+      await recurring.locator('[name="amount"]').fill('99,99');
+      await shot('recurring');
+      await p.evaluate(()=>{window.dropSchedule = true;});
+      await byName('Додати шаблон').click();
+      await p.getByText(/Немає підтвердження/).waitFor();
+      assert.equal(await recurring.locator('[name="amount"]').inputValue(),'99,99');
+      assert.equal(await category.locator('option:checked').innerText(),'Підписки');
+      await byName('Додати шаблон').click();
+      await p.waitForFunction(()=>window.schedules.length===1);
+      const schedule = await p.evaluate(()=>window.schedules[0]);
+      assert.deepStrictEqual(schedule, await p.evaluate(()=>window.retrySchedule));
+      assert.equal(schedule.new_category,'Підписки');
+      assert.equal(await category.inputValue(),'');
+      assert.equal(await recurring.locator('[name="amount"]').inputValue(),'');
+      assert(schedule.category_id && schedule.id && schedule.id!==schedule.category_id);
+      await recurring.locator('[name="kind"]').selectOption('income');
+      assert.equal(await category.inputValue(),'');
+      assert(!(await names()).includes('Підписки'));
+      assert((await names()).includes('Зарплата'));
+      await category.selectOption({label:'Своя категорія…'});
+      await recurring.getByLabel('Назва категорії').fill('Підробіток');
+      await recurring.locator('[name="amount"]').fill('500');
+      await byName('Додати шаблон').click();
+      await p.waitForFunction(()=>window.schedules.length===2);
+      assert.equal(await p.evaluate(()=>window.schedules[1].new_category),'Підробіток');
+      assert.equal(await p.evaluate(()=>window.schedules[1].kind),'income');
+      assert.equal(await p.evaluate(()=>window.saved.length),0);
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await openScreen('finance');
+      await byName('Регулярні й прогноз').click();
+      assert.equal((await names()).filter(n=>n==='Продукти').length,1);
+      await category.selectOption({label:'Продукти'});
+      await recurring.locator('[name="amount"]').fill('350');
+      await byName('Додати шаблон').click();
+      await p.waitForFunction(()=>window.schedules.length===1);
+      const existing = await p.evaluate(()=>window.schedules[0]);
+      assert.equal(existing.category_id,'food');
+      assert(!existing.new_category);
+      await openScreen('debts');
+      const nearest = p.getByRole('region',{name:'Найближчий платіж'});
+      await nearest.getByText('30.12.2026').waitFor();
+      await shot('debts');
+      await nearest.getByRole('link',{name:'Відкрити борг'}).click();
+      assert.equal(await loc('main section[id^="debt-"]').first().getAttribute('id'),'debt-near');
+      await loc('#debt-near').getByText(/Історія неповна/).waitFor();
+      await loc('#debt-later').getByText(/Дату не вказано/).waitFor();
+      await loc('#debt-near').getByText('Графік та історія').click();
+      await loc('#debt-near').getByText(/Попередні зміни невідомі/).waitFor();
+      await loc('#debt-near').getByText(/Поточні умови · №2/).waitFor();
+      assert.equal(await loc('#debt-near ol li').count(),2);
+      assert(!(await loc('#debt-near ol').innerText()).includes('15%'));
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
+      await loc('#debt-near').getByText('Сховати деталі').click();
+      assert.equal(await loc('input[name="principal"]').isVisible(),false);
+      await p.getByText('Додати нову позику',{exact:true}).click();
+      await loc('input[name="principal"]').waitFor();
+      assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await openScreen('tasks');
       await p.getByText('Далі · Порівняти ціни').waitFor();
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));

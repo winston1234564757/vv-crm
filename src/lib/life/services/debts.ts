@@ -6,7 +6,10 @@ import {
   computeDebtSavings,
   computeDebtSchedule,
   computeDebtStrategy,
+  debtDeadlines,
+  orderDebtCards,
   type DebtDirection,
+  type DebtTermsRevision,
   type DebtStrategyType,
   type DebtWithBalance,
   type LifeDebtPaymentRow,
@@ -69,7 +72,23 @@ export async function listDebts(
     return {...result, interest_today:quote?.interest, interest_days:quote?.days, last_payment:history[0]?.id};
   });
 
-  return filters.status ? result.filter((d) => d.status === filters.status) : result;
+  const filtered = filters.status ? result.filter((d) => d.status === filters.status) : result;
+  if (!filters.asOf) return filtered;
+  const deadlines = new Map(debtDeadlines(filtered, filters.asOf, payments).map(item => [item.id, item]));
+  return orderDebtCards(filtered.map(row => ({...row, deadline:deadlines.get(row.id)})));
+}
+
+export async function listDebtTerms(db: LifeSupabase, userId: string, debtId?: string) {
+  let query = db.from('life_debt_terms')
+    .select('debt_id,revision,previous_revision,recorded_at,partial_start,interest_rate_bps,minimum_payment_minor,payment_day,due_date', {count:'exact'})
+    .eq('user_id', userId).order('revision', {ascending:false});
+  if (debtId) query = query.eq('debt_id', debtId);
+  const { data, count, error } = await query;
+  // During a rolling release never present missing or truncated history as complete.
+  if (error || !data || count !== data.length) return null;
+  return (data as DebtTermsRevision[]).map(row => ({
+    ...row, minimum_payment_minor: row.minimum_payment_minor === null ? null : Number(row.minimum_payment_minor),
+  }));
 }
 
 export async function getDebtDetail(supabase: LifeSupabase, userId: string, id: string) {
@@ -254,16 +273,19 @@ export async function getDebtsStrategyPair(
 }
 
 const termsSchema = z.object({
+  expected_updated_at:z.string().datetime({offset:true}).optional(),
   id:uuidSchema, interest_rate_bps:z.number().int().min(0).max(100000).nullable(),
   minimum_payment_minor:z.number().int().safe().positive().nullable(),
   payment_day:z.number().int().min(1).max(31).nullable(),due_date:isoDateSchema.nullable()
 }).strict();
 
 export async function saveTerms(db:LifeSupabase,userId:string,input:unknown) {
-  const {id,...terms}=termsSchema.parse(input);
+  const {id,expected_updated_at,...terms}=termsSchema.parse(input);
   let query=db.from('life_debts').update(terms).eq('user_id',userId).eq('id',id).is('deleted_at',null);
+  if(expected_updated_at) query=query.eq('updated_at',expected_updated_at);
   if(terms.due_date) query=query.lte('start_date',terms.due_date);
   const {data,error}=await query.select('id').maybeSingle();
+  if(!error && !data && expected_updated_at) throw new LifeApiError('STALE_TERMS','Онови сторінку й перевір актуальні умови та дату завершення.',409);
   if(error||!data) throw new LifeApiError('INVALID_TERMS','Перевірте борг і дату завершення',400);
   return data;
 }

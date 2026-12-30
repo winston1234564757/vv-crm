@@ -12,13 +12,21 @@ type Category = { id:string; name:string; kind:string; is_system:boolean; archiv
 export type ExpenseOption = { id:string|null; name:string; uses:number };
 
 export function expenseOptions(categories: readonly Category[], postedIds: readonly (string|null)[]): ExpenseOption[] {
+  return categoryOptions(categories, 'expense', expenseCatalog, postedIds);
+}
+
+export function incomeOptions(categories: readonly Category[]): ExpenseOption[] {
+  return categoryOptions(categories, 'income', ['Зарплата', 'Підробіток', 'Оренда', 'Відсотки', 'Інші доходи'], []);
+}
+
+function categoryOptions(categories: readonly Category[], kind: 'expense' | 'income', catalog: string[], postedIds: readonly (string|null)[]) {
   const uses = new Map<string,number>();
   for (const id of postedIds) if (id) uses.set(id, (uses.get(id) ?? 0)+1);
-  const existing = categories.filter(c => c.kind === 'expense' && !c.deleted_at);
+  const existing = categories.filter(c => c.kind === kind && !c.deleted_at);
   const names = new Set(existing.map(c => categoryKey(c.name)));
   const options: ExpenseOption[] = existing.filter(c => !c.archived_at && !c.is_system)
     .map(c => ({id:c.id,name:c.name,uses:uses.get(c.id) ?? 0}));
-  for (const name of expenseCatalog) {
+  for (const name of catalog) {
     if (!names.has(categoryKey(name))) options.push({id:null,name,uses:0});
   }
   return options.sort((a,b) => b.uses - a.uses);
