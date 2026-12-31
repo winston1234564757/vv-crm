@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Plan190Test {
+    @Test fun overviewIsOptionalAndReadsTheServerQueue(){
+        val legacy="""{"body":{"items":[],"widgets":[],"auto":true,"name":"","city":"","limit":0,"sleep":0,"night":"","habits":[]},"revision":1,"date":"2026-12-31","progress":{},"completed":0}"""
+        assertTrue(Json.decodeFromString(DayPlan.serializer(),legacy).areaOverview.isEmpty())
+        val data=legacy.dropLast(1)+""","areaOverview":[{"area":"car","priority":true,"summary":"Авто","queue":[{"id":"t","title":"Сервіс","linked":true,"due":""}],"overdue":0,"today":0,"week":[0,0,0,0,0,1,0],"habitCount":1,"habitsDone":1,"latest":null}]}"""
+        val row=Json.decodeFromString(DayPlan.serializer(),data).areaOverview.single()
+        assertTrue(row.queue.single().linked)
+        assertEquals(1,row.week.sum())
+    }
     @Test fun clearingCalendarSelectionSendsAnExplicitEmptyList(){
         val value=Json.encodeToJsonElement(BudgetDraft.serializer(),BudgetDraft(3,30,emptyList(),emptyList()))
         assertEquals(JsonArray(emptyList()),value.jsonObject["occurrences"])

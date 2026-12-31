@@ -19,6 +19,8 @@ import {JournalMedia} from './JournalMedia';
 import {areaKinds,entryNames,journalSchema,unit,costKinds,isAction,periodData,shoppingRows,type Area,type Entry,type Kind} from '@/lib/life/domain/journal';
 import {JournalEditor,areas,kinds} from './JournalEditor';
 import s from './journal.module.css';
+import {AreaBoard} from './AreaBoard';
+import {areaOverview} from '@/lib/life/domain/area-overview';
 
 const sections={areas:'Сфери',inbox:'Вхідні',notes:'Нотатки',search:'Пошук'};
 const views={list:'Огляд',shopping:'Покупки',history:'Мій шлях',compare:'Аналітика'};
@@ -28,12 +30,11 @@ type Props={
   work?:WorkValue|null;
   expenses?:JournalExpenses|null;
   initial:{area?:string;view?:string;entry?:string;add?:string};section:Section;today:string;
-  body:Plan;revision:number;tasks:{id:string;title:string;project_id:string|null;status:string;done:string}[];
+  body:Plan;revision:number;tasks:{id:string;title:string;project_id:string|null;status:string;done:string;due_date?:string|null}[];
   projects:{id:string;name:string}[];
 };
 const date=(day:string)=>day.split('-').reverse().join('.');
 const byDay=(a:Entry,b:Entry)=>b.day.localeCompare(a.day);
-const dueFirst=(a:Entry,b:Entry)=>(a.due||'9999').localeCompare(b.due||'9999');
 function blank(area:Area,kind:Kind,day:string):Entry{
   return {area,kind,day,id:'',title:'',text:'',due:'',completed:'',archived:false};
 }
@@ -48,6 +49,7 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
   const [message,notice]=useState('');
   const [filter,query]=useState('');
   const [archived,archive]=useState(false);
+  const [onlyOpen,filterOpen]=useState(false);
   const [type,chooseType]=useState('');
   const [days,period]=useState(7);
   const [interval,range]=useState<'day'|'month'|'year'|'all'>('all');
@@ -65,11 +67,16 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
   const scoped=active.filter(inScope);
   const unanswered=(e:Entry)=>e.kind==='thought'&&!links.has(e.id)&&!e.completed;
   const shopping=active.filter(e=>e.kind==='buy'&&!e.completed&&(!links.has(e.id)||links.get(e.id)?.status==='todo'));
-  const open=scoped.filter(e=>isAction(e)&&!e.completed&&(!links.has(e.id)||links.get(e.id)?.status==='todo')).sort(dueFirst);
+  const overview=hub&&view==='list'?areaOverview(body,today,tasks):[];
+  const queue=overview.filter(row=>!scope||row.area===scope).flatMap(row=>row.queue)
+    .sort((a,b)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99'));
+  const order=new Map(queue.map((step,i)=>[step.id,i]));
+  const deadline=(e:Entry)=>links.get(e.id)?.due_date===undefined?e.due:links.get(e.id)?.due_date;
   const habits=body.habits.filter(h=>!scope||(h.area??'personal')===scope);
   const word=filter.trim().toLocaleLowerCase('uk');
   const matches=(text:string)=>text.toLocaleLowerCase('uk').includes(word);
   const list=entries.filter(e=>{
+    if(onlyOpen&&!order.has(e.id))return false;
     if(view==='history'&&interval!=='all'&&!e.day.startsWith(anchor.slice(0,interval==='year'?4:interval==='month'?7:10)))return false;
     if(e.archived!==archived||type&&e.kind!==type||!matches([e.title,e.text,areaNames[e.area],entryNames[e.kind],e.ingredients?.map(i=>i.name).join(' '),
       e.detail?.link,e.detail?.details,e.detail?.result,e.detail?.outcome,entries.find(x=>x.id===e.detail?.card)?.title].join(' ')))return false;
@@ -78,7 +85,8 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
     if(view==='shopping')return e.kind==='buy';
     return inScope(e);
   }).sort(byDay);
-  if(view==='shopping')list.sort((a,b)=>Number(!!a.completed)-Number(!!b.completed));
+  if(onlyOpen)list.sort((a,b)=>order.get(a.id)!-order.get(b.id)!);
+  if(view==='shopping')list.sort((a,b)=>Number(shopping.includes(b))-Number(shopping.includes(a)));
   const other=section==='search'&&word&&!archived&&!type?[
     ...tasks.map(t=>({name:t.title,label:'Задача',href:'/life/tasks/'+t.id})),
     ...projects.map(p=>({name:p.name,label:'Проєкт',href:'/life/plans#project-'+p.id})),
@@ -140,6 +148,7 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
   const scaled=item&&item.kind==='recipe'?shoppingRows(item,Number(portions||item.value),today,()=> ''):[];
   const existing=item&&shopping.filter(e=>e.source===item.id);
   const current=scope&&body.visions?.find(v=>v.area===scope);
+  const overviewVisible=hub&&view==='list'&&!item&&!archived&&!onlyOpen&&!word&&!type;
   const pendingInbox=active.filter(unanswered).length;
   const memory=scoped.find(e=>e.day===today&&e.kind!=='thought'&&e.kind!=='diary');
   const question=memory?'Що варто запам’ятати про «'+memory.title+'»?':'Що хочеш запам’ятати з цього дня?';
@@ -155,19 +164,29 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
       {hub&&<nav className={s.tabs} aria-label="Журнал">
         {(Object.keys(views) as View[]).map(v=><Link aria-current={v===view?'page':undefined} key={v} href={'/life/areas?view='+v+(v==='shopping'?'':scopeUrl)}>{views[v]}{v==='shopping'&&shopping.length?' · '+shopping.length:''}</Link>)}
       </nav>}
-      {hub&&view!=='shopping'&&<div className={s.scopes}>
+      {hub&&view!=='shopping'&&(view!=='list'||scope)&&<div className={s.scopes}>
         <Link href={'/life/areas?view='+view} aria-current={!scope?'page':undefined}>Усі сфери</Link>
         {areas.map(a=><Link key={a} href={'/life/areas?view='+view+'&area='+a} aria-current={scope===a?'page':undefined}>{areaNames[a]}</Link>)}
       </div>}
+      {hub&&view==='list'&&!item&&!archived&&<div className={s.scopes}>
+        <button className={s.primary} aria-pressed={onlyOpen} onClick={()=>filterOpen(!onlyOpen)}>
+          {onlyOpen?'Усі записи':'Відкриті справи · '+queue.length}
+        </button>
+        <a href="#journal-list"><Search size={17}/>Знайти запис</a>
+        {scope&&<Link href={'/life/me?area='+scope}>Пріоритети</Link>}
+      </div>}
+      {overviewVisible&&<AreaBoard rows={overview} scope={scope} today={today} create={(area,kind)=>{
+        edit(blank(area,kind,today));window.scrollTo(0,0);
+      }}/>}
       <div className={s.layout}>
         <div className={s.stack}>
-          {hub&&scope==='health'&&view==='list'&&!item&&<Measurements body={body} revision={revision} today={today}/>}
-          {hub&&scope==='money'&&view==='list'&&!item&&<WorkTime key={revision} today={today} body={body} work={work} busy={pending}
+          {overviewVisible&&scope==='health'&&<Measurements body={body} revision={revision} today={today}/>}
+          {overviewVisible&&scope==='money'&&<WorkTime key={revision} today={today} body={body} work={work} busy={pending}
             apply={workTime=>save(entries,'','Робочий час оновлено',{workTime})}/>}
-          {hub&&(scope==='kitchen'||scope==='home')&&view==='list'&&!item&&
+          {overviewVisible&&(scope==='kitchen'||scope==='home')&&
             <KitchenPanel body={body} today={today} busy={pending} home={scope==='home'} edit={edit} show={show}
               apply={(kitchen,rows,msg)=>save([...rows,...entries],'',msg,{kitchen})}/>}
-          {hub&&(scope==='health'||scope==='kitchen')&&view==='list'&&!item&&<MealLog body={body} revision={revision} today={today}/>}
+          {overviewVisible&&(scope==='health'||scope==='kitchen')&&<MealLog body={body} revision={revision} today={today}/>}
           {item&&<fieldset disabled={pending} className={s.paper}>
             <div className={s.line}><span>{areaNames[item.area]} · {entryNames[item.kind]} · {date(item.day)}</span>
               <button aria-label="Закрити запис" onClick={()=>show('')}><X size={19}/></button></div>
@@ -203,7 +222,7 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
             <JournalMedia key={item.id} entry={item.id}/>
             {item.kind==='recipe'&&!item.archived&&<CookingTimer key={item.id} recipe={item}/>}
             {item.kind==='recipe'&&!item.archived&&<MealLog key={item.id+'-meal'} body={body} revision={revision} today={today} recipe={item}/>}
-            {item.due&&<p>Термін {date(item.due)}</p>}
+            {deadline(item)&&<p>Термін {date(deadline(item)!)}</p>}
             {item.value&&<p>{item.value} {unit[item.kind]}</p>}
             {item.estimate&&<p>Орієнтовно {formatMinor(item.estimate)}</p>}
             {item.expenseProject&&<Link href={'/life/plans#project-'+item.expenseProject}>
@@ -269,15 +288,13 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
               <div key={key} className={s.compare}><span>{label}</span><span>{prev[key]||'—'}</span><strong>{now[key]||'—'}</strong></div>)}
             <small>Риска означає, що записів немає. Порівнюємо лише журнал сфер.</small>
           </section>}
-          {!item&&hub&&view==='list'&&open[0]&&<button className={s.next} onClick={()=>show(open[0].id)}>
-            <span><small>Наступна дія · {areaNames[open[0].area]}{open[0].due?' · до '+date(open[0].due):''}</small><b>{open[0].title}</b></span><ArrowRight size={23}/></button>}
-          <section className={s.paper}>
+          <section id="journal-list" className={s.paper}>
             {section!=='search'&&<h2>{view==='shopping'?'Спільний список':view==='history'?'Хронологія':section==='inbox'?'Розібрати':view==='compare'?'Події за період':'Записи'}</h2>}
             <div className={s.filters}>
               <label><Search size={17}/><input type="search" aria-label="Знайти" placeholder={section==='search'?'Задачі, проєкти, сфери, записи':'Знайти запис'} value={filter} onChange={e=>query(e.target.value)}/></label>
               {section!=='inbox'&&view!=='shopping'&&<select aria-label="Тип" value={type} onChange={e=>chooseType(e.target.value)}>
                 <option value="">Усі типи</option>{Object.entries(entryNames).filter(([k])=>entries.some(e=>e.kind===k)).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select>}
-              {section!=='inbox'&&view!=='compare'&&<button title="Архів" aria-label="Архів" aria-pressed={archived} onClick={()=>{archive(!archived);show('');}}><Archive size={18}/></button>}
+              {section!=='inbox'&&view!=='compare'&&<button title="Архів" aria-label="Архів" aria-pressed={archived} onClick={()=>{filterOpen(false);archive(!archived);show('');}}><Archive size={18}/></button>}
             </div>
             {archived&&<strong>Архів</strong>}
             {other.map((o,i)=><Link className={s.row} key={i} href={o.href}><span><b>{o.name}</b><small>{o.label}</small></span><ArrowUpRight size={18}/></Link>)}
@@ -287,7 +304,7 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
               return <div className={s.row} key={e.id}>
                 {isAction(e)&&!task&&!archived&&<button disabled={pending} aria-label={(done?'Повернути ':'Виконати ')+e.title} onClick={()=>update({...e,completed:done?'':today})}>{done?<Check size={21}/>:<Circle size={19}/>}</button>}
                 <button className={s.detail} aria-expanded={item===e} onClick={()=>{show(item===e?'':e.id);window.scrollTo(0,0);}}>
-                  <span><b>{done?'✓ ':''}{e.title}</b><small>{areaNames[e.area]} · {entryNames[e.kind]}{task?' · Задача':''}{e.due?' · до '+date(e.due):''}</small>
+                  <span><b>{done?'✓ ':''}{onlyOpen&&task?task.title:e.title}</b><small>{areaNames[e.area]} · {entryNames[e.kind]}{task?' · Задача':''}{deadline(e)?' · до '+date(deadline(e)!):''}</small>
                   {e.text&&<span className={s.preview}>{e.text}</span>}</span>
                   <small>{e.value?e.value+' '+unit[e.kind]:e.estimate?formatMinor(e.estimate):e.day===today?'Сьогодні':date(e.day).slice(0,5)}</small>
                   <ChevronDown size={16}/>
@@ -299,8 +316,11 @@ export function Journal({section,body,revision,today,initial,tasks,projects,work
         </div>
         <aside className={s.stack}>
           {hub&&scope&&<section className={s.paper}>
-            <h2>Додати у сферу</h2>
-            {areaKinds[scope].map(k=><button key={k} onClick={()=>edit(blank(scope,k,today))}><Plus size={17}/>{entryNames[k]}</button>)}
+            <h2>{areaNames[scope]}</h2>
+            {scope==='money'&&<Link href="/life/finance">Рахунки й бюджет ↗</Link>}
+            {scope==='shop'&&<Link href="/life/finance">Виплати з CRM ↗</Link>}
+            {(scope==='home'||scope==='kitchen')&&<Link href="/life/areas?view=shopping">Спільні покупки ↗</Link>}
+            {current?.goalId&&<Link href="/life/plans">{body.items.find(a=>a.id===current.goalId)?.title??'Мої цілі'} ↗</Link>}
             {current?.current&&<p>{current.current}</p>}
             {current?.one&&<p>За рік · {current.one}</p>}
             <Link href={'/life/me?area='+scope}>Пріоритети <ArrowUpRight size={16}/></Link>

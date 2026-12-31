@@ -152,11 +152,13 @@ fun TodayScreen(
         item(key="offline_thoughts"){OfflineThoughts(state,vm)}
         if(plan!=null && !state.offline && !state.planError && plan.date==date){
             item(key="day_guide"){DayGuideCard(plan,vm,!state.loading&&!state.saving,navigate)}
+            item(key="my_areas"){Column(Modifier.padding(horizontal=12.dp)){AreaBoard(plan,navigate,home=true)}}
             item(key="day_setup"){SetupSteps(plan.body,!state.loading&&!state.saving,navigate){next->
                 vm.savePlan(plan.revision,next){}
             }}
         }
-        if (state.email.isNotBlank() && !state.offline && error == null && today?.date == date && plan?.date == date) {
+        if (state.email.isNotBlank() && !state.offline && error == null && today?.date == date && plan?.date == date &&
+            date !in plan.body.rhythm.shifts && plan.guide?.focusId!="rest") {
             item(key = "evening_review") {
                 EveningReviewCard(state.email, localTime.toLocalTime(), date, plan.completed, today.tasksDue.size)
             }

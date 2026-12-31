@@ -45,7 +45,7 @@ private fun JournalComparison(rows:List<JournalEntry>,today:String,length:Int,li
 
 @Composable
 internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:String,
-    expense:(String)->Unit,back:()->Unit,go:(String)->Unit) {
+    expense:(String)->Unit,back:()->Unit,initialEntry:String="",go:(String)->Unit) {
     val plan=state.plan
     if(state.offline || plan==null){
         Column(Modifier.padding(20.dp)){
@@ -64,7 +64,8 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
     var kind by rememberSaveable { mutableStateOf("") }
     var archived by rememberSaveable { mutableStateOf(false) }
     var length by rememberSaveable { mutableIntStateOf(7) }
-    var detail by rememberSaveable { mutableStateOf("") }
+    var detail by rememberSaveable { mutableStateOf(initialEntry) }
+    var onlyOpen by rememberSaveable(mode,area,archived){mutableStateOf(false)}
     var period by rememberSaveable { mutableStateOf("all") }
     var anchor by rememberSaveable { mutableStateOf(today) }
     var skip by rememberSaveable { mutableStateOf(false) }
@@ -116,7 +117,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                 if(duration!=null || item.kind=="wish")TextButton({go("area/money")}){
                     Text(if(duration!=null)"≈ "+workLabel(duration)+" роботи за ставкою цього місяця" else "Ціна в годинах · налаштувати")
                 }
-                Text(item.subtitle(),style=MaterialTheme.typography.bodyMedium)
+                Text(if(linked==null)item.subtitle() else item.copy(due=linked.dueDate.orEmpty()).subtitle(),style=MaterialTheme.typography.bodyMedium)
                 if(item.text.isNotBlank())Text(item.text)
                 if(item.kind=="diary") b.journal.filter { it.id==item.source || it.kind=="diary" && it.source==item.id }.forEach { e->
                     TextButton({detail=e.id}){Text(e.day.displayDay()+" · "+e.title)}
@@ -223,7 +224,11 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
         val hub=path in setOf("areas","history","compare","shopping")
         val shoppingView=mode=="shopping"
         val term=query.trim()
+        val focused=mode=="areas" && !archived && plan.areaOverview.isNotEmpty()
+        val queue=plan.areaOverview.filter { area.isEmpty() || it.area==area }.flatMap { it.queue }
+            .sortedBy { it.due.ifBlank { "9999-99-99" } }.mapIndexed { index,step->step.id to index }.toMap()
         val rows=b.journal.filter { e->
+            if(focused && onlyOpen && e.id !in queue)return@filter false
             if(mode=="history" && period!="all" && !e.day.startsWith(anchor.take(when(period){"year"->4;"day"->10;else->7})))return@filter false
             e.archived==archived && (kind.isEmpty() || kind==e.kind) &&
             (shoppingView || area.isEmpty() || e.area==area) &&
@@ -237,6 +242,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                 e.detail?.outcome,e.detail?.result,b.journal.find { it.id==e.detail?.card }?.title,
                 e.ingredients.orEmpty().joinToString { it.name }).any { it.contains(term,true) })
         }.sortedByDescending { it.day }.sortedBy { shoppingView && !it.isPending(links) }
+            .sortedBy { if(focused && onlyOpen)queue[it.id] else 0 }
         val other=if(path=="search" && term.isNotBlank() && !archived && kind.isEmpty()) buildList {
             state.tasks.forEach { if(it.title.contains(term,true))add(("Задача · "+it.title) to ("task/"+it.id)) }
             projects.forEach { if(it.name.contains(term,true))add(("Проєкт · "+it.name) to "plans") }
@@ -256,7 +262,13 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                             })
                         }
                     }
-                    if(!shoppingView)JournalChoice("Сфера",mapOf("" to "Усі сфери")+areas,area){area=it;kind=""}
+                    if(!shoppingView)JournalChoice("Сфера",mapOf("" to "Усі сфери")+areas,area){area=it;kind="";query=""}
+                    if(focused && term.isEmpty() && kind.isEmpty() && !onlyOpen){
+                        AreaBoard(plan,go,scope=area,open={detail=it},create=if(!enabled)null else { a,k->
+                            edit(JournalEntry(area=a,kind=k,day=today))
+                        })
+                    }
+                    if(focused)FilterChip(onlyOpen,{onlyOpen=!onlyOpen},{Text("Відкриті справи · "+queue.size)})
                     if(mode=="history"){
                         JournalChoice("Період",mapOf("all" to "Весь час","year" to "Рік","month" to "Місяць","day" to "День"),period){period=it}
                         if(!archived) Capsules(b,today,enabled){save(b.copy(capsules=it))}
@@ -276,7 +288,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                             TextButton({skip=true}){Text("Пропустити")}
                         }
                     }
-                    if(area.isNotBlank() && !shoppingView){
+                    if(area.isNotBlank() && !shoppingView && !onlyOpen && term.isEmpty() && kind.isEmpty() && !archived){
                         if(area=="health") TextButton({go("health")}){Text("Вага, кроки, сон і Health Connect")}
                         if(area in setOf("kitchen","home")&&mode=="areas")
                             KitchenPanel(plan,area=="home",enabled,::edit,{detail=it}){save(it)}
@@ -298,12 +310,12 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                     Row {listOf(7,30).forEach { n->TextButton({length=n},enabled=length!=n){Text(n.toString()+" днів")} }}
                     JournalComparison(scoped,today,length,links,state.bootstrap?.settings?.timezone?:"Europe/Kyiv")
                 }
-                if(mode=="areas" && !archived){
+                if(mode=="areas" && !archived && plan.areaOverview.isEmpty()){
                     scoped.filter { it.actionable() && it.isPending(links) }.minByOrNull { it.due.ifBlank { "9999" } }?.let { next->
                         FilledTonalButton({detail=next.id},Modifier.fillMaxWidth()) {Text("Наступна дія · "+next.title)}
                     }
                 }
-                if(mode!="search"){
+                if(mode!="search" && (!focused || onlyOpen || term.isNotEmpty() || kind.isNotEmpty())){
                     val target=if(shoppingView)"home" else area.ifBlank { "personal" }
                     val type=when(mode){"inbox"->"thought";"notes"->"note";"shopping"->"buy";else->kindsFor(target).first()}
                     Button({edit(JournalEntry(area=target,kind=type,day=today))},Modifier.fillMaxWidth(),enabled=enabled){
@@ -329,7 +341,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                     },enabled=enabled)
                     Column(Modifier.weight(1f).clickable {detail=entry.id;message=""}.padding(vertical=12.dp)){
                         Text((if(done)"✓ " else "")+entry.title,style=MaterialTheme.typography.titleMedium)
-                        Text(entry.subtitle()+(if(task!=null)" · Задача" else ""),style=MaterialTheme.typography.bodySmall)
+                        Text(if(task!=null)entry.copy(due=task.dueDate.orEmpty()).subtitle()+" · Задача" else entry.subtitle(),style=MaterialTheme.typography.bodySmall)
                         if(entry.text.isNotBlank())Text(entry.text,maxLines=2,style=MaterialTheme.typography.bodyMedium)
                     }
                 }

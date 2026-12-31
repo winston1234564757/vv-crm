@@ -89,7 +89,10 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
                 vm.savePlan(day.revision, day.body.copy(rhythm=rhythm))
             }
         }
-        if (!heavy) focus()
+        val rest=heavy || (day?.date==date && day.guide?.focusId=="rest")
+        var reveal by rememberSaveable(date,rest){mutableStateOf(false)}
+        if(rest)TextButton({reveal=!reveal}){Text(if(reveal)"Згорнути справи" else "Переглянути справи за бажанням")}
+        if (!rest || reveal) focus()
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton({go("thought")}){Text("+ Думка")}
             TextButton({go("shopping")}){Text("Покупки")}
@@ -107,7 +110,7 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
                     Town(Modifier.fillMaxWidth().height(112.dp).clip(MaterialTheme.shapes.medium), cloudy = cloudy)
                     Text(label, style = MaterialTheme.typography.bodySmall)
                     Text("Наступна дія", style = MaterialTheme.typography.labelLarge)
-                    Text(if (heavy) "Мінімум виконано. Залиш вечір вільним." else first?.title ?: "Відкрий план дня", style = MaterialTheme.typography.titleMedium)
+                    Text(if (heavy) "Мінімум виконано. Залиш вечір вільним." else if(day?.guide?.focusId=="rest")"Відпочинок" else first?.title ?: "Відкрий план дня", style = MaterialTheme.typography.titleMedium)
                     Text("Справ на сьогодні: $count", style = MaterialTheme.typography.bodyMedium)
                     day?.conditions()?.takeIf { it.isNotBlank() }?.let { Text(it) }
                     wallet?.takeUnless { state.offline || state.walletError != null }?.let {
@@ -117,7 +120,8 @@ internal fun Morning(state:LifeUiState,vm:LifeViewModel,now:Instant,zone:ZoneId,
                 }
             },
             confirmButton = {
-                RhythmAction(if (heavy) "Готово" else "До справи", { show = false; if (!heavy) first?.let { onOpenTask(it.id) } }, section = RhythmSection.Tasks)
+                val relax=heavy || day?.guide?.focusId=="rest"
+                RhythmAction(if (relax) "Готово" else "До справи", { show = false; if (!relax) first?.let { onOpenTask(it.id) } }, section = RhythmSection.Tasks)
             },
             dismissButton = { TextButton({show=false}) { Text("Пропустити") } },
         )

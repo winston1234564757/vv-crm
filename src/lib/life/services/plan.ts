@@ -19,6 +19,7 @@ import {projectCosts} from '../domain/project-costs';
 import {projectHistory} from '../domain/project-history';
 import {dayGuide} from '../domain/day-guide';
 import {activityReport} from '../domain/growth';
+import {areaOverview} from '../domain/area-overview';
 
 async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
   const days=Array.from({length:7},(_,i)=>addDaysIso(date,i-6));
@@ -86,7 +87,8 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
   }:null;
   const guide=dayGuide(clean,visible,date,zone,shop?.todayCount??null,stopped,Date.now(),available,payment);
   const report=activityReport(clean,date,tasks,zone,history);
-  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:forecast,completed,expenses,projectCosts:costs,histories,guide,report,kitchenPreview:kitchenPreview(clean,date),work,basicLayouts};
+  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:forecast,completed,expenses,projectCosts:costs,histories,guide,report,kitchenPreview:kitchenPreview(clean,date),work,basicLayouts,
+    areaOverview:areaOverview(clean,date,tasks)};
 }
 export type DayPlan=Awaited<ReturnType<typeof loadPlan>>;
 

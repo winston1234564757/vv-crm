@@ -85,7 +85,7 @@ export default async function LifeTodayPage() {
   const timeBlockCount = data.time_blocks.length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-7">
+    <div className="mx-auto max-w-[1160px] space-y-7">
       <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} first={first?.title??''} firstId={first?.id}>
 
       <NextAction
@@ -112,7 +112,7 @@ export default async function LifeTodayPage() {
       />
 
       </Day>
-      <div className="flex items-center justify-between"><h2 className="text-xl font-bold">План дня</h2><Link className="font-semibold text-blue-700" href="/life/tasks">Усі задачі →</Link></div>
+      <div id="day-plan" className="flex scroll-mt-16 items-center justify-between"><h2 className="text-xl font-bold">План дня</h2><Link className="font-semibold text-blue-700" href="/life/tasks">Усі задачі →</Link></div>
 
       <section
         aria-labelledby="quick-add-heading"

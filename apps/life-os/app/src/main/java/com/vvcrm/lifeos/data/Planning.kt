@@ -102,6 +102,12 @@ import java.util.UUID
     val scenarios: List<AdaptiveDayScenario>,
 )
 @Serializable data class AdaptiveDayScenario(val id: String, val label: String, val strategyMinutes: Int, val flexibleMinutes: Int)
+@Serializable data class AreaStep(val id:String,val title:String,val due:String,val linked:Boolean)
+@Serializable data class AreaLatest(val id:String,val title:String,val day:String)
+@Serializable data class AreaOverview(
+    val area:String,val priority:Boolean,val queue:List<AreaStep>,val overdue:Int,val today:Int,
+    val week:List<Int>,val habitCount:Int,val habitsDone:Int,val summary:String,val latest:AreaLatest?=null,
+)
 @Serializable data class DayPlan(
     val body:Board,val revision:Int,val date:String,val progress:Map<String,Int>,val completed:Int,
     val available:Long?=null,val shop:Turnover?=null,val weather:Weather?=null,
@@ -114,4 +120,5 @@ import java.util.UUID
     val kitchenPreview:KitchenPreview? = null,
     val work:WorkValue? = null,
     val basicLayouts:List<PassportLayout> = emptyList(),
+    val areaOverview:List<AreaOverview> = emptyList(),
 )

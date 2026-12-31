@@ -44,7 +44,22 @@ const expenseProject='31305e89-277c-496c-aa54-993ea1ed34bd';
 day.body.journal=[{...repair,expenseProject:project.id}];
 day.expenses={[repair.id]:{amount:65432,day:props.today,voided:false}};
 day.projectCosts={project:{spent:65432,remaining:-5432,entries:[repair.id]}};
+import {Journal} from '@/components/life/Journal';
+import {dayGuide} from '@/lib/life/domain/day-guide';
+import {emptyPlan} from '@/lib/life/domain/plan';
+const demoDay=props.today;
+const demoGuide=dayGuide(emptyPlan,[],demoDay,'Europe/Kyiv',0,new Set(),Date.parse(demoDay+'T07:00:00Z'),null,{free:-555,day:demoDay,overdue:0});
+import {NextAction} from '@/components/life/tasks/NextAction';
+import {Day} from '@/components/life/Day';
+import {areaOverview} from '@/lib/life/domain/area-overview';
+const unit={id:'d1',area:'people',kind:'promise',day:demoDay,title:'Повернути книги до бібліотеки',text:'',completed:'',due:demoDay,archived:false};
+const mainBoard={...emptyPlan,auto:false,widgets:[],journal:[unit,{...unit,id:'d2',area:'car',kind:'repair',title:'Записатися на огляд',due:'2026-01-01'},{...unit,id:'d3',area:'growth',kind:'practice',value:30,due:'',title:'Англійська'}],
+visions:[{area:'growth',priority:true}]};
+const current={...day,body:mainBoard,guide:demoGuide,date:demoDay,available:null,completed:1,areaOverview:areaOverview(mainBoard,demoDay,[])};
 const screens={
+  areas:<Journal section="areas" body={mainBoard} revision={2} today={demoDay} initial={{}} tasks={[]} projects={[]}/>,
+  main:<Day day={current} wallet={null} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
+  rest:<Day day={{...current,guide:{...demoGuide,focusId:'rest',slots:[]}}} wallet={null} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
   assign:<JournalEditor entry={repair} today={props.today} projects={[{id:expenseProject,name:project.name}]}
     busy={false} save={entry=>window.savedEntry=entry} close={()=>{}}/>,
   debts:<DebtsWorkspace today={props.today} accounts={props.accounts} timezone="Europe/Kyiv"
@@ -69,6 +84,8 @@ createRoot(document.getElementById('root')).render(<div className={theme.root}><
 const mocks =
   `
 export function usePathname(){return location.pathname;}
+export const previewAdaptiveDay=async()=>({});
+export const taskFromEntry=async()=>({});
 export function writeProjectPassport(id,passport){window.testPassport=passport;return {}}
 export function termsAction(){return {}}
 export function useRouter(){return {refresh(){}}}
@@ -405,6 +422,26 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await byName('Повернути').click();
       assert.equal(await p.getByLabel('Критерії завершення, пункт 2').inputValue(),'Пізніше');
+      const fits=async name=>assert.ok(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth),name+" overflow "+width);
+      await openScreen("main");
+      await p.getByRole('region',{name:"Мої сфери"}).waitFor();
+      await fits("main");await shot('home');
+      await byName("Показати всі сфери · 9").click();
+      assert.equal(await p.getByRole("region",{name:"Мої сфери"}).locator("article").count(),9);
+      await fits("expanded");await p.getByText('Змінити навантаження',{exact:true}).click();await fits("controls");
+      await openScreen("rest");await p.getByText('Переглянути справи за бажанням').waitFor();
+      assert.equal(await p.getByRole("region",{name:"Мої сфери"}).isVisible(),false);
+      await openScreen("areas");const board=p.getByRole("region",{name:"Мої сфери"});await board.waitFor();
+      assert.equal(await board.locator('article').count(),9);await fits("areas");
+      await shot('areas');
+      assert.equal(await board.locator('article').first().getByRole('link').last().getAttribute("href"),"/life/areas?area=car&entry=d2");
+      await board.getByRole('button',{name:"Пріоритети"}).click();assert.equal(await board.locator('article').count(),1);
+      await board.getByRole('button',{name:/До сьогодні/}).click();assert.equal(await board.locator('article').count(),2);
+      await byName('Відкриті справи · 2').click();await fits('queue');
+      assert.ok(await p.locator("#journal-list").getByText('Записатися на огляд',{exact:true}).isVisible());
+      await byName('Усі записи').click();await board.getByRole('button',{name:"Практика"}).click();
+      await fits('editor');await p.getByRole('button',{name:'Зберегти',exact:true}).waitFor();
+      console.log('home / rest / filters / all areas / quick editor OK',width);
       await openScreen('week');
       await byName('Важка зміна').click();
       await byName('Скасувати позначку').click();

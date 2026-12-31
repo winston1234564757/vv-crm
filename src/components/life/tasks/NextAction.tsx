@@ -31,7 +31,7 @@ function Step({ item, change }: { item: Suggestion; change?: () => void }) {
         {reasons[reason]}{Math.max(task.priority ?? 0, parent?.priority ?? 0) === 3 && ' · Високий пріоритет'}
       </div>
       {parent && <p className="mt-3 text-sm text-slate-600 [overflow-wrap:anywhere]">{parent.title}</p>}
-      <h2 className={`${rhythm.sectionTitle} mt-2`}>{task.title}</h2>
+      <h2 className="mt-2 text-xl font-bold leading-tight tracking-tight sm:text-2xl">{task.title}</h2>
       {stuck && (
         <p className="mt-3 max-w-prose text-[15px] text-slate-700" role="status">
           {parent ? 'Зосередься тільки на цьому кроці. Решту залиш на потім.'
@@ -132,7 +132,7 @@ export function NextAction({ tasks, archived, initialTime, timezone, profile, pa
     <section aria-label="Наступна дія" data-life-area="tasks" className={rhythm.panel}>
       <button type="button" className={`${rhythm.action} mb-3`} data-variant="secondary"
         aria-expanded={returning} aria-controls={overviewId} onClick={toggleOverview}>
-        {returning ? 'Закрити огляд' : 'Повернутися до справ'}
+        {returning ? 'До наступної дії' : 'Короткий огляд дня'}
       </button>
       <div id={overviewId} hidden={!overview}>
         {overview && <div className="mb-4 space-y-3 border-b pb-4">

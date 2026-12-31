@@ -19,15 +19,16 @@ export function WeeklyControls({date, rhythm, receipts, disabled, save}: Props) 
   const total = thisWeek(rhythm.sessions, date);
   const undo = rhythm.sessions.indexOf(date);
   return <section className="mb-4 border-y border-[var(--life-separator)] py-2" aria-label="Мінімум дня">
-    <div className="flex flex-wrap items-center justify-between gap-x-3">
-      <button type="button" aria-pressed={busy} className={styles.action} data-variant={busy?'secondary':'quiet'}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button type="button" aria-pressed={busy} className={`${styles.action} max-sm:!px-2 max-sm:!text-sm`} data-variant={busy?'secondary':'quiet'}
         disabled={disabled} onClick={()=>save(toggleShift(rhythm,date))}>
         {busy?<Undo2 size={17}/>:<Check size={17}/>} {busy?'Скасувати позначку':'Важка зміна'}
       </button>
-      <span className="mr-auto text-sm" aria-live="polite">{busy?'Мінімум дня виконано. Вечір вільний.':
+      <span className="mr-auto text-sm empty:hidden max-sm:order-last" aria-live="polite">{busy?'Мінімум дня виконано. Вечір вільний.':
         receipts ? 'Чеків у CRM сьогодні · '+receipts : ''}</span>
-      <button type="button" className={styles.action} data-variant="quiet" aria-expanded={open}
-        onClick={()=>setOpen(!open)}><CalendarDays size={17}/> Тиждень · {total}/{rhythm.blocks} по {rhythm.minutes} хв</button>
+      <button type="button" className={`${styles.action} max-sm:!px-2 max-sm:!text-sm`} data-variant="quiet" aria-expanded={open}
+        aria-label={`Тиждень · ${total}/${rhythm.blocks} по ${rhythm.minutes} хв`}
+        onClick={()=>setOpen(!open)}><CalendarDays size={17}/> Тиждень · {total}/{rhythm.blocks}<span className="hidden sm:inline">по {rhythm.minutes} хв</span></button>
     </div>
     {open && <div className="space-y-3 py-4">
       <h2 className={styles.sectionTitle}>Стратегічні справи цього тижня</h2>

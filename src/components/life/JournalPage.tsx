@@ -20,8 +20,8 @@ export async function JournalPage({section,searchParams}:JournalParams & {sectio
     await workValue(supabase,user.id,today,snapshot.body,expenses).catch(()=>null):null;
   return <Journal key={JSON.stringify(params)} section={section} {...snapshot}
     today={today} initial={params} expenses={expenses} work={work}
-    tasks={tasks.map(({id,title,status,project_id,completed_at})=>({
-      id,title,status,project_id,done:completed_at?dateInTimeZone(settings.timezone,new Date(completed_at)):'',
+    tasks={tasks.map(({id,title,status,project_id,completed_at,due_date})=>({
+      id,title,status,project_id,due_date,done:completed_at?dateInTimeZone(settings.timezone,new Date(completed_at)):'',
     }))}
     projects={projects.filter(p=>!p.archived_at).map(({id,name})=>({id,name}))}/>;
 }

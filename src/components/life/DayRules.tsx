@@ -33,7 +33,7 @@ export function DayRules({day,pending,change}:{day:DayPlan;pending:boolean;chang
         {examples.map(e=><button className={r.action} data-variant="quiet" key={e.title}
           onClick={()=>edit({...e,id:crypto.randomUUID()})}>{e.title}</button>)}
       </div>}
-      {draft&&<form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{
+      {draft&&<form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1" onSubmit={e=>{
         e.preventDefault();if(!ruleSchema.safeParse(draft).success||revision!==day.revision)return;
         change(rules.some(x=>x.id===draft.id)?rules.map(x=>x.id===draft.id?draft:x):[...rules,draft]);set(null);
       }}>
@@ -46,7 +46,7 @@ export function DayRules({day,pending,change}:{day:DayPlan;pending:boolean;chang
         <label>Навантаження<select className={r.field} value={draft.mode} onChange={e=>set({...draft,mode:e.target.value as Routine['mode']})}>
           {Object.entries(loads).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>До хвилин<input className={r.field} type="number" min={5} max={240} required value={draft.minutes||''} onChange={e=>set({...draft,minutes:Number(e.target.value)})}/></label>
-        <p className="sm:col-span-2" aria-live="polite">{revision!==day.revision?'План змінився. Відкрий правило знову.':
+        <p className="sm:col-span-2 xl:col-span-1" aria-live="polite">{revision!==day.revision?'План змінився. Відкрий правило знову.':
           'Попередній перегляд · '+(result===null?'немає даних':result?'умова виконана':'умова не виконана')+' · зараз '+(context[draft.trigger]??'—')}</p>
         <button className={r.action} disabled={revision!==day.revision||!ruleSchema.safeParse(draft).success}>Зберегти</button>
         <button className={r.action} data-variant="quiet" type="button" onClick={()=>set(null)}>Скасувати</button>

@@ -1,0 +1,26 @@
+.board {container-type:inline-size; color:var(--life-text); min-width:0; overflow-wrap:anywhere; font-size:14px; line-height:1.45}
+.board .head,.line,.filters,.footer,.create {display:flex;gap:4px 12px;align-items:center;flex-wrap:wrap}
+.board .head,.line {justify-content:space-between}
+.board .head {margin-bottom:10px}
+.head h2 {font-size:19px;font-weight:680;letter-spacing:-.025em}
+.board :is(a,button) {display:inline-flex;align-items:center;gap:6px;min-height:44px;text-align:left;font-weight:550;color:var(--life-accent);cursor:pointer}
+.board :is(a,button):hover {text-decoration:underline;text-underline-offset:4px}
+.board svg {flex:none}
+.board small {display:block;color:var(--life-text-muted);font-size:13px;font-weight:450}
+.board small[data-late=true] {color:var(--life-error)}
+.filters {gap:4px}
+.board .filters button {padding:0 12px;border-radius:9px;font-size:14px;color:var(--life-text-muted)}
+.board .filters button[aria-pressed=true] {background:var(--life-accent-tint);color:var(--life-accent)}
+.tiles {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@container(min-width:560px){.tiles[data-single=false]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(min-width:810px){.tiles[data-single=false]{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tile {padding:10px 16px;display:flex;flex-direction:column;border:1px solid var(--life-separator);background:var(--life-surface);border-radius:var(--life-radius-panel,14px);min-width:0}
+.tile p {color:var(--life-text-muted);margin:3px 0 9px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.board .title,.line strong {font-size:16px;font-weight:650;color:var(--life-text);letter-spacing:-.02em}
+.line svg {color:var(--life-accent)}
+.board .next {display:flex;justify-content:space-between;border-top:1px solid var(--life-separator);padding:10px 0;gap:8px;line-height:1.4}
+.board .next b {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--life-text);margin-top:3px;font-weight:620}
+.footer {margin-top:auto;justify-content:space-between;font-size:13px}
+.create {border-top:1px solid var(--life-separator);margin-top:8px}
+.more {margin-top:4px}
+@container(max-width:350px){.tile{padding:8px 12px}.filters{gap:0}.board .filters button{padding:0 7px}}

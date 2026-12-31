@@ -334,11 +334,11 @@ internal fun LifeOsApp(
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             NavHost(navController = navController, startDestination = "today") {
-                (journalRoutes.keys+"area/{scope}").forEach { path ->
+                (journalRoutes.keys+"area/{scope}"+"area/{scope}/{entryId}").forEach { path ->
                     composable(path) { entry ->
                         JournalScreen(state,viewModel,if(path.startsWith("area/")) "areas" else path,
                             entry.arguments?.getString("scope").orEmpty(),openWalletOperation,
-                            {navController.popBackStack()}) { navController.navigate(it){launchSingleTop=true} }
+                            {navController.popBackStack()},initialEntry=entry.arguments?.getString("entryId").orEmpty()) { navController.navigate(it){launchSingleTop=true} }
                     }
                 }
                 composable("focusHabits/{scope}") { entry ->

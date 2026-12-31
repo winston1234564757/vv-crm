@@ -37,13 +37,13 @@ internal fun DayGuideCard(day:DayPlan,vm:LifeViewModel,enabled:Boolean,go:(Strin
                     Text(header+(if(p.free<0)" · бракує " else " · вільно ")+com.vvcrm.lifeos.util.Money.formatMinor(kotlin.math.abs(p.free)))
                 }
             }
-            g.alternatives.forEach { id->
+            if(open)g.alternatives.forEach { id->
                 OutlinedButton({
                     val next=c.copy(focus=id,mode="auto")
                     vm.savePlan(day.revision,day.body.copy(dayChoices=(listOf(next)+history).take(366))){}
                 },enabled=enabled){Text(guideFocuses[id]?:id)}
             }
-            if(g.manual)TextButton({vm.savePlan(day.revision,day.body.copy(dayChoices=history.filterNot { it.day==day.date })){}},enabled=enabled){Text("Автоматично")}
+            if(open && g.manual)TextButton({vm.savePlan(day.revision,day.body.copy(dayChoices=history.filterNot { it.day==day.date })){}},enabled=enabled){Text("Автоматично")}
             g.slots.forEach { slot->
                 val label=slot.start+"–"+slot.end+"   "+slot.label
                 if(slot.taskId.isBlank())Text(label)
