@@ -75,6 +75,15 @@ export interface OwnerAccrualFreeze {
   frozen_accrued: number;
   frozen_at_base: number;
   frozen_at: string;
+  /** True when the frozen owner account has been deleted and settled. */
+  exited?: boolean;
+  /** Historical display label preserved after deleting the owner profile. */
+  frozen_owner_name?: string;
+  /** Withdrawal transaction IDs originally taken by the exited owner (reassigned to active owner for FK). */
+  exited_withdrawal_ids?: string[];
+  original_frozen_accrued?: number;
+  transferred_to_reinvest?: number;
+  settled_at?: string;
 }
 
 export interface ParsedSettings {
@@ -342,6 +351,23 @@ export async function getSettings(): Promise<ParsedSettings> {
           frozen_accrued: v.frozen_accrued,
           frozen_at_base: v.frozen_at_base,
           frozen_at: v.frozen_at,
+          ...(v.exited === true ? { exited: true } : {}),
+          ...(typeof v.frozen_owner_name === "string" && v.frozen_owner_name.trim()
+            ? { frozen_owner_name: v.frozen_owner_name.trim() }
+            : {}),
+          ...(Array.isArray(v.exited_withdrawal_ids) &&
+          v.exited_withdrawal_ids.every((id): id is string => typeof id === "string")
+            ? { exited_withdrawal_ids: v.exited_withdrawal_ids }
+            : {}),
+          ...(typeof v.original_frozen_accrued === "number" &&
+          Number.isFinite(v.original_frozen_accrued)
+            ? { original_frozen_accrued: v.original_frozen_accrued }
+            : {}),
+          ...(typeof v.transferred_to_reinvest === "number" &&
+          Number.isFinite(v.transferred_to_reinvest)
+            ? { transferred_to_reinvest: v.transferred_to_reinvest }
+            : {}),
+          ...(typeof v.settled_at === "string" ? { settled_at: v.settled_at } : {}),
         };
       }
     }

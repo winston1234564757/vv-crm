@@ -535,10 +535,11 @@ export async function getDashboardMoney(
   const month = sliceMoney(monthRange.start, monthRange.end);
 
   const net = (s: { profit: ProfitResult; expenses: number }) => s.profit.profit - s.expenses;
+  const liveShareRate = (ownersRes.data?.length ?? 0) === 1 ? 1 : PARTNER_SHARE;
   const partnerShare = {
-    today: { net: net(today), share: Math.round(net(today) * PARTNER_SHARE) },
-    week: { net: net(week), share: Math.round(net(week) * PARTNER_SHARE) },
-    month: { net: net(month), share: Math.round(net(month) * PARTNER_SHARE) },
+    today: { net: net(today), share: Math.round(net(today) * liveShareRate) },
+    week: { net: net(week), share: Math.round(net(week) * liveShareRate) },
+    month: { net: net(month), share: Math.round(net(month) * liveShareRate) },
   };
 
   // Денний ряд по всьому вікну — з нього живе леджер. Дні до епохи в датасет
@@ -1065,11 +1066,25 @@ function buildLedger(input: {
     registerMap.set(r.id, r.name);
   }
 
+  const freeze = input.ownerFreeze;
+  const hasLiveFrozenOwner =
+    !!freeze && input.owners.some((o) => o.id === freeze.frozen_owner_id);
+  const hasExitedFrozenOwner =
+    !!freeze?.exited && !hasLiveFrozenOwner;
+  const hasFrozenOwner = hasLiveFrozenOwner || hasExitedFrozenOwner;
+  const exitedWithdrawalIds = new Set(
+    hasExitedFrozenOwner ? freeze?.exited_withdrawal_ids ?? [] : [],
+  );
+
   const withdrawnBy = new Map<string, number>();
   let fromSafeTotal = 0;
   let advances = 0;
   for (const t of input.withdrawals) {
-    const key = t.created_by ?? "unknown";
+    const isExitedOwnerTx =
+      hasExitedFrozenOwner && exitedWithdrawalIds.has(t.id);
+    const key = isExitedOwnerTx
+      ? freeze!.frozen_owner_id
+      : (t.created_by ?? "unknown");
     withdrawnBy.set(key, (withdrawnBy.get(key) ?? 0) + t.amount);
     if (isAdvance(t)) advances += t.amount;
     else fromSafeTotal += t.amount;
@@ -1081,15 +1096,15 @@ function buildLedger(input: {
   // `fromSafeTotal` зростає на ту саму суму — тож база не стрибає.
   const accrualBase =
     input.safeBalance + fromSafeTotal + input.businessExpensesFromSafe + input.profitFund;
-  const accruedPerOwner = Math.round(accrualBase * PARTNER_SHARE);
+  const accruedPerOwner =
+    !hasFrozenOwner && input.owners.length === 1
+      ? accrualBase
+      : Math.round(accrualBase * PARTNER_SHARE);
 
-  const freeze = input.ownerFreeze;
-  const hasFrozenOwner =
-    !!freeze && input.owners.some((o) => o.id === freeze.frozen_owner_id);
   const frozenOwnerAccrued = hasFrozenOwner
-    ? Math.min(freeze.frozen_accrued, accruedPerOwner)
+    ? Math.min(freeze!.frozen_accrued, accrualBase)
     : 0;
-  const activeOwnersCount = hasFrozenOwner
+  const activeOwnersCount = hasLiveFrozenOwner
     ? Math.max(1, input.owners.length - 1)
     : Math.max(1, input.owners.length);
   const activePool = hasFrozenOwner ? accrualBase - frozenOwnerAccrued : accrualBase;
@@ -1100,7 +1115,7 @@ function buildLedger(input: {
   const owners: OwnerShare[] = input.owners
     .map((o) => {
       const withdrawn = withdrawnBy.get(o.id) ?? 0;
-      const isFrozen = hasFrozenOwner && o.id === freeze.frozen_owner_id;
+      const isFrozen = hasLiveFrozenOwner && o.id === freeze!.frozen_owner_id;
       const accrued = isFrozen
         ? frozenOwnerAccrued
         : hasFrozenOwner
@@ -1123,6 +1138,9 @@ function buildLedger(input: {
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((t) => {
       const advance = isAdvance(t);
+      const isExitedOwnerTx =
+        hasExitedFrozenOwner && exitedWithdrawalIds.has(t.id);
+      const exitedOwnerLabel = freeze?.frozen_owner_name ?? "Колишній власник";
       let sourceName = "Невідоме джерело";
       let sourceType: "safe" | "cash_register" | "unknown" = "unknown";
 
@@ -1148,9 +1166,9 @@ function buildLedger(input: {
         id: t.id,
         at: t.created_at,
         amount: t.amount,
-        ownerName: nameOf(t.created_by),
-        ownerId: t.created_by,
-        isMe: t.created_by === input.userId,
+        ownerName: isExitedOwnerTx ? exitedOwnerLabel : nameOf(t.created_by),
+        ownerId: isExitedOwnerTx ? freeze!.frozen_owner_id : t.created_by,
+        isMe: isExitedOwnerTx ? false : t.created_by === input.userId,
         isAdvance: advance,
         sourceName,
         sourceType,

@@ -84,10 +84,10 @@ export function ShareCard({
             </div>
             <div className="min-w-0">
               <span className="block truncate text-[10px] sm:text-[11px] text-muted">
-                {hasFrozen && mine ? "Твоє нарахування" : "Кожному (50%)"}
+                {hasFrozen || ledger.owners.length === 1 ? "Твоє нарахування" : "Кожному (50%)"}
               </span>
               <span className="mt-0.5 block font-semibold tabular text-ink">
-                {uah(hasFrozen && mine ? mine.accrued : ledger.accruedPerOwner)}
+                {uah((hasFrozen || ledger.owners.length === 1) && mine ? mine.accrued : ledger.accruedPerOwner)}
               </span>
             </div>
             <div className="min-w-0 text-right">
