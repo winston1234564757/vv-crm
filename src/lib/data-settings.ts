@@ -84,6 +84,8 @@ export interface OwnerAccrualFreeze {
   original_frozen_accrued?: number;
   transferred_to_reinvest?: number;
   settled_at?: string;
+  /** Baseline offset subtracted from accrualBase to reset historical accrued balance cleanly to zero. */
+  accrual_reset_offset?: number;
 }
 
 export interface ParsedSettings {
@@ -368,6 +370,11 @@ export async function getSettings(): Promise<ParsedSettings> {
             ? { transferred_to_reinvest: v.transferred_to_reinvest }
             : {}),
           ...(typeof v.settled_at === "string" ? { settled_at: v.settled_at } : {}),
+          ...(typeof v.accrual_reset_offset === "number" &&
+          Number.isFinite(v.accrual_reset_offset) &&
+          v.accrual_reset_offset >= 0
+            ? { accrual_reset_offset: v.accrual_reset_offset }
+            : {}),
         };
       }
     }

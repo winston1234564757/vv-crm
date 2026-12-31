@@ -1092,10 +1092,16 @@ function buildLedger(input: {
 
   // Зберігаємо історичну базу сейфа ЧП (`safeBalance + fromSafeTotal + businessExpensesFromSafe`)
   // і додаємо поточний `finance_profit_fund` (авторозподіл із продажів і ремонтів).
-  // При знятті через `withdrawOwnerShareAction` `profitFund` зменшується, а
-  // `fromSafeTotal` зростає на ту саму суму — тож база не стрибає.
+  // Якщо було виконано обнулення нарахувань, `accrual_reset_offset` знімає старий
+  // негрошовий залишок (`businessExpensesFromSafe − advances`), щоб `available`
+  // стартував чесно з 0 ₴ і збігався з `finance_profit_fund` 1:1.
+  const accrualResetOffset = Math.max(0, Math.round(freeze?.accrual_reset_offset ?? 0));
   const accrualBase =
-    input.safeBalance + fromSafeTotal + input.businessExpensesFromSafe + input.profitFund;
+    input.safeBalance +
+    fromSafeTotal +
+    input.businessExpensesFromSafe +
+    input.profitFund -
+    accrualResetOffset;
   const accruedPerOwner =
     !hasFrozenOwner && input.owners.length === 1
       ? accrualBase

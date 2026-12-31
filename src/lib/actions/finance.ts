@@ -274,7 +274,7 @@ export async function deleteTransactionAction(transactionId: string): Promise<Ac
     // 1. Отримуємо транзакцію до видалення для перевірки спец-типів
     const { data: tx } = await supabase
       .from("transactions")
-      .select("amount, reference_type, description")
+      .select("amount, reference_type, description, from_type, to_type")
       .eq("id", transactionId)
       .maybeSingle();
 
@@ -285,40 +285,65 @@ export async function deleteTransactionAction(transactionId: string): Promise<Ac
 
     if (rpcError) throw rpcError;
 
-    // 3. Синхронізуємо віртуальні фонди в settings
-    if (tx && tx.reference_type === "expense") {
-      // При видаленні операційної витрати кошти повернулися в касу — повертаємо їх і в Операційний рахунок
-      await deductReinvestFund(-Number(tx.amount));
-    } else if (tx && tx.reference_type === "distribution") {
-      const adminSupabase = (await import("@/lib/supabase/admin")).createAdminClient();
-      if (tx.description?.includes("Вилучення чистого прибутку")) {
-        // Повертаємо вилучений прибуток у фонд прибутку
-        const { data: sProfit } = await adminSupabase
-          .from("settings")
-          .select("value")
-          .eq("key", "finance_profit_fund")
-          .maybeSingle();
-        const cur = typeof sProfit?.value === "object" && sProfit.value !== null && "amount" in sProfit.value
-          ? Number(sProfit.value.amount) || 0 : 0;
-        await adminSupabase
-          .from("settings")
-          .upsert({ key: "finance_profit_fund", value: { amount: cur + Number(tx.amount) } }, { onConflict: "key" });
-      } else {
-        // Спробуємо розпарсити розподіл: "Реінвест +X ₴, Прибуток +Y ₴"
-        const m = tx.description?.match(/Реінвест \+(\d+(?:\.\d+)?) ₴, Прибуток \+(\d+(?:\.\d+)?) ₴/);
-        if (m) {
-          const revAmount = Number(m[1]) || 0;
-          const profAmount = Number(m[2]) || 0;
-          const [{ data: sR }, { data: sP }] = await Promise.all([
-            adminSupabase.from("settings").select("value").eq("key", "finance_reinvest_fund").maybeSingle(),
-            adminSupabase.from("settings").select("value").eq("key", "finance_profit_fund").maybeSingle(),
-          ]);
-          const curR = typeof sR?.value === "object" && sR.value !== null && "amount" in sR.value ? Number(sR.value.amount) || 0 : 0;
-          const curP = typeof sP?.value === "object" && sP.value !== null && "amount" in sP.value ? Number(sP.value.amount) || 0 : 0;
-          await Promise.all([
-            adminSupabase.from("settings").upsert({ key: "finance_reinvest_fund", value: { amount: curR - revAmount } }, { onConflict: "key" }),
-            adminSupabase.from("settings").upsert({ key: "finance_profit_fund", value: { amount: curP - profAmount } }, { onConflict: "key" }),
-          ]);
+    // 3. Синхронізуємо віртуальні фонди в settings, щоб сума фондів лишалась 1:1 з касами.
+    const txAmount = Number(tx?.amount ?? 0);
+    if (tx && txAmount !== 0) {
+      if (tx.reference_type === "expense") {
+        // При видаленні операційної витрати кошти повернулися в касу — повертаємо їх і в Операційний рахунок
+        if (tx.from_type === "cash_register") {
+          await deductReinvestFund(-txAmount);
+        }
+      } else if (
+        tx.reference_type &&
+        ["inventory", "device", "part", "accessory", "purchase"].includes(tx.reference_type)
+      ) {
+        // Видалення закупівлі повертає гроші в касу (+), а видалення повернення постачальнику — списує з каси (−).
+        if (tx.from_type === "cash_register" && tx.to_type !== "cash_register") {
+          await deductReinvestFund(-txAmount);
+        } else if (tx.to_type === "cash_register" && tx.from_type !== "cash_register") {
+          await deductReinvestFund(txAmount);
+        }
+      } else if (
+        tx.reference_type &&
+        ["sale", "repair_payment"].includes(tx.reference_type)
+      ) {
+        // Видалення надходження знімає його з каси (відкат фондів), видалення повернення клієнту — повертає в касу.
+        if (tx.to_type === "cash_register" && tx.from_type !== "cash_register") {
+          await reverseCashIncome({ amount: Math.abs(txAmount), costPrice: 0 });
+        } else if (tx.from_type === "cash_register" && tx.to_type !== "cash_register") {
+          await allocateCashIncome({ amount: Math.abs(txAmount), costPrice: 0 });
+        }
+      } else if (tx.reference_type === "distribution") {
+        const adminSupabase = (await import("@/lib/supabase/admin")).createAdminClient();
+        if (tx.description?.includes("Вилучення чистого прибутку")) {
+          // Повертаємо вилучений прибуток у фонд прибутку
+          const { data: sProfit } = await adminSupabase
+            .from("settings")
+            .select("value")
+            .eq("key", "finance_profit_fund")
+            .maybeSingle();
+          const cur = typeof sProfit?.value === "object" && sProfit.value !== null && "amount" in sProfit.value
+            ? Number(sProfit.value.amount) || 0 : 0;
+          await adminSupabase
+            .from("settings")
+            .upsert({ key: "finance_profit_fund", value: { amount: cur + txAmount } }, { onConflict: "key" });
+        } else {
+          // Спробуємо розпарсити розподіл: "Реінвест +X ₴, Прибуток +Y ₴"
+          const m = tx.description?.match(/Реінвест \+(\d+(?:\.\d+)?) ₴, Прибуток \+(\d+(?:\.\d+)?) ₴/);
+          if (m) {
+            const revAmount = Number(m[1]) || 0;
+            const profAmount = Number(m[2]) || 0;
+            const [{ data: sR }, { data: sP }] = await Promise.all([
+              adminSupabase.from("settings").select("value").eq("key", "finance_reinvest_fund").maybeSingle(),
+              adminSupabase.from("settings").select("value").eq("key", "finance_profit_fund").maybeSingle(),
+            ]);
+            const curR = typeof sR?.value === "object" && sR.value !== null && "amount" in sR.value ? Number(sR.value.amount) || 0 : 0;
+            const curP = typeof sP?.value === "object" && sP.value !== null && "amount" in sP.value ? Number(sP.value.amount) || 0 : 0;
+            await Promise.all([
+              adminSupabase.from("settings").upsert({ key: "finance_reinvest_fund", value: { amount: curR - revAmount } }, { onConflict: "key" }),
+              adminSupabase.from("settings").upsert({ key: "finance_profit_fund", value: { amount: curP - profAmount } }, { onConflict: "key" }),
+            ]);
+          }
         }
       }
     }
