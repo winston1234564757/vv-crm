@@ -8,6 +8,14 @@ import {areaNames,type Plan} from '@/lib/life/domain/plan';
 import {addDaysIso} from '@/lib/life/domain/recurrence';
 import {formatMinor} from '@/lib/life/domain/money';
 import {singleExpense,type JournalExpenses} from '@/lib/life/domain/journal';
+import {Measurements} from './Measurements';
+import {MealLog} from './MealLog';
+import {KitchenPanel,CookingTimer} from './Kitchen';
+import {Capsules} from './Capsules';
+import {WorkTime,workLabel} from './WorkTime';
+import type {WorkValue} from '@/lib/life/services/work-value';
+import {blankDetails,cardKinds,phases} from '@/lib/life/domain/journal';
+import {JournalMedia} from './JournalMedia';
 import {areaKinds,entryNames,journalSchema,unit,costKinds,isAction,periodData,shoppingRows,type Area,type Entry,type Kind} from '@/lib/life/domain/journal';
 import {JournalEditor,areas,kinds} from './JournalEditor';
 import s from './journal.module.css';
@@ -17,6 +25,7 @@ const views={list:'Огляд',shopping:'Покупки',history:'Мій шля�
 export type Section=keyof typeof sections;
 type View=keyof typeof views;
 type Props={
+  work?:WorkValue|null;
   expenses?:JournalExpenses|null;
   initial:{area?:string;view?:string;entry?:string;add?:string};section:Section;today:string;
   body:Plan;revision:number;tasks:{id:string;title:string;project_id:string|null;status:string;done:string}[];
@@ -28,7 +37,7 @@ const dueFirst=(a:Entry,b:Entry)=>(a.due||'9999').localeCompare(b.due||'9999');
 function blank(area:Area,kind:Kind,day:string):Entry{
   return {area,kind,day,id:'',title:'',text:'',due:'',completed:'',archived:false};
 }
-export function Journal({section,body,revision,today,initial,tasks,projects,expenses={}}:Props){
+export function Journal({section,body,revision,today,initial,tasks,projects,work,expenses={}}:Props){
   const scope=areas.find(a=>a===initial.area);
   const first=scope??'personal';
   const add=kinds(first).find(k=>k===initial.add);
@@ -41,6 +50,9 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   const [archived,archive]=useState(false);
   const [type,chooseType]=useState('');
   const [days,period]=useState(7);
+  const [interval,range]=useState<'day'|'month'|'year'|'all'>('all');
+  const [anchor,move]=useState(today);
+  const [skipped,skip]=useState(false);
   const [project,assign]=useState('');
   const [portions,scale]=useState('');
   const [remove,confirm]=useState(false);
@@ -58,7 +70,9 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   const word=filter.trim().toLocaleLowerCase('uk');
   const matches=(text:string)=>text.toLocaleLowerCase('uk').includes(word);
   const list=entries.filter(e=>{
-    if(e.archived!==archived||type&&e.kind!==type||!matches([e.title,e.text,areaNames[e.area],entryNames[e.kind],e.ingredients?.map(i=>i.name).join(' ')].join(' ')))return false;
+    if(view==='history'&&interval!=='all'&&!e.day.startsWith(anchor.slice(0,interval==='year'?4:interval==='month'?7:10)))return false;
+    if(e.archived!==archived||type&&e.kind!==type||!matches([e.title,e.text,areaNames[e.area],entryNames[e.kind],e.ingredients?.map(i=>i.name).join(' '),
+      e.detail?.link,e.detail?.details,e.detail?.result,e.detail?.outcome,entries.find(x=>x.id===e.detail?.card)?.title].join(' ')))return false;
     if(section==='inbox')return unanswered(e);
     if(section==='notes')return ['note','thought','diary','win','experiment'].includes(e.kind);
     if(view==='shopping')return e.kind==='buy';
@@ -68,11 +82,14 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   const other=section==='search'&&word&&!archived&&!type?[
     ...tasks.map(t=>({name:t.title,label:'Задача',href:'/life/tasks/'+t.id})),
     ...projects.map(p=>({name:p.name,label:'Проєкт',href:'/life/plans#project-'+p.id})),
+    ...(body.projectLog??[]).filter(e=>projects.some(p=>p.id===e.project)).map(e=>({name:e.text,label:'Історія проєкту',href:'/life/plans#project-'+e.project})),
     ...body.items.filter(i=>!i.archived).map(i=>({name:i.title,label:i.kind==='goal'?'Ціль':'Мрія',href:'/life/plans'})),
     ...body.habits.map(h=>({name:h.title,label:'Звичка',href:'/life/habits?area='+(h.area??'personal')})),
     ...areas.map(a=>({name:areaNames[a],label:'Сфера',href:'/life/areas?area='+a})),
   ].filter(item=>matches(item.name)):[];
   const item=entries.find(e=>e.id===selected);
+  const parent=entries.find(e=>e.id===item?.detail?.card);
+  const related=item?entries.filter(e=>e.detail?.card===item.id).sort(byDay):[];
   const linked=item&&links.get(item.id);
   const base=hub&&view==='shopping'?'home':first;
   const defaultKind=section==='inbox'?'thought':section==='notes'?'note':view==='shopping'?'buy':scope?areaKinds[base][0]:'diary';
@@ -82,13 +99,13 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   function show(id:string){
     select(id);assign('');scale('');confirm(false);notice('');fail('');
   }
-  function save(rows:Entry[],id='',success='Збережено'){
+  function save(rows:Entry[],id='',success='Збережено',changes:Partial<Plan>={}){
     const result=journalSchema.safeParse(rows);
     if(!result.success)return fail('Перевір поля. Журнал вміщує 300 записів разом з архівом.');
     fail('');notice('');
     start(async()=>{
       try{
-        const problem=await writePlan(revision,{...body,journal:result.data});
+        const problem=await writePlan(revision,{...body,...changes,journal:result.data});
         if(problem)return fail(problem);
         edit(null);show(id);notice(success);
       }catch{fail('Немає підтвердження. Онови сторінку перед повтором.');}
@@ -96,6 +113,16 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   }
   function update(row:Entry,id=''){
     save(entries.some(e=>e.id===row.id)?entries.map(e=>e.id===row.id?row:e):[row,...entries],id);
+  }
+  function promote(row:Entry,goal:boolean){
+    const incubator=body.incubator??{limit:3,ideas:[]};
+    const journal=entries.map(e=>e.id!==row.id?e:{...e,kind:'note' as const,
+      detail:goal?{...(e.detail??blankDetails),goal:e.id}:e.detail});
+    if(goal)save(journal,row.id,'Створено ціль. Текст збережено в нотатках.',{items:[...body.items,
+      {id:row.id,kind:'goal',title:row.title,description:row.text,date:row.due,parent:'',projects:[],
+       target:0,current:0,unit:'',done:false,archived:false}]});
+    else save(journal,row.id,'Додано в інкубатор. Текст збережено в нотатках.',{
+      incubator:{...incubator,ideas:[...incubator.ideas,{id:row.id,name:row.title,reviewAt:0}]}});
   }
   function convert(row:Entry){
     start(async()=>{
@@ -114,6 +141,8 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
   const existing=item&&shopping.filter(e=>e.source===item.id);
   const current=scope&&body.visions?.find(v=>v.area===scope);
   const pendingInbox=active.filter(unanswered).length;
+  const memory=scoped.find(e=>e.day===today&&e.kind!=='thought'&&e.kind!=='diary');
+  const question=memory?'Що варто запам’ятати про «'+memory.title+'»?':'Що хочеш запам’ятати з цього дня?';
   return <div className={s.root}>
     <header className={s.line}>
       <h1>{scope&&hub?areaNames[scope]:sections[section]}</h1>
@@ -121,7 +150,8 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
       {!draft&&section!=='search'&&<button disabled={pending} className={s.primary} onClick={()=>{show('');edit(blank(base,defaultKind,today));}}><Plus size={18}/>{entryNames[defaultKind]}</button>}
     </header>
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-    {draft?<JournalEditor entry={draft} today={today} busy={pending} save={e=>update(e)} close={()=>{edit(null);fail('');}}/>:<>
+    {draft?<JournalEditor entry={draft} today={today} busy={pending} projects={projects} entries={entries}
+      goals={body.items.filter(a=>a.kind==='goal')} save={e=>update(e,e.id)} close={()=>{edit(null);fail('');}}/>:<>
       {hub&&<nav className={s.tabs} aria-label="Журнал">
         {(Object.keys(views) as View[]).map(v=><Link aria-current={v===view?'page':undefined} key={v} href={'/life/areas?view='+v+(v==='shopping'?'':scopeUrl)}>{views[v]}{v==='shopping'&&shopping.length?' · '+shopping.length:''}</Link>)}
       </nav>}
@@ -131,14 +161,54 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
       </div>}
       <div className={s.layout}>
         <div className={s.stack}>
+          {hub&&scope==='health'&&view==='list'&&!item&&<Measurements body={body} revision={revision} today={today}/>}
+          {hub&&scope==='money'&&view==='list'&&!item&&<WorkTime key={revision} today={today} body={body} work={work} busy={pending}
+            apply={workTime=>save(entries,'','Робочий час оновлено',{workTime})}/>}
+          {hub&&(scope==='kitchen'||scope==='home')&&view==='list'&&!item&&
+            <KitchenPanel body={body} today={today} busy={pending} home={scope==='home'} edit={edit} show={show}
+              apply={(kitchen,rows,msg)=>save([...rows,...entries],'',msg,{kitchen})}/>}
+          {hub&&(scope==='health'||scope==='kitchen')&&view==='list'&&!item&&<MealLog body={body} revision={revision} today={today}/>}
           {item&&<fieldset disabled={pending} className={s.paper}>
             <div className={s.line}><span>{areaNames[item.area]} · {entryNames[item.kind]} · {date(item.day)}</span>
               <button aria-label="Закрити запис" onClick={()=>show('')}><X size={19}/></button></div>
             <h2>{item.title}</h2>
+            {work?.cost[item.id]!=null&&<Link href="/life/areas?area=money">≈ {workLabel(work.cost[item.id])} роботи за ставкою цього місяця ↗</Link>}
+            {item.kind==='wish'&&work?.cost[item.id]==null&&<Link href="/life/areas?area=money">Ціна в годинах · налаштувати ↗</Link>}
             {item.text&&<p className={s.text}>{item.text}</p>}
+            {item.kind==='diary'&&entries.filter(e=>e.id===item.source||e.kind==='diary'&&e.source===item.id).map(e=>
+              <button key={e.id} onClick={()=>show(e.id)}>{date(e.day)} · {e.title}</button>)}
+            {parent&&<button onClick={()=>show(parent.id)}>← {parent.title}</button>}
+            {item.detail&&<>
+              {item.detail.details&&<p>{item.detail.details}</p>}
+              {item.detail.phase!=='plan'&&<p>Етап · {phases[item.detail.phase]}</p>}
+              {item.detail.outcome&&<p>Очікування · {item.detail.outcome}</p>}
+              {item.detail.result&&<p>Результат · {item.detail.result}</p>}
+              {item.detail.link&&<a href={item.detail.link} rel="noreferrer" target="_blank">Відкрити посилання ↗</a>}
+              {item.detail.project&&<Link href={'/life/plans#project-'+item.detail.project}>Пов’язаний проєкт ↗</Link>}
+              {item.detail.goal&&<Link href={'/life/plans#aim-'+item.detail.goal}>Перейти до цілі ↗</Link>}
+              {item.detail.reserve&&!item.archived&&(!paid||paid.voided)&&<Link href="/life/finance">Заплановано в бюджеті ↗</Link>}
+            </>}
+            {cardKinds.includes(item.kind)&&<>
+              {!item.archived&&<div className={s.line}>
+                {[...areaKinds[item.area].filter(k=>!cardKinds.includes(k)),'note' as const].map(k=>
+                  <button key={k} onClick={()=>edit({...blank(item.area,k,today),detail:{...blankDetails,card:item.id}})}>+ {entryNames[k]}</button>)}
+              </div>}
+              <h3>Історія · {related.length}</h3>
+              {related.map(e=><button className={s.row} key={e.id} onClick={()=>show(e.id)}>
+                <span><b>{e.title}</b><small>{entryNames[e.kind]} · {date(e.due||e.day)}{e.archived?' · архів':''}{e.completed?' · виконано':''}</small></span>
+                {expenses?.[e.id]&&!expenses[e.id].voided?<span>Сплачено · {formatMinor(expenses[e.id].amount)}</span>:
+                  e.estimate?<span>Оцінка · {formatMinor(e.estimate)}</span>:null}
+              </button>)}
+            </>}
+            <JournalMedia key={item.id} entry={item.id}/>
+            {item.kind==='recipe'&&!item.archived&&<CookingTimer key={item.id} recipe={item}/>}
+            {item.kind==='recipe'&&!item.archived&&<MealLog key={item.id+'-meal'} body={body} revision={revision} today={today} recipe={item}/>}
             {item.due&&<p>Термін {date(item.due)}</p>}
             {item.value&&<p>{item.value} {unit[item.kind]}</p>}
             {item.estimate&&<p>Орієнтовно {formatMinor(item.estimate)}</p>}
+            {item.expenseProject&&<Link href={'/life/plans#project-'+item.expenseProject}>
+              Проєкт витрати · {projects.find(p=>p.id===item.expenseProject)?.name??'Попередній проєкт'} <ArrowUpRight size={17}/>
+            </Link>}
             {paid && <p>{paid.voided?'Операцію змінено або скасовано. Перевір історію фінансів.':
               'Записано витрату · '+formatMinor(paid.amount)+' · '+date(paid.day)}</p>}
             {unknown && <p>Не вдалося звірити оплату. Онови сторінку перед записом витрати.</p>}
@@ -153,6 +223,12 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
               <div className={s.line}>
                 {isAction(item)&&!linked&&<button className={s.primary} onClick={()=>update({...item,completed:item.completed?'':today})}>{item.completed?'Повернути в роботу':'Виконано'}</button>}
                 {item.kind==='thought'&&<button onClick={()=>update({...item,kind:'note'})}>У нотатки</button>}
+                {['thought','later','idea'].includes(item.kind)&&<>
+                  {!body.items.some(i=>i.id===item.id)&&<button disabled={body.items.length>=300} onClick={()=>promote(item,true)}>Створити ціль і зберегти нотатку</button>}
+                  {!body.incubator?.ideas.some(i=>i.id===item.id)&&!projects.some(p=>p.id===item.id)&&
+                    <button disabled={(body.incubator?.ideas.length??0)>=100} onClick={()=>promote(item,false)}>В інкубатор проєктів</button>}
+                </>}
+                {body.incubator?.ideas.some(i=>i.id===item.id)&&<Link href="/life/plans">До інкубатора ↗</Link>}
                 {costs&&!paid&&!unknown&&<Link href={'/life/finance#entry-'+item.id}>Записати витрату <ArrowUpRight size={16}/></Link>}
                 <button onClick={()=>edit(item)}>Редагувати</button>
               </div>
@@ -164,10 +240,28 @@ export function Journal({section,body,revision,today,initial,tasks,projects,expe
             </>}
             <div className={s.line}>
               <button onClick={()=>update({...item,archived:!item.archived})}>{item.archived?<Undo2 size={16}/>:<Archive size={16}/>}{item.archived?'Відновити':'В архів'}</button>
-              {item.archived&&<button onClick={()=>remove?save(entries.filter(e=>e!==item),'','Запис видалено'):confirm(true)}>{remove?'Підтверджую видалення запису':'Видалити'}</button>}
+              {item.archived&&<button disabled={!!related.length} onClick={()=>remove?save(entries.filter(e=>e!==item),'','Запис видалено'):confirm(true)}>{remove?'Підтверджую видалення запису':'Видалити'}</button>}
+              {item.archived&&related.length>0&&<small>Перед видаленням від’єднай пов’язані записи.</small>}
             </div>
-            {remove&&<small>Цю дію не скасувати. Задачі та операції збережуться окремо.</small>}
+            {remove&&<small>Запис, вкладення і зв’язок із проєктом буде видалено. Задачі та операції збережуться окремо.</small>}
           </fieldset>}
+          {!item&&view==='history'&&<section className={s.paper}>
+            <h2>Спогади</h2>
+            <div className={s.line}>
+              <label>Період<select value={interval} onChange={e=>range(e.target.value as typeof interval)}>
+                <option value="all">Весь час</option><option value="year">Рік</option><option value="month">Місяць</option><option value="day">День</option>
+              </select></label>
+              {interval!=='all'&&<label>Дата в періоді<input type="date" max={today} value={anchor} onChange={e=>{if(e.target.value)move(e.target.value);}}/></label>}
+            </div>
+            <p>Днів із записами · {new Set(rows.map(e=>e.day)).size} · Досягнень · {rows.filter(e=>e.kind==='win').length} · Подій · {rows.length}</p>
+            {!archived&&<Capsules body={body} today={today} busy={pending} apply={capsules=>save(entries,'','Капсули оновлено',{capsules})}/>}
+            {!archived&&scoped.filter(e=>e.day.slice(5)===today.slice(5)&&e.day<today).map(e=>
+              <div key={e.id} className={s.line}><button onClick={()=>show(e.id)}>Цього дня у {e.day.slice(0,4)} · {e.title}</button>
+                <button onClick={()=>edit({...blank(e.area,'diary',today),title:('Тоді й зараз · '+e.title).slice(0,140),source:e.id})}>Що змінилося?</button></div>)}
+            {!skipped&&!archived&&<><p>{question}</p>
+              <div className={s.line}><button onClick={()=>edit({...blank(memory?.area??first,'diary',today),source:memory?.id,title:memory?question.slice(0,140):''})}>Додати спогад</button>
+              <button onClick={()=>skip(true)}>Пропустити</button></div></>}
+          </section>}
           {view==='compare'&&<section className={s.paper}>
             <div className={s.line}><h2>Два періоди</h2><button onClick={()=>period(days===7?30:7)}>За {days===7?30:7} днів</button></div>
             <div className={s.compare}><span>Показник</span><small>{date(prev.start)}<br/>{date(prev.end)}</small><small>{date(now.start)}<br/>{date(now.end)}</small></div>

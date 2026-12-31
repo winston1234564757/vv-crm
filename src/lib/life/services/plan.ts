@@ -8,35 +8,17 @@ import {LifeApiError} from '../api/response';
 import {listProjects} from './projects';
 import {listTasks} from './tasks';
 import {preservePlanFields} from '../domain/plan';
-import {cache} from 'react';
-import {singleExpense, type JournalExpenses} from '../domain/journal';
-
-// Only confirmed transactions are facts. Never write amounts or payment flags into plan JSON.
-export async function journalExpenses(db:LifeSupabase, uid:string, body:ReturnType<typeof planSchema.parse>):Promise<JournalExpenses|null> {
-  const ids = (body.journal ?? []).filter(row=>singleExpense(row.kind)).map(row=>row.id);
-  const expenses: JournalExpenses = {};
-  try {
-    for (let offset=0; offset<ids.length; offset+=50) {
-      const {data,error}=await db.from('life_transactions').select('id,amount_minor,occurred_on,kind,deleted_at')
-        .eq('user_id',uid).in('id',ids.slice(offset,offset+50));
-      if (error || !data) return null;
-      for (const row of data) {
-        const voided = !!row.deleted_at || row.kind!=='expense';
-        expenses[row.id] = {voided, day: row.occurred_on, amount: voided ? 0 : Number(row.amount_minor)};
-      }
-    }
-    return expenses;
-  } catch {
-    return null;
-  }
-}
-
-// Request-scoped cache for the authenticated shell and the current page.
-export const planSnapshot = cache(async (db:LifeSupabase,uid:string) => {
-  const {data,error}=await db.from('life_plans').select('body,revision').eq('user_id',uid).maybeSingle();
-  if(error) throw error;
-  return {revision:data?.revision ?? 0,body:planSchema.parse(data?.body ?? emptyPlan)};
-});
+import {kitchenPreview} from '../domain/kitchen';
+import {workValue} from './work-value';
+import {basicLayouts} from '../domain/project-passport';
+import {journalExpenses} from './journal-snapshot';
+export {journalExpenses,planSnapshot} from './journal-snapshot';
+import {loadReserves} from './reserves';
+import {cardKinds} from '../domain/journal';
+import {projectCosts} from '../domain/project-costs';
+import {projectHistory} from '../domain/project-history';
+import {dayGuide} from '../domain/day-guide';
+import {activityReport} from '../domain/growth';
 
 async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
   const days=Array.from({length:7},(_,i)=>addDaysIso(date,i-6));
@@ -91,7 +73,20 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
   const available=spending?.data && spending.data.length===spending.count?
     body.limit-spending.data.reduce((sum,row)=>sum+Number(row.amount_minor),0):null;
   const [forecast,expenses]=await Promise.all([weather(clean.city),journalExpenses(db,uid,body)]);
-  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:forecast,completed,expenses};
+  const costs=projectCosts(projects,clean.journal??[],expenses);
+  const histories=projectHistory(projects,tasks,body.projectLog??[],date,zone);
+  const stopped=new Set(Object.keys(histories).filter(id=>histories[id].state!=='active'));
+  const [work,budget]=await Promise.all([
+    workValue(db,uid,date,body,expenses).catch(()=>null),
+    loadReserves(db,uid,date).catch(()=>null),
+  ]);
+  const payment=budget?.freeUntilNextMinor!=null?{
+    day:budget.nextPaymentDate,free:budget.freeUntilNextMinor,
+    overdue:[...budget.items,...budget.journalItems,...budget.calendar.commitments].filter(e=>e.date<date).length,
+  }:null;
+  const guide=dayGuide(clean,visible,date,zone,shop?.todayCount??null,stopped,Date.now(),available,payment);
+  const report=activityReport(clean,date,tasks,zone,history);
+  return {available,body:clean,sleepWeek:sleepWeek(history,date),revision:row.data?.revision??0,progress:progress(clean,visible),date,shop,weather:forecast,completed,expenses,projectCosts:costs,histories,guide,report,kitchenPreview:kitchenPreview(clean,date),work,basicLayouts};
 }
 export type DayPlan=Awaited<ReturnType<typeof loadPlan>>;
 
@@ -101,6 +96,8 @@ export async function savePlan(db:LifeSupabase,uid:string,input:unknown){
   const projects=new Set((await listProjects(db,uid)).map(p=>p.id));
   if(body.items.some(i=>i.projects.some(id=>!projects.has(id))))throw new LifeApiError('PROJECT_MISSING','Проєкт недоступний. Онови плани.',409);
   let history: Record<string, number> = {};
+  let previousLinks=new Map<string,string|undefined>();
+  const existingEvents=new Map<string,string>();
   if (revision > 0) {
     const previous = await db.from('life_plans').select('body,sleep_history')
       .eq('user_id', uid).eq('revision', revision).maybeSingle();
@@ -108,12 +105,29 @@ export async function savePlan(db:LifeSupabase,uid:string,input:unknown){
     if (!previous.data) throw new LifeApiError('STALE_PLAN','Плани змінилися на іншому пристрої. Онови й повтори зміни.',409);
     const stored = readStoredPlan(previous.data.body,previous.data.sleep_history);
     history = stored.history;
+    const previousSleep=new Map(stored.plan.measurements?.map(m=>[m.day,m.sleep]));
+    for(const m of submitted.measurements??[]){
+      if(m.sleep&&m.sleep!==previousSleep.get(m.day))history[m.day]=m.sleep;
+    }
+    for(const e of stored.plan.projectLog??[])existingEvents.set(e.id,JSON.stringify(e));
+    previousLinks=new Map(stored.plan.journal?.map(row=>[row.id,row.expenseProject]));
     body = preservePlanFields(body, stored.plan);
   }
+  const cards=new Map(body.journal?.filter(e=>cardKinds.includes(e.kind)).map(e=>[e.id,e.area]));
+  if(body.journal?.some(e=>e.detail?.card&&cards.get(e.detail.card)!==e.area))
+    throw new LifeApiError('CARD_MISSING','Спершу від’єднай записи від картки або вибери іншу картку в цій сфері.',409);
+  if(body.journal?.some(e=>e.expenseProject&&!projects.has(e.expenseProject)&&previousLinks.get(e.id)!==e.expenseProject))
+    throw new LifeApiError('PROJECT_MISSING','Проєкт витрати недоступний. Вибери інший проєкт.',409);
+  if(body.projectLog?.some(e=>existingEvents.get(e.id)!==JSON.stringify(e)&&
+    (!projects.has(e.project)||(e.dependency&&!projects.has(e.dependency)))))
+    throw new LifeApiError('PROJECT_MISSING','Проєкт або залежність більше недоступні.',409);
+  if(revision===0)for(const m of body.measurements??[])if(m.sleep)history[m.day]=m.sleep;
   const row={body,sleep_history:updateSleepHistory(history,body),revision:revision+1,updated_at:new Date().toISOString()};
   const query=revision===0?db.from('life_plans').insert({...row,user_id:uid}):
     db.from('life_plans').update(row).eq('user_id',uid).eq('revision',revision);
   const {data,error}=await query.select('revision').maybeSingle();
+  if(error?.code==='23514'&&Buffer.byteLength(JSON.stringify(body),'utf8')>400000)
+    throw new LifeApiError('PLAN_SIZE','У плані забагато даних. Збережи потрібні матеріали окремо та скороти обсяг записів.',413);
   if(error&&error.code!=='23505')throw error;
   if(!data)throw new LifeApiError('STALE_PLAN','Плани змінилися на іншому пристрої. Онови й повтори зміни.',409);
   return data;

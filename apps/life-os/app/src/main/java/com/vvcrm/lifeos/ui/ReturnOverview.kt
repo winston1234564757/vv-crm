@@ -46,7 +46,7 @@ internal fun ReturnOverview(
             return@LaunchedEffect
         }
         loading = true
-        payments = (vm.budget() as? ApiResult.Success)?.value?.items?.filter { it.date == date }
+            payments = (vm.budget() as? ApiResult.Success)?.value?.let { it.items+it.journalItems+it.calendar?.commitments.orEmpty() }?.filter { it.date == date }
         loading = false
     }
 
@@ -61,6 +61,15 @@ internal fun ReturnOverview(
             )
 
             Text("Короткий огляд дня", style = MaterialTheme.typography.titleMedium)
+            val current=state.plan
+            val guide=current?.guide
+            if(current!=null&&guide!=null&&current.date==date&&!state.offline){
+                Text("Можна повернутися з однієї дії. Терміни й платежі залишаться без змін.")
+                if(guide.selection.mode!="light")OutlinedButton({
+                    val choice=guide.selection.copy(mode="light",appliedAt=System.currentTimeMillis(),busyMinutes=0)
+                    vm.savePlan(current.revision,current.body.copy(dayChoices=(listOf(choice)+current.body.dayChoices).take(366)))
+                },enabled=!state.saving&&!state.loading){Text("Легший план на сьогодні")}
+            }
             if (primary != null) {
                 val label = if (previous != null) "Попередня справа" else "Наступна справа"
                 OutlinedButton({ openTask(primary.id) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

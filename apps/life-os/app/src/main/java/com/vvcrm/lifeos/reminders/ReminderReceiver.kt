@@ -15,6 +15,9 @@ import androidx.core.content.ContextCompat
 import com.vvcrm.lifeos.MainActivity
 import com.vvcrm.lifeos.R
 import com.vvcrm.lifeos.security.DeviceAppLock
+import com.vvcrm.lifeos.system.DeviceActions
+import com.vvcrm.lifeos.system.LifeDestination
+import com.vvcrm.lifeos.system.LifeShortcutIntents
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -56,13 +59,20 @@ class ReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(safeTitle)
             .build()
+        val quiet=DeviceActions.silent(context)
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
+            .setSilent(quiet)
+            .setOnlyAlertOnce(true)
+            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_life_quick_access,"Відкрити",contentIntent)
+                .setAuthenticationRequired(true).build())
+            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_life_quick_access,"Я застряг",
+                LifeShortcutIntents.pending(context,LifeDestination.Stuck)).setAuthenticationRequired(true).build())
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(if (DeviceAppLock.isEnabled(context)) safeTitle else title)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
             .setContentText(context.getString(R.string.reminder_default_text))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if(quiet)NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()

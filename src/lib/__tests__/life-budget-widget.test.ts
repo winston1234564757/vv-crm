@@ -3,6 +3,7 @@ import { loadReserves } from '../life/services/reserves';
 import { listAccountsWithBalances, listSinkingFundsWithProgress } from '../life/services/finance';
 
 vi.mock('../life/services/finance', () => ({
+  listRecurring: vi.fn(async()=>[]),
   listAccountsWithBalances: vi.fn(),
   listSinkingFundsWithProgress: vi.fn(),
 }));
@@ -11,10 +12,10 @@ afterEach(() => vi.useRealTimers());
 
 function budgetDb(items: unknown[]) {
   return {
-    from: () => ({
+    from: (table:string) => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: { body: { days: 2, items }, revision: 1 }, error: null }),
+          maybeSingle: async () => ({ data: table==='life_plans'?null:{ body: { days: 2, items }, revision: 1 }, error: null }),
         }),
       }),
     }),

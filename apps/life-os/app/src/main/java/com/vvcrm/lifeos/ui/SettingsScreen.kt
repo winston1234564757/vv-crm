@@ -137,6 +137,7 @@ internal fun SettingsScreen(
             FinancialWidgetSettingsCard(state.email)
         }
         QuickCapturePresetCard(state.wallet, capturePreferences)
+        com.vvcrm.lifeos.system.DeviceActionsCard()
         RhythmAction("Вийти", onLogout, Modifier.fillMaxWidth(), RhythmSection.Settings, enabled = !state.saving, secondary = true)
     }
 }

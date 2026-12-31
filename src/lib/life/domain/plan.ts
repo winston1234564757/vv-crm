@@ -2,7 +2,13 @@ import {z} from 'zod';
 import {isValidIsoDate} from './dates';
 import {addDaysIso} from './recurrence';
 import {purchaseKey} from './week';
-import {areaSchema as area,journalSchema} from './journal';
+import {projectLogSchema} from './project-history';
+import {tracks,reviewPrefs} from './growth';
+import {kitchenSchema} from './kitchen';
+import {dayRules} from './routines';
+import {layoutSchema} from './project-passport';
+import {choices,measurements} from './day-guide';
+import {areaSchema as area,journalSchema,singleExpense,cardKinds} from './journal';
 
 const id=z.string().uuid();
 const date=z.string().refine(s=>s===''||isValidIsoDate(s),'Невірна дата');
@@ -47,7 +53,33 @@ export function pendingIdeas(data: Incubator, projects: {id:string}[]) {
   const started = new Set(projects.map(p => p.id));
   return data.ideas.filter(i => !started.has(i.id)).sort((a,b)=>a.reviewAt-b.reviewAt);
 }
+const steps=z.array(z.enum(['areas','hours','goals','money','work','events','settings'])).max(7).refine(unique);
 export const planSchema=z.object({
+  capsules:z.array(z.object({
+    id,title,body:z.string().trim().min(1).max(3000),created:z.string().refine(isValidIsoDate),
+    on:date,goal:z.union([id,z.literal('')]),milestone:z.string().max(150),opened:date,
+  }).strict().refine(c=>c.on?(!c.goal&&c.on>c.created):!!c.goal))
+    .max(60).refine(list=>unique(list.map(c=>c.id))).optional(),
+  setup:steps.optional(),
+  workTime:z.array(z.object({
+    month:z.string().refine(s=>isValidIsoDate(s+'-01')),minutes:z.number().int().min(0).max(44640),
+    through:z.string().refine(isValidIsoDate),included:z.array(id).max(100).refine(unique),
+  }).strict().refine(w=>w.through.slice(0,7)===w.month&&w.minutes<=Number(w.through.slice(-2))*1440))
+    .max(120).refine(rows=>unique(rows.map(r=>r.month))).optional(),
+  skipped:steps.optional(),
+  tracks:tracks.optional(),
+  review:reviewPrefs.optional(),
+  kitchen:kitchenSchema.optional(),
+  rules:dayRules.optional(),
+  layouts:z.array(layoutSchema).max(20).refine(rows=>unique(rows.map(r=>r.id))).optional(),
+  meals:z.array(z.object({
+    id,recipe:z.union([id,z.literal('')]),day:z.string().refine(isValidIsoDate),
+    title:z.string().trim().min(1).max(140),tenths:z.number().int().min(1).max(1000),
+    kcal:z.number().int().min(0).max(50000).nullable(),protein:z.number().int().min(0).max(5000).nullable(),
+  }).strict()).max(1000).refine(rows=>unique(rows.map(e=>e.id))).optional(),
+  projectLog:projectLogSchema.optional(),
+  measurements:measurements.optional(),
+  dayChoices:choices.optional(),
   incubator:incubatorSchema.optional(),
   journal:journalSchema.optional(),
   visions:z.array(visionSchema).max(9).refine(rows=>unique(rows.map(row=>row.area))).optional(),
@@ -67,14 +99,38 @@ export const planSchema=z.object({
   limit:z.number().int().min(0).max(1e12),sleep:z.number().int().min(0).max(1440),night:date,
   habits:z.array(z.object({id,title,area:area.optional(),days:z.array(z.string().refine(isValidIsoDate)).max(366).refine(unique)})).max(20)
 }).strict().refine(b=>unique(b.items.map(i=>i.id))&&unique(b.habits.map(h=>h.id))
+  && unique([...(b.projectLog??[]),...(b.journal??[])].map(e=>e.id))
   && b.items.every(i=>i.kind==='dream'? !i.parent && !i.projects.length :
       !i.parent || b.items.some(p=>p.id===i.parent && p.kind==='dream')),'Перевір зв’язки цілей та мрій');
 export type Plan=z.infer<typeof planSchema>;
 
 export function preservePlanFields(input:Plan, previous:Plan):Plan {
+  const links=new Map(previous.journal?.map(row=>[row.id,row.expenseProject]));
+  const original=new Map(previous.journal?.map(row=>[row.id,row]));
   return {
     ...input,
-    journal:input.journal??previous.journal,
+    projectLog:input.projectLog??previous.projectLog,
+    tracks:input.tracks??previous.tracks,
+    review:input.review??previous.review,
+    kitchen:input.kitchen??previous.kitchen,
+    rules:input.rules??previous.rules,
+    layouts:input.layouts??previous.layouts,
+    capsules:input.capsules??previous.capsules,
+    setup:input.setup??previous.setup,
+    workTime:input.workTime??previous.workTime,
+    skipped:input.skipped??previous.skipped,
+    meals:input.meals??previous.meals,
+    measurements:input.measurements??previous.measurements,
+    dayChoices:input.dayChoices??previous.dayChoices,
+    journal:input.journal?.map(row=>{
+      const previousLink=links.get(row.id);
+      const old=original.get(row.id);
+      const detail=row.detail??(old?.kind===row.kind&&old.area===row.area?old.detail:undefined);
+      return {...row,cook:row.kind==='recipe'?row.cook??old?.cook:undefined,
+        ...(previousLink && row.expenseProject===undefined && singleExpense(row.kind)?{expenseProject:previousLink}:{}),
+        ...(detail?{detail:{...detail,card:cardKinds.includes(row.kind)?'':detail.card,
+          reserve:!!(detail.reserve&&row.estimate&&row.due&&singleExpense(row.kind))}}:{})};
+    })??previous.journal,
     incubator:input.incubator??previous.incubator,
     phoneWidgets: input.phoneWidgets ?? previous.phoneWidgets,
     rhythm: input.rhythm ?? previous.rhythm,

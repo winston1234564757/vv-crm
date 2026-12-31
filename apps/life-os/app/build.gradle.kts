@@ -19,14 +19,14 @@ val defaultLifeUrl = localProps.getProperty("LIFE_OS_URL")
 
 android {
     namespace = "com.vvcrm.lifeos"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.vvcrm.lifeos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.8.0"
+        versionCode = 16
+        versionName = "1.9.0"
 
         buildConfigField("String", "DEFAULT_LIFE_URL", "\"$defaultLifeUrl\"")
     }
@@ -64,6 +64,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

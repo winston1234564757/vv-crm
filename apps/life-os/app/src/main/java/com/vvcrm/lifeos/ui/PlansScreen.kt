@@ -148,6 +148,29 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
                         if (passport.metric.isNotBlank()) Text("Результат · ${passport.metric}")
                         if (passport.pauseReason.isNotBlank()) Text("Причина паузи · ${passport.pauseReason}")
                     }
+                    ProjectHistoryCard(day,p.id,projects,enabled,vm,state.tasks,go)
+                    if (p.passport?.hidden?.contains("budget")!=true) {
+                        val cost = day.projectCosts?.get(p.id)
+                        if (cost==null && body.journal.any { it.expenseProject==p.id }) {
+                            Text("Не вдалося звірити витрати. Онови плани.")
+                        } else if (cost!=null && (cost.entries.isNotEmpty() || cost.remaining!=null)) {
+                            Text("Витрати з журналу · "+Money.formatMinor(cost.spent))
+                            cost.remaining?.let {
+                                Text(if(it<0) "Понад бюджет · "+Money.formatMinor(-it) else "Залишок · "+Money.formatMinor(it))
+                            }
+                            if (cost.entries.isNotEmpty()) {
+                                var showCosts by rememberSaveable(p.id) { mutableStateOf(false) }
+                                TextButton({showCosts=!showCosts}) {
+                                    Text(if(showCosts) "Згорнути витрати" else "Показати витрати · "+cost.entries.size)
+                                }
+                                if(showCosts) cost.entries.forEach { id ->
+                                    val row=body.journal.find { it.id==id }
+                                    val paid=day.expenses?.get(id)
+                                    if(row!=null && paid!=null) Text(row.title+" · "+paid.day+" · "+Money.formatMinor(paid.amount))
+                                }
+                            }
+                        }
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState())){
                         TextButton({expanded=if(expanded==p.id)"" else p.id}){Text("Задачі  "+tasks.count { it.status=="done" }+"/"+tasks.size)}
                         if(!archive) TextButton({go("new/"+p.id)}){Text("+ Задача")}
@@ -167,12 +190,13 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     editing?.let { AimEditor(it,day,projects,vm,enabled){editing=null} }
     if(settings) BoardEditor(day,vm,enabled){settings=false}
     project?.let { p->
-        ProjectPassportEditor(p, projects, vm, archive, enabled, state.actionMessage) { project = null }
+        ProjectPassportEditor(day,p, projects, vm, archive, enabled, state.actionMessage) { project = null }
     }
 }
 
 @Composable
 private fun ProjectPassportEditor(
+    day:DayPlan,
     project: LifeProject, projects: List<LifeProject>, vm: LifeViewModel, archived: Boolean, enabled: Boolean, message: String?, close: () -> Unit,
 ) {
     val createId = rememberSaveable(project.id) { UUID.randomUUID().toString() }
@@ -202,6 +226,7 @@ private fun ProjectPassportEditor(
                         } }
                     }
                 }
+                PassportTemplates(day,passport,enabled,vm){passport=it}
                 PassportVisibility(passport) { passport = it }
                 if ("description" !in passport.hidden) Field("Опис", passport.description, 1500) { passport = passport.copy(description = it) }
                 Field("Очікуваний результат", passport.result, 1500) { passport = passport.copy(result = it) }

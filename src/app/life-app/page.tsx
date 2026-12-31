@@ -78,7 +78,7 @@ export default function LifeAppDownloadPage() {
               Life OS (Android)
             </h1>
             <p className="text-sm text-[#475569]">
-              Версія 1.8.0 · Журнал, інкубатор ідей, шаблони проєктів і регулярні платежі
+              Версія 1.9.0 · Сценарії дня, календар платежів, прогрес, рецепти й спогади
             </p>
           </div>
         </div>

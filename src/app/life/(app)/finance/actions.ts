@@ -60,6 +60,10 @@ function handleError(error: unknown): FinanceActionState {
   return { ok: false, error: 'Не вдалося виконати дію' };
 }
 
+function revalidateExpenseViews() {
+  for (const section of ['areas','inbox','notes','search','plans']) revalidatePath('/life/'+section);
+}
+
 function revalidateFinance() {
   revalidatePath('/life');
   revalidatePath('/life/finance');
@@ -165,9 +169,7 @@ export async function createTransactionAction(_prev: FinanceActionState, fd: For
       await createCategory(supabase, user.id, category);
     }
     await createTransaction(supabase, user.id, input);
-    if (input.kind === 'expense') {
-      for (const section of ['areas','inbox','notes','search']) revalidatePath('/life/'+section);
-    }
+    if (input.kind === 'expense') revalidateExpenseViews();
     revalidateFinance();
     return { ok: true, message: 'Операцію записано' };
   } catch (e) {
@@ -178,6 +180,7 @@ export async function createTransactionAction(_prev: FinanceActionState, fd: For
 export async function deleteTransactionAction(fd: FormData): Promise<void> {
   const { user, supabase } = await requireLifePageUser();
   await deleteTransaction(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+  revalidateExpenseViews();
   revalidateFinance();
 }
 
@@ -200,6 +203,7 @@ export async function updateTransactionAction(_prev: FinanceActionState, fd: For
       note: str(fd, 'note') || null,
     });
     await updateTransaction(supabase, user.id, id, input);
+    revalidateExpenseViews();
     revalidateFinance();
     return { ok: true, message: 'Операцію оновлено' };
   } catch (e) {

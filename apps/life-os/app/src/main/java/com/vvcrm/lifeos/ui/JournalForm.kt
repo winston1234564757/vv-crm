@@ -37,7 +37,8 @@ internal fun SharedThought(text:String,state:LifeUiState,vm:LifeViewModel,close:
                 if(text.length>1000) Text("Текст довший за 1000 символів. Перевір скорочений запис.")
                 if(day.body.journal.size>=300)Text("Журнал заповнено. Звільни місце в архіві.")
                 state.actionMessage?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-                JournalForm(entry,day.date,!state.saving && !state.loading && day.body.journal.size<300,close){
+                JournalForm(entry,day.date,!state.saving && !state.loading && day.body.journal.size<300,close,
+                    entries=day.body.journal,goals=day.body.items){
                     vm.savePlan(day.revision,day.body.withEntry(it),close)
                 }
             }
@@ -69,14 +70,22 @@ internal fun JournalDate(label:String,day:String,today:String,change:(String)->U
 private data class Part(val name:String="",val qty:String="",val unit:String="г")
 
 @Composable
-internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close:()->Unit,save:(JournalEntry)->Unit) {
+internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close:()->Unit,
+                         projects:Map<String,String> = emptyMap(),entries:List<JournalEntry> = emptyList(),
+                         goals:List<Aim> = emptyList(),save:(JournalEntry)->Unit) {
     var e by remember(initial.id) { mutableStateOf(initial) }
+    var extra by remember(initial.id) { mutableStateOf(initial.detail?:EntryDetail(reserve=initial.kind=="gift")) }
+    val fixed=entries.any { it.detail?.card==initial.id }
     var amount by remember { mutableStateOf(initial.estimate?.let { BigDecimal.valueOf(it,2).toPlainString().replace('.',',') }.orEmpty()) }
     var number by remember { mutableStateOf(initial.value?.toString().orEmpty()) }
+    var equipment by remember { mutableStateOf(initial.cook?.equipment.orEmpty()) }
+    var minutes by remember { mutableStateOf(initial.cook?.minutes?.takeIf { it>0 }?.toString().orEmpty()) }
+    var priced by remember { mutableStateOf(initial.cook?.priced?:if(initial.estimate==null)today else "") }
     var parts by remember { mutableStateOf(initial.ingredients.orEmpty().map { Part(it.name,BigDecimal.valueOf(it.qty).stripTrailingZeros().toPlainString(),it.unit) }) }
     var warn by remember { mutableStateOf(false) }
     fun changeKind(kind:String) {
         if(e.kind!=kind)number=""
+        if(e.kind!=kind)extra=extra.copy(reserve=kind=="gift",card=if(kind in cardKinds)"" else extra.card)
         e=e.copy(kind=kind)
     }
     val limit=when(e.kind) {
@@ -88,23 +97,62 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
     }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        JournalChoice("Сфера",areas,e.area) { a->
+        if(!fixed)JournalChoice("Сфера",areas,e.area) { a->
+            if(a!=e.area)extra=extra.copy(card="")
             e=e.copy(area=a)
             if(e.kind !in kindsFor(a)) changeKind(kindsFor(a).first())
         }
-        JournalChoice("Тип",kindsFor(e.area).associateWith { journalKinds.getValue(it) },e.kind,::changeKind)
+        if(!fixed)JournalChoice("Тип",kindsFor(e.area).associateWith { journalKinds.getValue(it) },e.kind,::changeKind)
+        else Text(areas[e.area]+" · "+journalKinds[e.kind]+" · є пов’язані події")
         OutlinedTextField(e.title,{e=e.copy(title=it.take(140))},Modifier.fillMaxWidth(),singleLine=true,
             label={Text(if(e.kind=="thought") "Що хочеш запам’ятати?" else "Назва")})
         JournalDate("Дата запису",e.day,today){e=e.copy(day=it)}
+        LocalDictation(false,enabled){spoken->
+            e=if(e.title.isBlank())e.copy(title=spoken.take(140)) else e.copy(text=(e.text+" "+spoken).trim().take(1000))
+        }
         Row {
             JournalDate("Термін",e.due,today){e=e.copy(due=it)}
             if(e.due.isNotEmpty()) TextButton({e=e.copy(due="")}) {Text("Прибрати")}
         }
         if(e.kind in journalUnits) OutlinedTextField(number,{number=it.filter(Char::isDigit).take(7)},Modifier.fillMaxWidth(),
             label={Text(limit)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        if(e.expenseId()!=null && (projects.isNotEmpty() || !initial.expenseProject.isNullOrEmpty())) {
+            val choices=mapOf("" to "Без проєкту")+projects
+            val old=initial.expenseProject
+            JournalChoice("Проєкт витрати",
+                if(old!=null && old !in choices) choices+(old to "Попередній проєкт") else choices,
+                e.expenseProject.orEmpty()){e=e.copy(expenseProject=it)}
+        } else if(e.expenseId()==null && !initial.expenseProject.isNullOrEmpty()) {
+            Text("Зміна типу прибере витрату з підсумку проєкту. Операція у фінансах залишиться.")
+        }
         if(e.kind in estimateKinds) OutlinedTextField(amount,{amount=it.take(18)},Modifier.fillMaxWidth(),
             label={Text("Оцінка вартості, ₴")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+        if(e.expenseId()!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(extra.reserve,{extra=extra.copy(reserve=it)})
+            Text("Врахувати оцінку в бюджеті до оплати")
+        }
+        if(e.kind !in cardKinds && e.area in setOf("people","car","home")){
+            val cards=entries.filter { it.area==e.area && it.kind in cardKinds && (!it.archived || it.id==extra.card) && it.id!=e.id }
+            JournalChoice("Картка",mapOf("" to "Без прив’язки")+cards.associate { it.id to it.title },extra.card){extra=extra.copy(card=it)}
+        }
+        var expanded by remember(initial.id){mutableStateOf(e.kind in cardKinds || e.kind in setOf("defect","decision","idea","later","experiment","delegate"))}
+        TextButton({expanded=!expanded}){Text(if(expanded)"Згорнути подробиці" else "Зв’язки, етап і результат")}
+        if(expanded) {
+            JournalChoice("Етап",phases,extra.phase){extra=extra.copy(phase=it)}
+            val aims=goals.filter { it.kind=="goal" && (!it.archived || it.id==extra.goal) }
+            JournalChoice("Ціль",mapOf("" to "Без цілі")+aims.associate { it.id to it.title },extra.goal){extra=extra.copy(goal=it)}
+            JournalChoice("Пов’язаний проєкт",mapOf("" to "Без проєкту")+projects,extra.project){extra=extra.copy(project=it)}
+            val hint=when(e.kind){"vehicle"->"Рік, модель, комплектація";"person"->"Вподобання";"household"->"Що тут зберігається";else->"Контекст"}
+            OutlinedTextField(extra.details,{extra=extra.copy(details=it.take(180))},Modifier.fillMaxWidth(),label={Text(hint)})
+            OutlinedTextField(extra.link,{extra=extra.copy(link=it.trim().take(800))},Modifier.fillMaxWidth(),singleLine=true,label={Text("Посилання https://")})
+            OutlinedTextField(extra.outcome,{extra=extra.copy(outcome=it.take(400))},Modifier.fillMaxWidth(),label={Text("Очікуваний результат")})
+            OutlinedTextField(extra.result,{extra=extra.copy(result=it.take(400))},Modifier.fillMaxWidth(),label={Text("Що вийшло")})
+        }
         if(e.kind=="recipe") {
+            OutlinedTextField(equipment,{equipment=it.take(120)},Modifier.fillMaxWidth(),label={Text("Обладнання")})
+            OutlinedTextField(minutes,{minutes=it.filter(Char::isDigit).take(4)},Modifier.fillMaxWidth(),singleLine=true,
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),label={Text("Час, хв")})
+            if(amount.isNotBlank()) JournalDate("Дата оцінки ціни",priced,today){priced=it}
             Text("Інгредієнти",style=MaterialTheme.typography.titleMedium)
             parts.forEachIndexed { i,part->
                 fun set(value:Part){parts=parts.toMutableList().also { it[i]=value }}
@@ -120,16 +168,23 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
         }
         OutlinedTextField(e.text,{e=e.copy(text=it.take(1000))},Modifier.fillMaxWidth(),minLines=3,
             label={Text(if(e.kind=="recipe") "Як готувати" else "Подробиці")})
-        if(warn) Text("Перевір назву, дату, кількість і суму. Дата запису не може бути в майбутньому.",color=MaterialTheme.colorScheme.error)
+        if(warn) Text(when {
+            extra.reserve && (e.due.isBlank() || Money.parseToMinor(amount)==null)->"Для бюджету вкажи суму й термін."
+            extra.link.isNotEmpty() && !extra.link.startsWith("https://",true)->"Вкажи повне посилання з https://"
+            else->"Перевір назву, дату, кількість і суму. Дата запису не може бути в майбутньому."
+        },color=MaterialTheme.colorScheme.error)
         Row {
             Button({
                 val row=e.copy(title=e.title.trim(),text=e.text.trim(),
+                    cook=if(e.kind=="recipe")Cooking(equipment.trim(),minutes.toIntOrNull()?:0,if(amount.isBlank())"" else priced) else null,
+                    detail=extra.takeIf { initial.detail!=null || it!=EntryDetail() },
+                    expenseProject=if(e.expenseId()!=null) e.expenseProject else null,
                     estimate=if(e.kind in estimateKinds && amount.isNotBlank()) Money.parseToMinor(amount)?:0L else null,
                     value=if(e.kind in journalUnits)number.toIntOrNull() else null,
                     ingredients=if(e.kind!="recipe")null else parts.map {
                         Ingredient(it.name.trim(),it.qty.replace(',','.').toDoubleOrNull()?:0.0,it.unit.trim())
                     })
-                warn=!row.valid(today)
+                warn=!row.valid(today) || (row.cook?.minutes?:0)>1440 || (row.cook?.priced?:"")>today
                 if(!warn)save(row)
             },enabled=enabled){Text("Зберегти")}
             TextButton(close,enabled=enabled){Text("Скасувати")}

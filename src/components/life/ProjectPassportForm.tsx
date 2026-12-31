@@ -6,6 +6,7 @@ import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import { passportSections, projectScope, type PassportSection, type ProjectPassport } from '@/lib/life/domain/project-passport';
 import rhythm from './rhythm.module.css';
 import { generateClientUuid } from './tasks/types';
+import {basicLayouts,layoutSchema,type PassportLayout} from '@/lib/life/domain/project-passport';
 
 type Check = ProjectPassport['stages'][number] & { key: string };
 const empty: ProjectPassport = { result: '', criteria: [], stages: [], budget_minor: null, next_action: '', pause_reason: '', metric: '' };
@@ -55,7 +56,12 @@ export function ProjectReadiness({current, tasks}: {current?: ProjectPassport | 
   </div>;
 }
 
-export function ProjectPassportForm({ id, current }: { id: string; current?: ProjectPassport | null }) {
+export function ProjectPassportForm({ id, current,layouts=[],saveLayouts,busy=false }: {
+  id:string;current?:ProjectPassport|null;layouts?:PassportLayout[];busy?:boolean;
+  saveLayouts?:(list:PassportLayout[],done:()=>void)=>void;
+}) {
+  const [name,setName]=useState('');
+  const [removing,remove]=useState('');
   const initial = current ?? empty;
   const [draft, setDraft] = useState(initial);
   const [stages, setStages] = useState<Check[]>(() => initial.stages.map((item, index) => ({ ...item, key: `stage-${index}` })));
@@ -76,6 +82,21 @@ export function ProjectPassportForm({ id, current }: { id: string; current?: Pro
     }
   }
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'positive'; message: string }>();
+  function storeLayout(){
+    const result=layoutSchema.safeParse({id:crypto.randomUUID(),name,hidden,
+      fields:fields.map(f=>f.label),criteria:criteria.map(c=>c.title),stages:stages.map(s=>s.title)});
+    if(!result.success)return setFeedback({tone:'error',message:'Заповни назву шаблону та назви всіх полів і пунктів.'});
+    saveLayouts?.([...layouts,result.data],()=>{setName('');setFeedback({tone:'positive',message:'Шаблон збережено'})});
+  }
+  function applyLayout(row:PassportLayout){
+    const extra=(values:string[],existing:string[])=>[...new Set(values)].filter(v=>!existing.some(old=>old.trim()===v));
+    const more=(values:string[],old:Check[])=>[...old,...extra(values,old.map(c=>c.title)).map(title=>({title,done:false,key:crypto.randomUUID()}))];
+    const c=more(row.criteria,criteria),s=more(row.stages,stages);
+    const f=[...fields,...extra(row.fields,fields.map(x=>x.label)).map(label=>({label,value:''}))];
+    if(c.length>50||s.length>50||f.length>12)return setFeedback({tone:'error',message:'Забагато полів або пунктів. Паспорт не змінено.'});
+    setDraft({...draft,fields:f,hidden:row.hidden});setCriteria(c);setStages(s);
+    setFeedback({tone:'positive',message:'Шаблон додано до чернетки. Переглянь і збережи паспорт.'});
+  }
 
   function save() {
     const amount = budget.trim() ? parseMoneyToMinor(budget) : null;
@@ -104,7 +125,22 @@ export function ProjectPassportForm({ id, current }: { id: string; current?: Pro
     <details className="border-t border-[var(--life-separator)] pt-2">
       <summary className="min-h-[var(--life-touch-min)] cursor-pointer py-2 font-semibold">Паспорт проєкту</summary>
       <form className="mt-3" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); save(); }}>
-        <fieldset disabled={pending} className="min-w-0 space-y-3">
+        <fieldset disabled={pending||busy} className="min-w-0 space-y-3">
+          <details>
+            <summary className="cursor-pointer py-3 font-semibold">Шаблони паспорта</summary>
+            <p className={rhythm.muted}>Шаблон задає видимі блоки й додає відсутні поля, етапи та критерії. Поточні значення й позначки збережуться.</p>
+            {[...basicLayouts,...layouts].map(row=><div key={row.id} className="flex flex-wrap items-center gap-2 py-1">
+              <button type="button" className={rhythm.action} data-variant="quiet" onClick={()=>applyLayout(row)}>+ {row.name}</button>
+              {saveLayouts&&layouts.includes(row)&&<button type="button" onClick={()=>removing===row.id?
+                saveLayouts(layouts.filter(x=>x.id!==row.id),()=>remove('')):remove(row.id)}>
+                {removing===row.id?'Підтвердити видалення шаблону':'Прибрати'}</button>}
+              {removing===row.id&&<button type="button" onClick={()=>remove('')}>Скасувати</button>}
+            </div>)}
+            {saveLayouts&&layouts.length<20&&<>
+              <label>Назва шаблону<input className={rhythm.field} value={name} onChange={e=>setName(e.target.value)} maxLength={60}/></label>
+              <button type="button" className={rhythm.action} data-variant="quiet" disabled={!name.trim()} onClick={storeLayout}>Зберегти структуру без значень</button>
+            </>}
+          </details>
           <details>
             <summary className="cursor-pointer py-3 text-sm font-semibold">Видимі блоки</summary>
             <p className={rhythm.muted}>Приховані значення залишаться в паспорті.</p>

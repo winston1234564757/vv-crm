@@ -25,6 +25,14 @@ import java.util.UUID
         return ideas.filterNot { it.id in started }.sortedBy { it.reviewAt }
     }
 }
+@Serializable data class Capsule(
+    val title:String,val body:String,val created:String,val on:String="",val goal:String="",val milestone:String="",
+    val opened:String="",val id:String=UUID.randomUUID().toString(),
+)
+@Serializable data class PassportLayout(
+    val name:String,val fields:List<String>,val stages:List<String>,val criteria:List<String>,val hidden:List<String>,
+    val id:String=UUID.randomUUID().toString(),
+)
 @Serializable data class Board(
     val items:List<Aim>,val widgets:List<String>,val auto:Boolean,val name:String,val city:String,
     val limit:Long,val sleep:Int,val night:String,val habits:List<Habit>,
@@ -35,6 +43,19 @@ import java.util.UUID
     val visions:List<Vision> = emptyList(),
     val journal:List<JournalEntry> = emptyList(),
     val incubator:Incubator = Incubator(),
+    val projectLog:List<ProjectEvent> = emptyList(),
+    val dayChoices:List<DayChoice> = emptyList(),
+    val measurements:List<Measurement> = emptyList(),
+    val meals:List<Meal> = emptyList(),
+    val tracks:List<Track> = emptyList(),
+    val review:ReviewPrefs = ReviewPrefs(),
+    val kitchen:Kitchen = Kitchen(),
+    val rules:List<Routine> = emptyList(),
+    val layouts:List<PassportLayout> = emptyList(),
+    val capsules:List<Capsule> = emptyList(),
+    val setup:List<String> = emptyList(),
+    val workTime:List<WorkPeriod> = emptyList(),
+    val skipped:List<String> = emptyList(),
 ) {
     fun without(id:String)=copy(items=items.filter { it.id!=id }.map { if(it.parent==id) it.copy(parent="") else it },
         visions=visions.map { if(it.goalId==id) it.copy(goalId="") else it })
@@ -86,4 +107,11 @@ import java.util.UUID
     val available:Long?=null,val shop:Turnover?=null,val weather:Weather?=null,
     val sleepWeek: List<SleepDay> = emptyList(),
     val expenses: Map<String,JournalExpense>? = null,
+    val projectCosts: Map<String,ProjectCost>? = null,
+    val histories: Map<String,ProjectHistory> = emptyMap(),
+    val guide:DayGuide? = null,
+    val report:ActivityReport? = null,
+    val kitchenPreview:KitchenPreview? = null,
+    val work:WorkValue? = null,
+    val basicLayouts:List<PassportLayout> = emptyList(),
 )

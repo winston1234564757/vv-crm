@@ -5,6 +5,7 @@ import Link from 'next/link';
 import rhythm from '@/components/life/rhythm.module.css';
 import { ProjectPassportForm, ProjectReadiness } from './ProjectPassportForm';
 import { ProjectIncubator } from './ProjectIncubator';
+import { ProjectHistory } from './ProjectHistory';
 import { usePhoneLayout, useViewChoice } from './useViewChoice';
 import {writePlan} from '@/app/life/(app)/plans/actions';
 import {createProjectAction,updateProjectAction,deleteProjectAction,createQuickTaskAction} from '@/app/life/(app)/tasks/actions';
@@ -85,6 +86,31 @@ export function Options({day,close,beforeForm}:{day:DayPlan;close:()=>void;befor
 type Props={day:DayPlan;projects:LifeProjectRow[];tasks:{id:string;title:string;project_id:string|null;status:string}[]};
 function fresh(kind:Aim['kind'],parent=''):Aim{return {kind,parent,id:crypto.randomUUID(),title:'',date:'',description:'',projects:[],target:0,current:0,unit:'',done:false,archived:false};}
 
+function ProjectExpenses({day,project}:{day:DayPlan;project:LifeProjectRow}){
+  if(project.passport?.hidden?.includes('budget'))return null;
+  const costs=day.projectCosts?.[project.id];
+  const rows=day.body.journal??[];
+  if(!costs)return rows.some(e=>e.expenseProject===project.id)
+    ? <p role="status">Не вдалося звірити витрати. Онови плани.</p> : null;
+  if(!costs.entries.length&&costs.remaining===null)return null;
+  return <div className="space-y-2 text-sm tabular-nums">
+    <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium">
+      <span>Витрати з журналу · {formatMinor(costs.spent)}</span>
+      {costs.remaining!==null && <span>{costs.remaining<0?'Понад бюджет':'Залишок'} · {formatMinor(Math.abs(costs.remaining))}</span>}
+    </div>
+    {costs.entries.length>0&&<details>
+      <summary className="cursor-pointer py-2">Показати витрати · {costs.entries.length}</summary>
+      {costs.entries.map(id=>{
+        const entry=rows.find(e=>e.id===id),paid=day.expenses?.[id];
+        if(!entry||!paid)return null;
+        return <Link className="flex flex-wrap justify-between gap-x-3 py-2 hover:underline" key={id} href={'/life/areas?entry='+id}>
+          <span>{entry.title} ↗</span><span>{paid.day} · {formatMinor(paid.amount)}</span>
+        </Link>;
+      })}
+    </details>}
+  </div>;
+}
+
 export function Plans({day,projects,tasks}:Props){
   const b=day.body;
   const [edit,set]=useState<Aim>();
@@ -112,8 +138,10 @@ export function Plans({day,projects,tasks}:Props){
       return ()=>cancelAnimationFrame(frame);
     }
     const id=location.hash.replace(/^#project-/,'');
-    if(!id||!projects.some(p=>p.id===id))return;
+    const target=projects.find(p=>p.id===id);
+    if(!target)return;
     const frame=requestAnimationFrame(()=>{
+      toggle(!!target.archived_at);
       select(id);
       chooseView('project');
       history.replaceState(history.state,'',location.pathname+location.search);
@@ -199,7 +227,7 @@ export function Plans({day,projects,tasks}:Props){
           <input name="name" aria-label="Назва нового проєкту" placeholder="Назва проєкту" required maxLength={200} className={field}/><button disabled={busy} className={primary}>Створити</button></form>
       </details>}
     </div>
-    {!archive && <ProjectIncubator data={b.incubator??{limit:3,ideas:[]}} projects={projects} tasks={tasks}
+    {!archive && <ProjectIncubator data={b.incubator??{limit:3,ideas:[]}} projects={projects} tasks={tasks} histories={day.histories}
       busy={busy||pending} save={(incubator,done)=>save({...b,incubator},done)}
       launch={(idea)=>{
         const fd=new FormData();
@@ -219,6 +247,8 @@ export function Plans({day,projects,tasks}:Props){
         <button className="float-right min-h-11 px-2 text-sm" type="button" onClick={()=>expand(!expanded)}>{expanded?'Показати список':'Розгорнути'}</button>
         <h3 className="text-lg font-semibold"><Link href={'/life/tasks?project_id='+p.id}>{p.name} ↗</Link></h3>
         <ProjectReadiness current={p.passport} tasks={tasks.filter(t=>t.project_id===p.id)} />
+        <ProjectExpenses day={day} project={p}/>
+        <ProjectHistory day={day} id={p.id} projects={projects} tasks={tasks} busy={busy||pending} save={save}/>
         {b.items.filter(i=>i.projects.includes(p.id)).map(i=><button key={i.id} className="block text-left text-sm hover:underline" onClick={()=>set(i)}>Ціль · {i.title}</button>)}
         {tasks.filter(t=>t.project_id===p.id&&t.status==='todo').slice(0,3).map(t=><Link key={t.id} href={'/life/tasks/'+t.id} className="block border-t border-[var(--life-separator)] py-3 text-sm hover:underline">○ {t.title}</Link>)}
         <Link className="block py-2 text-sm font-medium text-[var(--life-accent)]" href={'/life/tasks?project_id='+p.id+'&status=all'}>Усі задачі · {tasks.filter(t=>t.project_id===p.id).length} →</Link>
@@ -228,7 +258,8 @@ export function Plans({day,projects,tasks}:Props){
         <form action={fd=>submit(fd,updateProjectAction)}><input name="id" type="hidden" value={p.id}/><input name="archived" type="hidden" value={String(!archive)}/><button disabled={busy} className={link} data-variant="quiet">{archive?'Повернути':'В архів'}</button></form>
         {archive&&<button disabled={busy} className={link} data-variant="quiet" onClick={()=>{if(confirm('Видалити проєкт?')){const fd=new FormData();fd.set('id',p.id);submit(fd,deleteProjectAction);}}}>Видалити</button>}
         </details>
-        <ProjectPassportForm id={p.id} current={p.passport} />
+        <ProjectPassportForm id={p.id} current={p.passport} layouts={b.layouts??[]} busy={busy||pending}
+          saveLayouts={(layouts,done)=>save({...b,layouts},done)} />
       </section>)}
     </div></>}
     {edit&&<Sheet title={edit.kind==='goal'?'Ціль':'Мрія'} close={()=>set(undefined)}>

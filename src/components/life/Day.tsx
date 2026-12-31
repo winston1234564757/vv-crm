@@ -1,4 +1,6 @@
 'use client';
+import {DayGuide} from './DayGuide';
+import {SetupSteps} from './SetupSteps';
 
 import {useState,useEffect,type ReactNode} from 'react';
 import Link from 'next/link';
@@ -38,13 +40,22 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
   const heavy=week.shifts.includes(day.date);
   const evening=useEveningReview(profile);
   const [briefing, showBriefing] = useState(false);
+  const [returning,showReturn]=useState(false);
   const [config,tune]=useState(false);
   const [op,entry]=useState<'income'|'expense'|'account'>();
   const {pending,save,error}=useSave(day);
   const key='life:morning:'+profile;
   useEffect(()=>{
-    if(!b.auto)return;
     const timer=setTimeout(()=>{
+      try{
+        const previous=localStorage.getItem(key+':visit');
+        localStorage.setItem(key+':visit',day.date);
+        if(previous&&Date.parse(day.date)-Date.parse(previous)>=7*86400000){
+          localStorage.setItem(key,day.date);
+          showReturn(true);return;
+        }
+      }catch{return;}
+      if(!b.auto)return;
       try{if(localStorage.getItem(key)===day.date)return;localStorage.setItem(key,day.date);}catch{return;}
       showBriefing(true);
     },80);
@@ -55,6 +66,18 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
     b.sleep>0&&b.night===day.date&&'Сон '+Math.floor(b.sleep/60)+' год '+b.sleep%60+' хв'].filter(Boolean).join('   ·   ');
   const aims=b.items.filter(i=>!i.archived&&!i.done);
   return <div>
+    {returning&&<Sheet title="Повернутися до справ" close={()=>showReturn(false)}>
+      <div className="grid gap-3">
+        <p>На цьому пристрої минув тиждень або більше з останнього огляду. Почни з однієї дії.</p>
+        {firstId&&<Link className={rhythm.action} href={'/life/tasks/'+firstId}>{first||'Відкрити наступну задачу'}</Link>}
+        <Link href="/life/finance" className="underline">Переглянути найближчі платежі</Link>
+        <p>Терміни й історія збережені. Легший режим змінює лише рекомендації на сьогодні.</p>
+        {day.guide&&<button disabled={pending} className={rhythm.action} onClick={()=>save({...b,dayChoices:[
+          {...day.guide.selection,mode:'light',busyMinutes:0,appliedAt:Date.now()} as const,...(b.dayChoices??[])
+        ].slice(0,366)},()=>showReturn(false))}>Легший план на сьогодні</button>}
+        <button className={rhythm.action} data-variant="quiet" onClick={()=>showReturn(false)}>Залишити як є</button>
+      </div>
+    </Sheet>}
     {briefing && (
       <Sheet title="Ранковий брифінг" close={() => showBriefing(false)}>
         <div aria-hidden="true" className="h-24 rounded-[var(--life-radius-control)] bg-cover bg-right" style={town} />
@@ -90,6 +113,8 @@ export function Day({day,profile,wallet:w,label,count,first,firstId,children,tim
       </div>
       <div aria-hidden="true" className="min-h-12 rounded-[var(--life-radius-control)] bg-cover bg-right sm:min-h-24" style={town}/>
     </header>
+    <DayGuide day={day} pending={pending} save={save}/>
+    <SetupSteps plan={b} busy={pending} save={save} configure={()=>tune(true)}/>
     <WeeklyControls date={day.date} rhythm={week} receipts={day.shop?.todayCount} disabled={pending}
       save={value=>save({...b,rhythm:value})}/>
     {!heavy && <div className="empty:hidden mb-4">

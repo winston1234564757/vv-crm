@@ -33,12 +33,31 @@ class LifeStorage(private val context: Context) {
         val TASKS = stringPreferencesKey("cached_tasks_json")
         val TASKS_AT = longPreferencesKey("cached_tasks_at")
         val WALLET_JOURNAL = stringPreferencesKey("wallet_journal_encrypted_v1")
+        val INBOX_QUEUE = stringPreferencesKey("inbox_queue_encrypted_v1")
     }
 
     suspend fun loadSession(): LifeSession? {
         val prefs = context.lifeDataStore.data.first()
         val raw = prefs[Keys.SESSION] ?: return null
         return runCatching { json.decodeFromString<LifeSession>(raw) }.getOrNull()
+    }
+
+    internal suspend fun changeInbox(owner:String,add:PendingThought?=null,remove:String?=null):List<PendingThought>{
+        var result=emptyList<PendingThought>()
+        context.lifeDataStore.edit { prefs->
+            val all=prefs[Keys.INBOX_QUEUE]?.let {
+                json.decodeFromString<Map<String,List<PendingThought>>>(WalletJournalCipher.decrypt(it))
+            }.orEmpty().toMutableMap()
+            val queue=all[owner].orEmpty().filterNot{it.id==remove}
+            if(add!=null)require(queue.size<50)
+            result=if(add==null)queue else (queue+add).distinctBy { it.id }
+            if(result.isEmpty())all.remove(owner) else all[owner]=result
+            if(add!=null||remove!=null){
+                if(all.isEmpty())prefs.remove(Keys.INBOX_QUEUE)
+                else prefs[Keys.INBOX_QUEUE]=WalletJournalCipher.encrypt(json.encodeToString(all))
+            }
+        }
+        return result
     }
 
     suspend fun saveSession(session: LifeSession) {

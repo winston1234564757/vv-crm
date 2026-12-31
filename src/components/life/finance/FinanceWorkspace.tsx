@@ -7,6 +7,7 @@ import { expenseOptions, incomeOptions, type ExpenseOption } from '@/lib/life/do
 import { ExpensePicker, expenseId } from './ExpensePicker';
 import { costKinds, singleExpense } from '@/lib/life/domain/journal';
 import { ReconcileCash } from './ReconcileCash';
+import { Dictation } from '../Dictation';
 import styles from './finance.module.css';
 import rhythm from '@/components/life/rhythm.module.css';
 import { generateClientUuid } from '@/components/life/tasks/types';
@@ -445,6 +446,7 @@ export function FinanceWorkspace(props: Props) {
                 <input type="hidden" ref={draftIdInput} name="id" />
                 <input type="hidden" name="kind" value={txKind} />
                 <fieldset disabled={txPending} className="min-w-0 space-y-3">
+                  <Dictation key={txKind} money fill={amount=>setDraft(current=>({...current,amount}))}/>
                   <label className="block space-y-1">
                     <span className="block text-sm font-medium">Сума, ₴</span>
                     <input

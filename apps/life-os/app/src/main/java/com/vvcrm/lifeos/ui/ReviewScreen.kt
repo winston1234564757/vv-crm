@@ -12,7 +12,7 @@ import com.vvcrm.lifeos.util.Money
 import java.time.Instant
 
 @Composable
-internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, navigate: (String) -> Unit) {
+internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, vm:com.vvcrm.lifeos.LifeViewModel, navigate: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val day = state.plan
@@ -39,6 +39,7 @@ internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, navigate: (Str
             }
         }
         if (day != null) {
+            if(!state.offline&&!state.planError)GrowthPanel(day,vm,!state.saving&&!state.loading,analytics)
             Text("Цього тижня", style=MaterialTheme.typography.titleLarge)
             val plan = day.body.rhythm
             val shifts = plan.copy(sessions=plan.shifts).completed(day.date)
@@ -52,7 +53,8 @@ internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, navigate: (Str
         val projects = state.bootstrap?.projects?.filter { it.archivedAt == null }
         if (projects == null) Text("Проєкти недоступні.")
         else {
-            Text("Активні · ${projects.size}. Орієнтир на старті — три.")
+            val active=projects.count{(day?.histories?.get(it.id)?.state?:"active")=="active"}
+            Text("Активні · $active. Орієнтир · "+(day?.body?.incubator?.limit?:3))
             val cutoff = Instant.now().minusSeconds(7L*86400)
             projects.forEach { project ->
                 val tasks = state.tasks.filter { it.projectId == project.id && it.status != "cancelled" }

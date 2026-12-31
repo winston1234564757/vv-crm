@@ -1,7 +1,9 @@
 'use client';
 import {useState} from 'react';
+import {Dictation} from './Dictation';
+import {blankDetails,cardKinds,phases} from '@/lib/life/domain/journal';
 import {Plus, Trash2} from 'lucide-react';
-import {areaKinds,entryNames,entrySchema,unit,costKinds,type Entry,type Area,type Kind} from '@/lib/life/domain/journal';
+import {areaKinds,entryNames,entrySchema,unit,costKinds,singleExpense,type Entry,type Area,type Kind} from '@/lib/life/domain/journal';
 import {areaNames} from '@/lib/life/domain/plan';
 import {parseMoneyToMinor} from '@/lib/life/domain/money';
 import s from './journal.module.css';
@@ -10,9 +12,11 @@ export const areas=Object.keys(areaNames) as Area[];
 export function kinds(area:Area):Kind[]{
   return [...new Set<Kind>([...areaKinds[area],'note','thought','diary','win','experiment'])];
 }
-type Props={entry:Entry;today:string;busy:boolean;save:(e:Entry)=>void;close:()=>void};
-export function JournalEditor({entry,today,busy,save,close}:Props){
+type Props={entry:Entry;today:string;busy:boolean;projects:{id:string;name:string}[];entries?:Entry[];goals?:{id:string;title:string}[];save:(e:Entry)=>void;close:()=>void};
+export function JournalEditor({entry,today,busy,projects,save,close,entries=[],goals=[]}:Props){
+  const prior=entry.detail??blankDetails;
   const [area,choose]=useState(entry.area);
+  const [note,write]=useState(entry.text);
   const [kind,type]=useState(entry.kind);
   const [error,report]=useState('');
   const [ingredients,set]=useState(entry.ingredients??[]);
@@ -23,9 +27,18 @@ export function JournalEditor({entry,today,busy,save,close}:Props){
     ev.preventDefault();
     const data=new FormData(ev.currentTarget);
     const estimate=String(data.get('estimate')??'').trim();
+    const project=String(data.get('expenseProject')??'');
+    const field=(k:string)=>String(data.get(k)??'').trim();
+    const extra={card:field('card'),goal:field('goal'),project:field('project'),phase:field('phase'),
+      link:field('link'),reserve:data.has('reserve'),details:field('details'),outcome:field('outcome'),result:field('result')};
+    if(extra.reserve&&(!estimate||!field('due')))return report('Для прогнозу потрібні сума й дата запланованої оплати.');
     const row=entrySchema.safeParse({...entry,id:id||crypto.randomUUID(),kind,area,
+      cook:kind==='recipe'?{equipment:field('equipment'),minutes:Number(field('minutes')),
+        priced:estimate?field('priced'):''}:undefined,
+      detail:entry.detail||Object.entries(extra).some(([k,v])=>v!==blankDetails[k as keyof typeof blankDetails])?extra:undefined,
       title:data.get('title'),text:data.get('text'),day:data.get('day'),due:data.get('due')??'',
       estimate:estimate?parseMoneyToMinor(estimate):undefined,
+      expenseProject:singleExpense(kind)&&(project||entry.expenseProject)?project:undefined,
       ingredients:kind==='recipe'?ingredients:undefined,value:label?Number(data.get('value')):undefined});
     if(!row.success)return report('Перевір поля. Для суми введи додатне число до двох знаків після коми.');
     report('');save(row.data);
@@ -48,6 +61,40 @@ export function JournalEditor({entry,today,busy,save,close}:Props){
           <input name="value" type="number" min={1} max={limit} required defaultValue={entry.kind===kind?entry.value:undefined}/></label>}
         {costKinds.includes(kind)&&<label>Оцінка вартості, ₴<input name="estimate" inputMode="decimal" placeholder="Необов’язково" defaultValue={entry.estimate?(entry.estimate/100).toFixed(2).replace('.',','):''}/></label>}
       </div>
+      {singleExpense(kind)&&(projects.length>0||entry.expenseProject)&&<label>Проєкт витрати
+        <select name="expenseProject" defaultValue={entry.expenseProject??''}>
+          <option value="">Без проєкту</option>
+          {entry.expenseProject&&!projects.some(p=>p.id===entry.expenseProject)&&<option value={entry.expenseProject}>Попередній проєкт</option>}
+          {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>}
+      {!singleExpense(kind)&&entry.expenseProject&&<p>Зміна типу прибере витрату з підсумку проєкту. Операція у фінансах залишиться.</p>}
+      {kind==='recipe'&&<div className={s.line}>
+        <label>Обладнання<input name="equipment" maxLength={120} defaultValue={entry.cook?.equipment}/></label>
+        <label>Час, хв<input name="minutes" type="number" min={1} max={1440} defaultValue={entry.cook?.minutes||''}/></label>
+        <label>Дата оцінки ціни<input name="priced" type="date" max={today} defaultValue={entry.cook?.priced||(!entry.estimate?today:'')}/></label>
+      </div>}
+      {singleExpense(kind)&&<label className={s.line}><input type="checkbox" name="reserve" defaultChecked={prior.reserve||(!entry.id&&kind==='gift')}/>Врахувати оцінку в бюджеті до оплати</label>}
+      {!cardKinds.includes(kind)&&['car','people','home'].includes(area)&&<label>{area==='car'?'Автомобіль':area==='people'?'Для кого':'Дім або зона'}
+        <select name="card" key={area} defaultValue={area===entry.area?prior.card:''}><option value="">Без прив’язки</option>
+          {entries.filter(row=>row.area===area&&cardKinds.includes(row.kind)&&(!row.archived||row.id===prior.card)).map(row=>
+            <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>}
+      <details open={cardKinds.includes(kind)||['defect','decision','idea','later','experiment','delegate'].includes(kind)}>
+        <summary>Деталі, зв’язки та результат</summary>
+        <div className={s.stack}>
+          <label>{kind==='vehicle'?'Рік, версія, пробіг':kind==='person'?'Що важливо пам’ятати':kind==='idea'?'Аудиторія й ресурси':kind==='decision'?'Умови й оцінка вартості':kind==='recipe'?'Обладнання та заміни':'Контекст'}
+            <input name="details" maxLength={180} defaultValue={prior.details}/></label>
+          <label>Етап<select name="phase" defaultValue={prior.phase}>{Object.entries(phases).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Ціль<select name="goal" defaultValue={prior.goal}><option value="">Без цілі</option>
+            {goals.map(g=><option key={g.id} value={g.id}>{g.title}</option>)}</select></label>
+          <label>Пов’язаний проєкт<select name="project" defaultValue={prior.project}><option value="">Без проєкту</option>
+            {prior.project&&!projects.some(p=>p.id===prior.project)&&<option value={prior.project}>Попередній проєкт</option>}
+            {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Посилання<input type="url" name="link" maxLength={800} placeholder="https://" defaultValue={prior.link}/></label>
+          <label>Очікуваний результат або наступний крок<textarea rows={2} name="outcome" maxLength={400} defaultValue={prior.outcome}/></label>
+          <label>Результат і висновки<textarea rows={2} name="result" maxLength={400} defaultValue={prior.result}/></label>
+        </div>
+      </details>
       {kind==='recipe'&&<>
         <h3>Інгредієнти</h3>
         {ingredients.map((item,i)=><div className={s.ingredient} key={i}>
@@ -59,7 +106,8 @@ export function JournalEditor({entry,today,busy,save,close}:Props){
         {ingredients.length<24&&<button type="button" onClick={()=>set([...ingredients,{name:'',qty:1,unit:'г'}])}><Plus size={18}/>Інгредієнт</button>}
       </>}
       <label>{kind==='recipe'?'Як готувати':kind==='experiment'?'Що перевірити та як оцінити результат':'Подробиці'}
-        <textarea rows={3} name="text" maxLength={1000} defaultValue={entry.text}/></label>
+        <textarea rows={3} name="text" maxLength={1000} value={note} onChange={e=>write(e.target.value)}/></label>
+      <Dictation fill={value=>write(previous=>(previous+' '+value).trim().slice(0,1000))}/>
       {error&&<p role="alert">{error}</p>}
       <div className={s.line}><button className={s.primary}>Зберегти</button><button type="button" onClick={close}>Скасувати</button></div>
     </fieldset>

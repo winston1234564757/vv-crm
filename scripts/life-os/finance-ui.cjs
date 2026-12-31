@@ -15,6 +15,7 @@ import {DebtsWorkspace} from '@/components/life/debts/DebtsWorkspace';
 import {orderDebtCards} from '@/lib/life/domain/debts';
 import {TaskBrowser} from '@/components/life/tasks/TaskBrowser';
 import {Plans} from '@/components/life/Plans';
+import {JournalEditor} from '@/components/life/JournalEditor';
 import {WeeklyControls} from '@/components/life/WeeklyControls';
 import {PersonalWorkspace} from '@/components/life/PersonalWorkspace';
 window.saved=[];
@@ -38,7 +39,14 @@ function Schedule(){
 }
 const debt={id:'near',counterparty:'Кредит на техніку',direction:'owe',status:'open',principal_minor:700000,remaining_minor:600000,paid_minor:100000,minimum_payment_minor:100000,payment_day:30,start_date:'2026-10-01',due_date:null};
 const strategy={debts:[],extra_minor:0,budget_minor:0,first_interest_minor:0};
+const repair={...props.snapshot.body.journal[0],area:'car',day:props.today,archived:true,completed:'',due:'',text:''};
+const expenseProject='31305e89-277c-496c-aa54-993ea1ed34bd';
+day.body.journal=[{...repair,expenseProject:project.id}];
+day.expenses={[repair.id]:{amount:65432,day:props.today,voided:false}};
+day.projectCosts={project:{spent:65432,remaining:-5432,entries:[repair.id]}};
 const screens={
+  assign:<JournalEditor entry={repair} today={props.today} projects={[{id:expenseProject,name:project.name}]}
+    busy={false} save={entry=>window.savedEntry=entry} close={()=>{}}/>,
   debts:<DebtsWorkspace today={props.today} accounts={props.accounts} timezone="Europe/Kyiv"
     terms={[
       {debt_id:'near',revision:2,recorded_at:'2026-12-18T08:00:00Z',interest_rate_bps:750,payment_day:30},
@@ -75,6 +83,7 @@ export const createRecurringAction=async(_,fd)=>{
   window.schedules.push(Object.fromEntries(fd));
   return {ok:true,message:'Регулярний платіж додано'};
 };
+export const taskFromStep=async()=>({error:'Недоступно у тестовій збірці'});
 export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
     window.failOnce = false;
     window.failed = Object.fromEntries(fd);
@@ -355,6 +364,10 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await p.waitForFunction(()=>window.testPlan?.collections?.length===1);
       await openScreen('tasks');
       await p.waitForFunction(()=>document.querySelector('[aria-label="Групувати"]').value==='project');
+      await openScreen('assign');
+      await p.getByLabel('Проєкт витрати').selectOption({label:'Кухня'});
+      await byName('Зберегти').click();
+      await p.waitForFunction(()=>window.savedEntry?.expenseProject==='31305e89-277c-496c-aa54-993ea1ed34bd');
       await openScreen('plans');
       await byName('Дерево').click();
       await byName('Кухня →').waitFor();
@@ -362,6 +375,9 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Кухня →').click();
       await byName('Розгорнути').click();
       await byName('Показати список').click();
+      await p.getByText('Понад бюджет · 54,32 ₴').waitFor();
+      await p.getByText('Показати витрати · 1').click();
+      await p.locator('a[href*="/life/areas?entry="]').filter({hasText:'654,32 ₴'}).waitFor();
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await shot('plans');
       await p.locator('main summary').filter({hasText:'Інкубатор'}).click();

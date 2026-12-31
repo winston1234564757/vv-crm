@@ -4,7 +4,8 @@ import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { formatMinor } from '@/lib/life/domain/money';
 import { initialRhythm, thisWeek } from '@/lib/life/domain/week';
 import { areaNames } from '@/lib/life/domain/plan';
-import { planSnapshot } from '@/lib/life/services/plan';
+import { loadPlan } from '@/lib/life/services/plan';
+import { Growth } from './Growth';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { listTasks } from '@/lib/life/services/tasks';
 import { listProjects } from '@/lib/life/services/projects';
@@ -19,7 +20,7 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
   const now=new Date();
   const date=dateInTimeZone(timezone,now);
   const [snapshot,projects,tasks,wallet,plan] = await Promise.all([
-    planSnapshot(supabase,user.id),
+    loadPlan(supabase,user.id,date,timezone),
     listProjects(supabase,user.id),
     listTasks(supabase,user.id),
     analytics ? walletForDay(supabase,user.id,date).catch(()=>null) : null,
@@ -62,6 +63,7 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
         </Link>)}
       </div>
     </section>}
+    <Growth body={snapshot.body} revision={snapshot.revision} report={snapshot.report} date={date} analytics={analytics}/>
     <section className={styles.panel}>
       <h2 className={styles.sectionTitle}>{analytics?'Мінімуми тижня':'Досягнення цього тижня'}</h2>
       <div className="my-4 flex flex-wrap gap-x-8 gap-y-3 tabular-nums">

@@ -50,6 +50,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
     if(state.offline || plan==null){
         Column(Modifier.padding(20.dp)){
             Text("Для журналу потрібен актуальний план і зв’язок.")
+            if(state.offline) OfflineThoughts(state,vm)
             TextButton({vm.refreshData()}){Text("Оновити")}
         }
         return
@@ -64,6 +65,9 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
     var archived by rememberSaveable { mutableStateOf(false) }
     var length by rememberSaveable { mutableIntStateOf(7) }
     var detail by rememberSaveable { mutableStateOf("") }
+    var period by rememberSaveable { mutableStateOf("all") }
+    var anchor by rememberSaveable { mutableStateOf(today) }
+    var skip by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf(if(quick) JournalEntry(area="personal",kind=path,day=today) else null) }
     var initialRevision by remember { mutableIntStateOf(plan.revision) }
     var message by remember { mutableStateOf("") }
@@ -92,22 +96,64 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
     val listState=rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         if(message.isNotBlank())Text(message,Modifier.padding(horizontal=16.dp,vertical=6.dp),color=MaterialTheme.colorScheme.primary)
+        if(path=="inbox"&&detail.isEmpty()&&draft==null) OfflineThoughts(state,vm)
         val editing=draft
         if(editing!=null){
-            JournalForm(editing,today,enabled,::close){save(b.withEntry(it))}
+            JournalForm(editing,today,enabled,::close,projects.associate { it.id to it.name },b.journal,b.items){save(b.withEntry(it))}
             return@Column
         }
         if(item!=null){
             val linked=links[item.id]
-            var project by remember(item.id){mutableStateOf("")}
+            val related=b.journal.filter { it.detail?.card==item.id }.sortedByDescending { it.day }
+            var project by remember(item.id){mutableStateOf(item.detail?.project.orEmpty().takeIf { id->projects.any { it.id==id } }.orEmpty())}
             var portions by remember(item.id){mutableStateOf(item.value?.toString().orEmpty())}
             var confirm by remember(item.id){mutableStateOf(false)}
             Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement=Arrangement.spacedBy(10.dp)){
                 TextButton({detail="";message=""}){Text("← До списку")}
                 Text(item.title,style=MaterialTheme.typography.headlineSmall)
+                val duration=plan.work?.cost?.get(item.id)
+                if(duration!=null || item.kind=="wish")TextButton({go("area/money")}){
+                    Text(if(duration!=null)"≈ "+workLabel(duration)+" роботи за ставкою цього місяця" else "Ціна в годинах · налаштувати")
+                }
                 Text(item.subtitle(),style=MaterialTheme.typography.bodyMedium)
                 if(item.text.isNotBlank())Text(item.text)
+                if(item.kind=="diary") b.journal.filter { it.id==item.source || it.kind=="diary" && it.source==item.id }.forEach { e->
+                    TextButton({detail=e.id}){Text(e.day.displayDay()+" · "+e.title)}
+                }
+                item.detail?.let { d->
+                    b.journal.find { it.id==d.card }?.let { card->TextButton({detail=card.id}){Text("← "+card.title)} }
+                    if(d.phase!="plan" || d.outcome.isNotBlank() || d.result.isNotBlank())Text(phases[d.phase].orEmpty())
+                    if(d.details.isNotBlank())Text(d.details)
+                    if(d.outcome.isNotBlank())Text("Очікування · "+d.outcome)
+                    if(d.result.isNotBlank())Text("Результат · "+d.result)
+                    val handler=androidx.compose.ui.platform.LocalUriHandler.current
+                    if(d.link.startsWith("https://",true)) TextButton({runCatching{handler.openUri(d.link)}.onFailure{message="Посилання не відкривається"}}){Text(d.link)}
+                    b.items.find { it.id==d.goal }?.let { aim->TextButton({go("plans")}){Text("Ціль · "+aim.title)} }
+                    projects.find { it.id==d.project }?.let { p->TextButton({go("plans")}){Text("Проєкт · "+p.name)} }
+                    if(d.reserve && !item.archived && plan.expenses!=null && plan.expenses[item.id]?.voided!=false)
+                        TextButton({go("finance")}){Text("Заплановано в бюджеті")}
+                }
+                if(item.kind in cardKinds){
+                    if(!item.archived)Row(Modifier.horizontalScroll(rememberScrollState())){
+                        kindsFor(item.area).filter { it !in cardKinds && it !in setOf("thought","win","diary","experiment") }.forEach { k->
+                            TextButton({edit(JournalEntry(area=item.area,kind=k,day=today,
+                                detail=EntryDetail(card=item.id,reserve=k=="gift")))},enabled=enabled){Text("+ "+journalKinds[k])}
+                        }
+                    }
+                    Text("Історія · "+related.size,style=MaterialTheme.typography.titleMedium)
+                    related.forEach { e->
+                        val actual=plan.expenses?.get(e.id)?.takeUnless { it.voided }
+                        TextButton({detail=e.id}){Text(e.title+" · "+e.day.displayDay()+
+                            (actual?.let{" · оплачено "+Money.formatMinor(it.amount)}?:e.estimate?.let{" · ≈ "+Money.formatMinor(it)}?:"")+
+                            if(e.archived)" · архів" else "")}
+                    }
+                }
+                key(item.id){ JournalMediaCard(item.id,vm) }
+                if(item.kind=="recipe"&&!item.archived)key(item.id+"-meal"){
+                    CookingTimer(item)
+                    MealLog(plan,vm,enabled,item)
+                }
                 if(linked!=null)TextButton({go("task/"+linked.id)}) {
                     Text("Задача · "+when(linked.status){"done"->"Виконано";"todo"->"В роботі";else->"Скасовано"})
                 }
@@ -126,6 +172,9 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                         save(b.withEntry(item.copy(completed=if(item.completed.isEmpty())today else "")))
                     },enabled=enabled){Text(if(item.completed.isEmpty())"Виконано" else "Повернути в роботу")}
                     if(item.kind in estimateKinds) {
+                        item.expenseProject?.takeIf(String::isNotBlank)?.let { id ->
+                            Text("Проєкт витрати · "+(state.bootstrap?.projects?.find { it.id==id }?.name?:"Недоступний"))
+                        }
                         val linkedId = item.expenseId()
                         val paid = linkedId?.let { plan.expenses?.get(it) }
                         val queued = state.walletQueue.find { it.id==linkedId }
@@ -138,6 +187,18 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                         }
                     }
                     if(item.kind=="thought") OutlinedButton({save(b.withEntry(item.copy(kind="note")))},enabled=enabled){Text("У нотатки")}
+                    if(item.kind in setOf("thought","idea","later")){
+                        if(b.items.none { it.id==item.id })OutlinedButton({
+                            val aim=Aim(kind="goal",id=item.id,title=item.title,description=item.text,date=item.due)
+                            val note=item.copy(kind="note",detail=(item.detail?:EntryDetail()).copy(goal=aim.id))
+                            save(b.withEntry(note).upsert(aim),true)
+                        },enabled=enabled && b.items.size<300){Text("Створити ціль і зберегти нотатку")}
+                        if(b.incubator.ideas.none { it.id==item.id } && projects.none { it.id==item.id })OutlinedButton({
+                            val idea=ProjectIdea(name=item.title,id=item.id)
+                            save(b.withEntry(item.copy(kind="note")).copy(incubator=b.incubator.copy(ideas=b.incubator.ideas+idea)),true)
+                        },enabled=enabled && b.incubator.ideas.size<100){Text("В інкубатор проєктів")}
+                    }
+                    if(b.incubator.ideas.any { it.id==item.id })TextButton({go("plans")}){Text("До інкубатора")}
                     if(linked==null && item.completed.isEmpty()){
                         JournalChoice("Проєкт",mapOf("" to "Без проєкту")+projects.associate { it.id to it.name },project){project=it}
                         OutlinedButton({vm.createTask(item.task(project.ifEmpty { null }),item.id){go("task/"+item.id)}},enabled=enabled){
@@ -150,8 +211,9 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                     Text(if(item.archived)"Відновити" else "В архів")
                 }
                 if(item.archived){
-                    if(confirm)Text("Запис буде видалено назавжди. Задача й операції збережуться окремо.")
-                    TextButton({if(confirm)save(b.copy(journal=b.journal-item)) else confirm=true},enabled=enabled){
+                    if(confirm)Text("Запис, вкладення і зв’язок із проєктом буде видалено. Задача й операції збережуться окремо.")
+                    if(related.isNotEmpty())Text("Перед видаленням від’єднай пов’язані записи.")
+                    TextButton({if(confirm)save(b.copy(journal=b.journal-item)) else confirm=true},enabled=enabled && related.isEmpty()){
                         Text(if(confirm)"Підтверджую видалення" else "Видалити")
                     }
                 }
@@ -162,6 +224,7 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
         val shoppingView=mode=="shopping"
         val term=query.trim()
         val rows=b.journal.filter { e->
+            if(mode=="history" && period!="all" && !e.day.startsWith(anchor.take(when(period){"year"->4;"day"->10;else->7})))return@filter false
             e.archived==archived && (kind.isEmpty() || kind==e.kind) &&
             (shoppingView || area.isEmpty() || e.area==area) &&
             when(mode){
@@ -170,11 +233,14 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                 "shopping"->e.kind=="buy"
                 "compare"->e.day in LocalDate.parse(today).minusDays(length-1L).toString()..today
                 else->true
-            } && (term.isEmpty() || listOf(e.title,e.text,e.subtitle(),e.ingredients.orEmpty().joinToString { it.name }).any { it.contains(term,true) })
+            } && (term.isEmpty() || listOfNotNull(e.title,e.text,e.subtitle(),e.detail?.link,e.detail?.details,
+                e.detail?.outcome,e.detail?.result,b.journal.find { it.id==e.detail?.card }?.title,
+                e.ingredients.orEmpty().joinToString { it.name }).any { it.contains(term,true) })
         }.sortedByDescending { it.day }.sortedBy { shoppingView && !it.isPending(links) }
         val other=if(path=="search" && term.isNotBlank() && !archived && kind.isEmpty()) buildList {
             state.tasks.forEach { if(it.title.contains(term,true))add(("Задача · "+it.title) to ("task/"+it.id)) }
             projects.forEach { if(it.name.contains(term,true))add(("Проєкт · "+it.name) to "plans") }
+            b.projectLog.forEach { if(it.text.contains(term,true))add(("Історія проєкту · "+it.text) to "plans") }
             b.items.forEach { if(!it.archived && it.title.contains(term,true))add(((if(it.kind=="dream")"Мрія" else "Ціль")+" · "+it.title) to "plans") }
             b.habits.forEach { if(it.title.contains(term,true))add(("Звичка · "+it.title) to ("focusHabits/"+it.area)) }
             areas.forEach { (a,title)->if(title.contains(term,true))add(("Сфера · "+title) to ("area/"+a)) }
@@ -191,9 +257,33 @@ internal fun JournalScreen(state:LifeUiState,vm:LifeViewModel,path:String,scope:
                         }
                     }
                     if(!shoppingView)JournalChoice("Сфера",mapOf("" to "Усі сфери")+areas,area){area=it;kind=""}
+                    if(mode=="history"){
+                        JournalChoice("Період",mapOf("all" to "Весь час","year" to "Рік","month" to "Місяць","day" to "День"),period){period=it}
+                        if(!archived) Capsules(b,today,enabled){save(b.copy(capsules=it))}
+                        if(period!="all")JournalDate("Дата в періоді",anchor,today){anchor=it}
+                        Text("Днів · "+rows.map{it.day}.distinct().size+" · Досягнень · "+rows.count{it.kind=="win"}+" · Подій · "+rows.size)
+                        if(!archived)scoped.filter{it.day<today && it.day.takeLast(5)==today.takeLast(5)}.forEach { past->
+                            TextButton({detail=past.id}){Text("Цього дня у "+past.day.take(4)+" · "+past.title)}
+                            TextButton({edit(JournalEntry(area=past.area,kind="diary",day=today,source=past.id,
+                                title=("Тоді й зараз · "+past.title).take(140)))}){Text("Що змінилося?")}
+                        }
+                        if(!skip&&!archived){
+                            val memory=scoped.find { it.day==today && it.kind !in setOf("thought","diary") }
+                            val question=memory?.let { "Що варто запам’ятати про «"+it.title+"»?" }
+                            Text(question?:"Що хочеш запам’ятати з цього дня?")
+                            TextButton({edit(JournalEntry(area=memory?.area?:area.ifBlank{"personal"},kind="diary",day=today,
+                                source=memory?.id,title=question.orEmpty().take(140)))}){Text("Додати спогад")}
+                            TextButton({skip=true}){Text("Пропустити")}
+                        }
+                    }
                     if(area.isNotBlank() && !shoppingView){
+                        if(area=="health") TextButton({go("health")}){Text("Вага, кроки, сон і Health Connect")}
+                        if(area in setOf("kitchen","home")&&mode=="areas")
+                            KitchenPanel(plan,area=="home",enabled,::edit,{detail=it}){save(it)}
+                        if(area=="kitchen"&&mode=="areas")MealLog(plan,vm,enabled)
                         if(area=="shop") TextButton({go("finance")}){Text("Виплати з CRM у фінансах")}
                         if(area=="money") TextButton({go("recurring")}){Text("Регулярні платежі")}
+                        if(area=="money" && mode=="areas")WorkTime(plan,enabled){save(it)}
                         Row {
                             TextButton({go("vision/"+area)}){Text("Пріоритети")}
                             TextButton({go("focusHabits/"+area)}){Text("Звички")}

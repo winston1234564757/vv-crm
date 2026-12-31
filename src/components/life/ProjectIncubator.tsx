@@ -8,6 +8,7 @@ import rhythm from './rhythm.module.css';
 type Idea = Incubator['ideas'][number];
 type Props = {
   data: Incubator;
+  histories?:Record<string,{state:string}>;
   projects: LifeProjectRow[];
   tasks: { project_id: string | null; status: string }[];
   busy: boolean;
@@ -15,7 +16,7 @@ type Props = {
   launch: (idea: Idea) => void;
 };
 
-export function ProjectIncubator({data, projects, tasks, busy, save, launch}: Props) {
+export function ProjectIncubator({data, projects, tasks, busy, save, launch, histories}: Props) {
   const [name, setName] = useState('');
   const [limit, setLimit] = useState('');
   const [now, setNow] = useState(0);
@@ -27,7 +28,7 @@ export function ProjectIncubator({data, projects, tasks, busy, save, launch}: Pr
     return ()=>{clearTimeout(first); clearInterval(timer);};
   },[]);
   const ideas = pendingIdeas(data, projects);
-  const active = projects.filter(p=>!p.archived_at);
+  const active = projects.filter(p=>!p.archived_at&&(histories?.[p.id]?.state??'active')==='active');
   const activeIds = new Set(active.map(p=>p.id));
   const open = tasks.filter(t=>t.status==='todo' && t.project_id && activeIds.has(t.project_id)).length;
   const deadlines = active.map(p=>p.passport?.deadline).filter(Boolean).sort();

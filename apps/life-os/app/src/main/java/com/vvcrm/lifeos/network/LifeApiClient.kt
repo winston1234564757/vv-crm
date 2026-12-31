@@ -40,6 +40,12 @@ class LifeApiClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
+    suspend fun media(token:String,entry:String,attachment:com.vvcrm.lifeos.data.JournalFile?,remove:String?):ApiResult<com.vvcrm.lifeos.data.MediaResponse> {
+        val method=when {remove!=null->"DELETE";attachment!=null->"POST";else->"GET"}
+        val path="/api/life/media?entry=$entry"+(remove?.let{"&id=$it"}?:"")
+        return requestJson(method,path,attachment?.let { json.encodeToString(it) },token)
+    }
+
     suspend fun login(email: String, password: String): ApiResult<LifeSession> =
         requestJson("POST", "/api/life/auth/login", json.encodeToString(mapOf("email" to email, "password" to password)), null)
 

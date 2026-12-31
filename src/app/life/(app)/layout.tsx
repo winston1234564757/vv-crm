@@ -1,6 +1,7 @@
 import { requireLifePageUser } from '@/lib/life/auth';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { LifeShell } from '@/components/life/LifeShell';
+import { OfflineInbox } from '@/components/life/OfflineInbox';
 import { planSnapshot } from '@/lib/life/services/plan';
 import { listCategories } from '@/lib/life/services/finance';
 import { formatMinor } from '@/lib/life/domain/money';
@@ -22,6 +23,7 @@ export default async function LifeAppLayout({ children }: { children: React.Reac
   });
   return (
     <LifeShell email={user.email ?? ''} timezone={settings.timezone} purchases={quick}>
+      <OfflineInbox key={user.id} owner={user.id} zone={settings.timezone}/>
       {children}
     </LifeShell>
   );

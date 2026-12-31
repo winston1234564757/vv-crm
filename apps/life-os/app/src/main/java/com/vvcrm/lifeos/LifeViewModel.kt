@@ -76,6 +76,35 @@ data class LifeUiState(
 class LifeViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val storage = LifeStorage(application)
+    private val sendingInbox=java.util.concurrent.atomic.AtomicBoolean(false)
+
+    suspend fun inboxQueue(add:com.vvcrm.lifeos.data.PendingThought?=null,remove:String?=null):List<com.vvcrm.lifeos.data.PendingThought>{
+        val owner=_state.value.session?.email?:error("No session")
+        return storage.changeInbox(owner,add,remove)
+    }
+
+    suspend fun flushInbox(){
+        val current=_state.value.session?:return
+        if(!_hasInternet.value||!sendingInbox.compareAndSet(false,true))return
+        var sent=false
+        try{
+            for(row in storage.changeInbox(current.email)){
+                val active=_state.value.session?.takeIf { it.email==current.email }?:break
+                val payload=kotlinx.serialization.json.buildJsonObject {
+                    put("id",kotlinx.serialization.json.JsonPrimitive(row.id))
+                    put("title",kotlinx.serialization.json.JsonPrimitive(row.title))
+                    put("day",kotlinx.serialization.json.JsonPrimitive(row.day))
+                }
+                val outcome=executeWithAuth(active){api.record(it,"inbox",payload)}?.second
+                if(outcome !is ApiResult.Success || outcome.value["id"]!=kotlinx.serialization.json.JsonPrimitive(row.id))break
+                storage.changeInbox(current.email,remove=row.id)
+                sent=true
+            }
+        }finally{
+            sendingInbox.set(false)
+            if(sent&&_state.value.session?.email==current.email)refreshPlan()
+        }
+    }
     private val api = LifeApiClient()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
@@ -300,6 +329,13 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value=_state.value.copy(plan=plan,planError=plan==null)
             }
         }
+    }
+
+    suspend fun journalMedia(entry:String,file:com.vvcrm.lifeos.data.JournalFile?,remove:String?):com.vvcrm.lifeos.data.MediaResponse? {
+        val current=_state.value.session?:return null
+        val result=executeWithAuth(current){api.media(it,entry,file,remove)}?.second
+        if(current.email!=_state.value.session?.email)return null
+        return (result as? ApiResult.Success)?.value
     }
 
     fun savePlan(revision:Int,body:com.vvcrm.lifeos.data.Board,done:()->Unit={}) {

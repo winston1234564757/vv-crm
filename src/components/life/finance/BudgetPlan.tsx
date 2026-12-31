@@ -13,6 +13,8 @@ type Draft = { id: string; title: string; amount: string; date: string; fundId: 
 
 export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: string }) {
   const router = useRouter();
+  const [calendarDay,setCalendarDay]=useState('');
+  const [occurrences,setOccurrences]=useState(plan.occurrences??[]);
   const [days, setDays] = useState(plan.days);
   const [items, setItems] = useState<Draft[]>(() => plan.items.map(({ id, title, date, due, fundId }) => ({
     id, title, date, fundId: fundId ?? null, amount: formatMinor(due).replace(/\s*₴$/, ''),
@@ -37,7 +39,7 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
     setSaved(false);
     startTransition(async () => {
       try {
-        const response = await saveBudgetPlanAction({ days, revision, items: payload });
+        const response = await saveBudgetPlanAction({ days, revision, items: payload,occurrences });
         if (response.revision === undefined) {
           setError(response.error ?? 'Не вдалося зберегти план бюджету.');
           return;
@@ -69,6 +71,35 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
         <div><dt className="text-xs">Залишиться за планом</dt><dd className={`break-words font-semibold ${plan.free < 0 ? 'text-[var(--life-error)]' : ''}`}>{plan.hasAccounts === false || plan.status === 'unconfigured' ? 'Невідомо' : formatMinor(plan.free)}</dd></div>
       </dl>
       {plan.deficitDate && <p className="mt-2 text-sm text-[var(--life-error)]">За планом може забракнути грошей {formatCalendarDateLabel(plan.deficitDate)}.</p>}
+      {plan.calendar&&<details className="my-3 border-y border-current/10 py-2">
+        <summary className="cursor-pointer py-2 font-semibold">Календар плану · до {formatCalendarDateLabel(plan.through)}</summary>
+        <p className={rhythm.muted}>Познач потрібні дати й збережи план. Після підтвердження операції резерв зніметься. Якщо вже додав платіж вручну, залиш дату без позначки.</p>
+        {!plan.calendar.complete&&<p role="alert">Деякі події недоступні або не вмістились у календар.</p>}
+        <label className="my-3 block max-w-xs">Дата
+          <select className={rhythm.field} value={calendarDay} onChange={e=>setCalendarDay(e.target.value)}>
+            <option value="">Весь період</option>
+            {[...new Set(plan.calendar.events.map(e=>e.date))].map(date=><option key={date} value={date}>{formatCalendarDateLabel(date)}</option>)}
+          </select>
+        </label>
+        {!plan.calendar.events.length&&<p>У цьому періоді немає подій.</p>}
+        {plan.calendar.events.filter(e=>!calendarDay||calendarDay===e.date).map(e=>
+          <div key={e.source+e.id+e.date} className="flex flex-wrap items-center justify-between gap-1 border-b border-current/10 py-2">
+            <span>{e.title}<small className="block">{formatCalendarDateLabel(e.date)} · {e.source==='manual'?'План':e.source==='journal'?'Журнал':'Регулярна'}
+              {e.date<today?' · минув термін':''}</small></span>
+            <b>{e.income?'+':'−'}{formatMinor(e.amount)}</b>
+            {e.source==='recurring'&&!e.income&&<label className="flex min-h-11 w-full items-center gap-2">
+              <input type="checkbox" disabled={pending} checked={occurrences.includes(e.id+'/'+e.date)}
+                onChange={ev=>{const key=e.id+'/'+e.date;setSaved(false);
+                  setOccurrences(ev.target.checked?[...occurrences,key]:occurrences.filter(k=>k!==key))}}/>
+              Врахувати в бюджеті{items.some(i=>i.date===e.date&&parseMoneyToMinor(i.amount)===e.amount)?' · є схожий ручний запис':''}
+            </label>}
+          </div>)}
+      </details>}
+      {!!plan.journalItems?.length&&<div className="mt-4 space-y-2 text-sm">
+        <h3 className="font-semibold">Із журналу · редагуй у джерелі</h3>
+        {plan.journalItems.map(e=><a className="flex flex-wrap justify-between gap-2 py-2 underline" key={e.id} href={'/life/areas?entry='+e.id}>
+          <span>{e.title} ↗</span><span>{formatCalendarDateLabel(e.date)} · {formatMinor(e.due)}</span></a>)}
+      </div>}
       <form className="mt-4 space-y-4" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); save(); }}>
         <fieldset disabled={pending} className="min-w-0 space-y-3">
           <label className="block max-w-48 space-y-1 text-sm font-medium">

@@ -20,11 +20,12 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
         options: Bundle,
     ) {
         val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val buttons=if(widget==LifeWidget.Universal)DeviceActions.buttons(context) else null
         val views = RemoteViews(context.packageName, R.layout.life_widget).apply {
             setTextViewText(R.id.life_widget_title, widget.title)
-            bind(context, R.id.life_widget_primary, widget.primary)
-            bind(context, R.id.life_widget_secondary, widget.secondary.takeIf { width >= 180 })
-            bind(context, R.id.life_widget_tertiary, widget.tertiary.takeIf { width >= 250 })
+            bind(context, R.id.life_widget_primary, buttons?.get(0)?:widget.primary)
+            bind(context, R.id.life_widget_secondary, (buttons?.get(1)?:widget.secondary).takeIf { width >= 180 })
+            bind(context, R.id.life_widget_tertiary, (buttons?.get(2)?:widget.tertiary).takeIf { width >= 250 })
         }
         manager.updateAppWidget(id, views)
     }

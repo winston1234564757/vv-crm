@@ -73,6 +73,14 @@ fun TodayScreen(
     val date = localTime.toLocalDate().toString()
     val stale = today != null && today.date != date
     var returning by rememberSaveable(state.email, date) { mutableStateOf(false) }
+    val visits=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("life_day_visits",android.content.Context.MODE_PRIVATE)
+    LaunchedEffect(state.email,date,stale,state.offline,today?.date){
+        if(state.email.isNotEmpty()&&!state.offline&&!stale&&today?.date==date){
+            val previous=visits.getString(state.email,null)
+            if(previous!=null && previous<=localTime.toLocalDate().minusDays(7).toString())returning=true
+            visits.edit().putString(state.email,date).apply()
+        }
+    }
     var deferredOpen by rememberSaveable(state.email, date) { mutableStateOf(false) }
     LaunchedEffect(date, stale) {
         if (stale && !state.offline && !state.loading) onRetry()
@@ -141,6 +149,13 @@ fun TodayScreen(
             }
         }
         val plan = state.plan
+        item(key="offline_thoughts"){OfflineThoughts(state,vm)}
+        if(plan!=null && !state.offline && !state.planError && plan.date==date){
+            item(key="day_guide"){DayGuideCard(plan,vm,!state.loading&&!state.saving,navigate)}
+            item(key="day_setup"){SetupSteps(plan.body,!state.loading&&!state.saving,navigate){next->
+                vm.savePlan(plan.revision,next){}
+            }}
+        }
         if (state.email.isNotBlank() && !state.offline && error == null && today?.date == date && plan?.date == date) {
             item(key = "evening_review") {
                 EveningReviewCard(state.email, localTime.toLocalTime(), date, plan.completed, today.tasksDue.size)

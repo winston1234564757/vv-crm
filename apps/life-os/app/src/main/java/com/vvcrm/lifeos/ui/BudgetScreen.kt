@@ -57,11 +57,13 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var waitingForLatest by remember { mutableStateOf(false) }
+    var occurrences by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val enabled = !state.offline && !loading && !saving && !waitingForLatest
     fun applyPlan(value: BudgetPlan) {
         plan = value
         items = value.items
+        occurrences = value.occurrences
         days = value.days.toString()
         waitingForLatest = false
     }
@@ -109,7 +111,42 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
             label = { Text("Період плану, 1–365 днів") }, singleLine = true, isError = horizon == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = enabled,
             shape = MaterialTheme.shapes.small)
-        if (items.isEmpty()) Text("Майбутніх платежів ще немає.", style = MaterialTheme.typography.bodyMedium)
+        saved.calendar?.let { calendar->
+            var expanded by remember {mutableStateOf(false)}
+            var selected by remember(calendar){mutableStateOf("")}
+            var limit by remember(selected){mutableIntStateOf(15)}
+            TextButton({expanded=!expanded}){Text("Календар плану · до "+saved.through)}
+            if(expanded){
+                Text("Познач дати й збережи план. Після підтвердження операції резерв зніметься. Якщо вже додав платіж вручну, залиш дату без позначки.")
+                if(!calendar.complete)Text("Деякі події недоступні або не вмістились у календар.")
+                JournalChoice("Дата",mapOf("" to "Весь період")+calendar.events.associate {
+                    it.date to it.date.split("-").reversed().joinToString(".")
+                },selected){selected=it}
+                val visible=calendar.events.filter { selected.isEmpty() || it.date==selected }
+                if(visible.isEmpty())Text("У цьому періоді немає подій.")
+                visible.take(limit).forEach { e->
+                    val source=when(e.source){"journal"->"Журнал";"recurring"->"Регулярна";else->"План"}
+                    Text(e.date+" · "+source+if(state.plan?.date?.let { e.date<it }==true)" · минув термін" else "")
+                    Text(e.title+" · "+(if(e.income)"+" else "−")+Money.formatMinor(e.amount),style=MaterialTheme.typography.titleMedium)
+                    if(e.source=="recurring" && !e.income){
+                        val key=e.id+"/"+e.date
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            androidx.compose.material3.Checkbox(key in occurrences,{
+                                occurrences=if(it)occurrences+key else occurrences-key
+                            },enabled=enabled)
+                            Text(if(items.any { it.date==e.date && it.due==e.amount })"Врахувати · є схожий ручний запис" else "Врахувати в бюджеті")
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                if(visible.size>limit)TextButton({limit+=15}){Text("Ще події")}
+            }
+        }
+        if (items.isEmpty() && saved.journalItems.isEmpty()) Text("Ручних платежів ще немає.", style = MaterialTheme.typography.bodyMedium)
+        if(saved.journalItems.isNotEmpty()){
+            Text("Із журналу · редагуй у джерелі")
+            saved.journalItems.forEach { item->Text(item.title+" · "+item.date+" · "+Money.formatMinor(item.due)) }
+        }
         items.forEach { entry ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -124,7 +161,7 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
             editor = BudgetCommitment(UUID.randomUUID().toString(), "", 0, state.wallet?.date ?: saved.through)
         }, section = RhythmSection.Finance, enabled = enabled && items.size < 100, secondary = true)
         RhythmAction("Зберегти план", {
-            val draft = BudgetDraft(saved.revision, horizon ?: return@RhythmAction, items)
+            val draft = BudgetDraft(saved.revision, horizon ?: return@RhythmAction, items,occurrences)
             saving = true
             error = null
             scope.launch {
@@ -154,7 +191,7 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
                     }
                 } finally { saving = false }
             }
-        }, section = RhythmSection.Finance, enabled = enabled && horizon != null && (items != saved.items || horizon != saved.days))
+        }, section = RhythmSection.Finance, enabled = enabled && horizon != null && (items != saved.items || horizon != saved.days || occurrences!=saved.occurrences))
     }
     editor?.let { entry ->
         BudgetCommitmentDialog(entry, { editor = null }, {

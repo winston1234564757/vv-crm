@@ -591,6 +591,7 @@ private fun WalletEditor(w:Wallet, kind:String, debt:Obligation?, state:LifeUiSt
                      style=MaterialTheme.typography.bodyMedium)
                 Text("Річна ставка × дні / 365. Якщо кредитор нарахував іншу суму, вкажи її нижче.",style=MaterialTheme.typography.bodySmall)
             }
+            if(kind=="expense"||kind=="income")LocalDictation(true,!locked){amount=it.take(17)}
             OutlinedTextField(amount,{amount=it.take(17)},Modifier.fillMaxWidth().focusRequester(amountFocus),label={Text(
                 when(kind) {"account" -> "Початковий залишок, ₴"; "debt" -> "Початкове тіло, ₴"; "payment" -> "Увесь платіж із комісією, ₴";else -> "Сума, ₴"})},
                 textStyle=MaterialTheme.typography.headlineSmall,keyboardOptions=decimal,singleLine=true,

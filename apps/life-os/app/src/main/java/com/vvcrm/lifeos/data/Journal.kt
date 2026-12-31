@@ -11,25 +11,35 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 val journalKinds = linkedMapOf(
+    "vehicle" to "Автомобіль","defect" to "Дефект","household" to "Дім або зона","upkeep" to "Обслуговування",
+    "person" to "Картка людини","gift" to "Подарунок","contact" to "Зв’язатися","occasion" to "Важлива дата",
+    "decision" to "Рішення","delegate" to "Делегування","later" to "Подивитися пізніше","idea" to "Ідея",
     "thought" to "Думка", "note" to "Нотатка", "diary" to "Щоденник", "win" to "Досягнення",
     "experiment" to "Експеримент", "shift" to "Зміна", "training" to "Тренування", "energy" to "Енергія",
     "recipe" to "Рецепт", "buy" to "Покупка", "service" to "Сервіс", "repair" to "Ремонт",
     "promise" to "Обіцянка", "practice" to "Практика", "wish" to "Бажана покупка",
 )
 val journalUnits = mapOf("shift" to "год","training" to "хв","practice" to "хв","energy" to "з 5","recipe" to "порцій","service" to "км")
-val estimateKinds = setOf("service","repair","recipe","buy","wish")
+val estimateKinds = setOf("service","repair","recipe","buy","wish","gift","upkeep")
+val cardKinds=setOf("vehicle","person","household")
+val phases=mapOf("plan" to "Заплановано","research" to "Дослідження","trial" to "Перевірка","doing" to "У роботі","wait" to "Очікування","ready" to "Готово")
+@Serializable data class EntryDetail(
+    val card:String="",val goal:String="",val project:String="",val phase:String="plan",val reserve:Boolean=false,
+    val outcome:String="",val result:String="",val link:String="",val details:String="",
+)
 @Serializable data class JournalExpense(val amount:Long, val day:String, val voided:Boolean)
+@Serializable data class ProjectCost(val spent:Long, val remaining:Long?, val entries:List<String>)
 fun JournalEntry.expenseId():String? = id.takeIf { kind in estimateKinds && kind != "recipe" }
 fun kindsFor(area:String) = (when(area) {
     "money" -> listOf("wish")
     "kitchen" -> listOf("recipe","buy")
-    "home" -> listOf("buy","repair")
-    "people" -> listOf("promise")
+    "home" -> listOf("buy","repair","household","upkeep")
+    "people" -> listOf("promise","person","gift","contact","occasion")
     "health" -> listOf("training","energy")
-    "growth" -> listOf("practice","experiment")
-    "car" -> listOf("service","repair")
-    "shop" -> listOf("shift")
-    else -> listOf("diary","win")
+    "growth" -> listOf("practice","experiment","later","idea")
+    "car" -> listOf("service","repair","vehicle","defect")
+    "shop" -> listOf("shift","decision","delegate")
+    else -> listOf("diary","win","later","idea")
 } + listOf("note","thought","diary","win","experiment")).distinct()
 
 @Serializable data class Ingredient(val name:String,val qty:Double,val unit:String)
@@ -42,8 +52,11 @@ fun kindsFor(area:String) = (when(area) {
     @EncodeDefault(EncodeDefault.Mode.NEVER) val estimate:Long?=null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val ingredients:List<Ingredient>?=null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val source:String?=null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val expenseProject:String?=null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val detail:EntryDetail?=null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val cook:Cooking?=null,
 ) {
-    fun actionable() = due.isNotEmpty() || kind in setOf("buy","repair","promise","wish","experiment")
+    fun actionable() = due.isNotEmpty() || kind in setOf("buy","repair","promise","wish","experiment","gift","contact","upkeep","defect","decision","delegate","later","idea")
     fun task(project:String?) = TaskFormData(title,notes=text.ifBlank { null },projectId=project,dueDate=due.ifBlank { null })
     fun valid(today:String):Boolean {
         val limit=when(kind) {
@@ -55,6 +68,8 @@ fun kindsFor(area:String) = (when(area) {
             else -> 0
         }
         return title.isNotBlank() && title.length<=140 && text.length<=1000 && kind in kindsFor(area) &&
+            (detail?.reserve!=true || (due.isNotBlank() && estimate!=null && expenseId()!=null)) &&
+            (detail==null || detail.link.isEmpty() || detail.link.startsWith("https://",true)) &&
             runCatching { LocalDate.parse(day); if(due.isNotBlank()) LocalDate.parse(due); day<=today }.getOrDefault(false) &&
             (if(limit==0) value==null else value!=null && value in 1..limit) &&
             (estimate==null || kind in estimateKinds && estimate in 1..1000000000000L) &&

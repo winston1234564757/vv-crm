@@ -35,6 +35,26 @@ export const projectPassportSchema = z.object({
 
 export type ProjectPassport = z.infer<typeof projectPassportSchema>;
 
+export const layoutSchema=z.object({
+  id:z.string().uuid(),name:z.string().trim().min(1).max(60),
+  fields:z.array(z.string().trim().min(1).max(60)).max(12),
+  stages:z.array(z.string().trim().min(1).max(200)).max(50),
+  criteria:z.array(z.string().trim().min(1).max(200)).max(50),
+  hidden:z.array(section).max(7).refine(s=>new Set(s).size===s.length),
+}).strict();
+export type PassportLayout=z.infer<typeof layoutSchema>;
+export const basicLayouts:PassportLayout[]=[
+  {id:'370b58ef-1646-42aa-a540-20c71002e610',name:'Перевірка бізнес-ідеї',
+    fields:['Проблема','Для кого','Очікувана віддача','Межа витрат на перевірку'],hidden:[],
+    stages:['Дослідження','Пробний запуск','Рішення'],criteria:['Зібрано відгуки','Рішення зафіксовано']},
+  {id:'370b58ef-1646-42aa-a540-20c71002e611',name:'Ремонт',
+    fields:['Виконавець','Гарантія'],hidden:[],stages:['Огляд','Кошторис','Роботи','Приймання'],
+    criteria:['Узгоджено вартість','Результат оглянуто','Витрати записано']},
+  {id:'370b58ef-1646-42aa-a540-20c71002e612',name:'Опанувати навичку',
+    fields:['Початковий рівень','Практика','Як перевірю результат'],hidden:['budget'],
+    stages:['Вибір матеріалів','Практика','Самоперевірка'],criteria:['Є самостійна робота']},
+];
+
 export function projectTemplate(source: ProjectPassport): ProjectPassport {
   const reset = (rows: ProjectPassport['criteria']) => rows.map(({ title }) => ({ title, done: false }));
   return {

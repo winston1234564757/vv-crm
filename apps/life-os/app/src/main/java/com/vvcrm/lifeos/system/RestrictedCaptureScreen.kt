@@ -109,6 +109,7 @@ internal fun RestrictedCaptureScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (financeKind != null) {
+                    com.vvcrm.lifeos.ui.LocalDictation(true,!state.saving&&!submitted){input=it.take(22);confirm=false}
                     Text("Рахунок і категорія задані в налаштуваннях швидкого створення.")
                 }
                 if (state.offline) Text("Потрібен інтернет для швидкого запису з цієї панелі.")

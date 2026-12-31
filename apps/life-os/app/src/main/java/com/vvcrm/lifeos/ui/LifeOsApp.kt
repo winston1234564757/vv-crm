@@ -349,8 +349,8 @@ internal fun LifeOsApp(
                 }
                 composable("me") { PersonalScreen(state,viewModel,false){navController.navigate(it)} }
                 composable("habits") { PersonalScreen(state,viewModel,true){navController.navigate(it)} }
-                composable("progress") { ReviewScreen(state, false) { navController.navigate(it) } }
-                composable("insights") { ReviewScreen(state, true) { navController.navigate(it) } }
+                composable("progress") { ReviewScreen(state, false, viewModel) { navController.navigate(it) } }
+                composable("insights") { ReviewScreen(state, true, viewModel) { navController.navigate(it) } }
                 composable("today") {
                     TodayScreen(
                         vm = viewModel,

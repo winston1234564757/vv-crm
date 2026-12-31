@@ -6,6 +6,16 @@ import org.junit.Test
 import java.time.LocalDate
 
 class JournalTest {
+    @Test fun projectExpenseWireContract() {
+        val row=JournalEntry(area="car",kind="repair",day=day,title="Test",expenseProject="p")
+        fun payload(item:JournalEntry)=board.withEntry(item).payload(3)["body"]!!.jsonObject["journal"]!!.jsonArray.single().jsonObject
+        assertEquals("p",payload(row)["expenseProject"]!!.jsonPrimitive.content)
+        assertEquals("",payload(row.copy(expenseProject=""))["expenseProject"]!!.jsonPrimitive.content)
+        assertFalse(payload(recipe).containsKey("expenseProject"))
+        val totals=Json.decodeFromString<ProjectCost>("""{"spent":65432,"remaining":-5432,"entries":["a"]}""")
+        assertEquals(-5432L,totals.remaining)
+        assertEquals(65432L,totals.spent)
+    }
     @Test fun expenseIsStableForOneTimeItemsButNotRecipeTemplates() {
         val item = JournalEntry(area="car",kind="repair",day="2027-01-02",title="Test")
         listOf("repair","service","wish","buy").forEach { assertEquals(item.id,item.copy(kind=it).expenseId()) }

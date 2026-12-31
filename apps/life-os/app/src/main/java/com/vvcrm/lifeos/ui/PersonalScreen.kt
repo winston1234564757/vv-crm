@@ -39,6 +39,7 @@ internal fun PersonalScreen(state:LifeUiState, vm:LifeViewModel, habits:Boolean,
             }
         }
         if(habits) {
+            GrowthPanel(day,vm,enabled,false,area)
             b.habits.filter { area.isEmpty() || it.area==area }.forEach { habit ->
                 Column {
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {

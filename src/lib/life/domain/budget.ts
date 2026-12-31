@@ -3,6 +3,10 @@ import { isValidIsoDate } from './dates';
 import { addDaysIso } from './recurrence';
 
 export const budgetSchema = z.object({
+  occurrences:z.array(z.string().refine(key=>{
+    const [id,date,...rest]=key.split('/');
+    return !rest.length&&z.string().uuid().safeParse(id).success&&!!date&&isValidIsoDate(date);
+  })).max(600).refine(rows=>new Set(rows).size===rows.length).optional(),
   days: z.number().int().min(1).max(365),
   items: z.array(z.object({
     id: z.string().uuid(),

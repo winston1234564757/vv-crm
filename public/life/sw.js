@@ -1,4 +1,4 @@
-const CACHE = 'life-os-shell-v2';
+const CACHE = 'life-os-shell-v3';
 const SHELL = [
   '/life/manifest.webmanifest',
   '/life/icons/icon-192.png',

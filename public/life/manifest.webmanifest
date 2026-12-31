@@ -6,6 +6,12 @@
   "start_url": "/life",
   "scope": "/life",
   "display": "standalone",
+  "shortcuts": [
+    {"name":"Додати витрату","url":"/life/finance#expense"},
+    {"name":"Новий дохід","url":"/life/finance#income"},
+    {"name":"Швидка думка","url":"/life/inbox?add=thought"},
+    {"name":"Створити задачу","url":"/life/tasks#task-composer-title"}
+  ],
   "background_color": "#F6F8FC",
   "theme_color": "#1338BE",
   "icons": [

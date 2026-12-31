@@ -65,6 +65,8 @@ internal fun HealthScreen(state: LifeUiState, vm: LifeViewModel) {
                 enabled = !state.loading && !state.saving, secondary = true)
         }
         if (plan == null) return@Column
+        if(!state.offline && !state.planError) MeasurementsCard(plan,state.bootstrap?.settings?.timezone?:"Europe/Kyiv",writable,vm)
+        if(!state.offline && !state.planError) MealLog(plan,vm,writable)
 
         val today = LocalDate.parse(plan.date)
         val todayMinutes = plan.body.sleep.takeIf { plan.body.night == plan.date && it > 0 }

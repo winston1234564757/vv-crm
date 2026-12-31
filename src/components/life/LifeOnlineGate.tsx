@@ -21,12 +21,11 @@ export function LifeOnlineGate({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className={online ? 'contents' : undefined} hidden={!online} inert={!online}>{children}</div>
-      {!online && (
-        <main className="mx-auto max-w-lg px-6 py-20 text-center" aria-live="polite">
+        <main hidden={online} className="mx-auto max-w-lg px-6 py-20 text-center" aria-live="polite">
           <h1 className="text-2xl font-semibold">Немає інтернету</h1>
-          <p className="mt-2">Підключись до мережі, щоб продовжити.</p>
+          <p className="mt-2">Після підключення повернешся до відкритого екрана.</p>
+          <div id="life-offline-inbox" />
         </main>
-      )}
     </>
   );
 }

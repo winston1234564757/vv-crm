@@ -22,7 +22,7 @@ internal fun ProjectIncubator(
 ) {
     val data = day.body.incubator
     val ideas = data.pending(projects)
-    val active = projects.filter { it.archivedAt == null }
+    val active = projects.filter { it.archivedAt == null && (day.histories[it.id]?.state?:"active")=="active" }
     var show by rememberSaveable { mutableStateOf(false) }
     var limit by rememberSaveable(data.limit) { mutableStateOf(data.limit.toString()) }
     var name by rememberSaveable { mutableStateOf("") }
