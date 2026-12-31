@@ -130,13 +130,15 @@ export function NextAction({ tasks, archived, initialTime, timezone, profile, pa
 
   return (
     <section aria-label="Наступна дія" data-life-area="tasks" className={rhythm.panel}>
-      <button type="button" className={`${rhythm.action} mb-3`} data-variant="secondary"
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+      <strong className={rhythm.sectionTitle}>{returning?'Огляд дня':'Наступна дія'}</strong>
+      <button type="button" className="min-h-11 text-sm font-medium text-[var(--life-accent)]"
         aria-expanded={returning} aria-controls={overviewId} onClick={toggleOverview}>
-        {returning ? 'До наступної дії' : 'Короткий огляд дня'}
+        {returning ? 'До наступної дії' : 'Огляд дня'}
       </button>
+      </div>
       <div id={overviewId} hidden={!overview}>
         {overview && <div className="mb-4 space-y-3 border-b pb-4">
-          <h2 className={rhythm.sectionTitle}>Короткий огляд дня</h2>
           {overview.primary && <p>{overview.previous ? 'Попередня справа' : 'Наступна справа'} · <Link className="font-semibold underline"
             href={`/life/tasks/${overview.primary.id}`}>{overview.primary.title}</Link></p>}
           {overview.alternatives.length > 0 && <ul className="space-y-2">

@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {emptyPlan, type Plan} from '../life/domain/plan';
 import {type Entry} from '../life/domain/journal';
+import {blankDetails} from '../life/domain/journal';
 import {areaOverview} from '../life/domain/area-overview';
 
 const today='2027-01-02';
@@ -45,5 +46,27 @@ describe('area overview',()=>{
   it('preserves an explicit zero step count',()=>{
     const row=read([],{measurements:[{day:today,grams:null,steps:0,energy:4,training:null,sleep:null,note:''}]}).find(s=>s.area==='health')!;
     expect(row.summary).toBe('Кроки сьогодні · 0 · Енергія · 4/5');
+  });
+  it('shows the person and only upcoming dates within seven days',()=>{
+    const card:Entry={...base,area:'people',kind:'person',title:'Контакт'};
+    const action:Entry={...card,kind:'occasion',title:'Річниця',id:'b',due:'2027-01-08',detail:{...blankDetails,card:card.id}};
+    const row=read([card,action,{...action,id:'c',due:'2027-01-09'}]).find(r=>r.area==='people')!;
+    expect(row.queue[0].title).toBe('Контакт · Річниця');
+    expect(row.summary).toContain('дат на 7 днів 1');
+    expect(read([{...card,archived:true},action])[0].queue[0].title).toBe('Річниця');
+  });
+  it('keeps archived recipes off the dashboard and ignores tomorrow’s menu',()=>{
+    const recipe:Entry={...base,kind:'recipe',area:'kitchen',title:'Рис',value:2};
+    const menu={id:'m',day:today,recipe:'a',packed:false,portions:2};
+    const row=read([recipe,{...recipe,id:'b',archived:true,title:'Суп'},{...recipe,id:'c',title:'Паста'}],
+      {kitchen:{stock:[],menu:[menu,{...menu,id:'n',recipe:'b'},{...menu,id:'o',recipe:'c',day:'2027-01-03'}]}})
+      .find(r=>r.area==='kitchen')!;
+    expect(row.summary).toBe('Меню сьогодні · Рис · купити 0');
+  });
+  it('prefers a consolidated measurement over manual training and preserves the sleep log',()=>{
+    const training:Entry={...base,area:'health',kind:'training',value:30};
+    const row=read([training],{night:today,sleep:465,measurements:[{day:today,grams:null,steps:null,energy:null,
+      training:45,sleep:null,note:''}]}).find(r=>r.area==='health')!;
+    expect(row.summary).toBe('Сон 7 год 45 хв · Тренування 45 хв');
   });
 });

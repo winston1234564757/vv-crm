@@ -20,6 +20,7 @@ internal fun DayGuideCard(day:DayPlan,vm:LifeViewModel,enabled:Boolean,go:(Strin
     val c=g.selection
     val history=day.body.dayChoices
     var open by remember(c){mutableStateOf(false)}
+    var details by remember(day.date){mutableStateOf(false)}
     var mode by remember(c){mutableStateOf(c.mode)}
     var focus by remember(c){mutableStateOf(c.focus)}
     var until by remember(c){mutableStateOf(c.endTime)}
@@ -30,7 +31,10 @@ internal fun DayGuideCard(day:DayPlan,vm:LifeViewModel,enabled:Boolean,go:(Strin
     Card(Modifier.padding(horizontal=12.dp).fillMaxWidth()){
         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text(modes[g.mode].orEmpty(),style=MaterialTheme.typography.titleMedium)
-            Text(g.reason+" · Вільно "+g.free+" хв до "+c.endTime)
+            val duration=listOfNotNull(if(g.free>=60)"${g.free/60} год" else null,
+                if(g.free%60!=0||g.free==0)"${g.free%60} хв" else null).joinToString(" ")
+            Text("Вільно "+duration+" до "+c.endTime)
+            if(details)Text(g.reason)
             g.payment?.let { p->
                 if(p.overdue>0 || p.day!=null || p.free<0)TextButton({go("budget")}){
                     val header=if(p.overdue>0)"Прострочено · "+p.overdue else p.day?.let { "Платіж · "+it }?:"Бюджет"
@@ -44,16 +48,17 @@ internal fun DayGuideCard(day:DayPlan,vm:LifeViewModel,enabled:Boolean,go:(Strin
                 },enabled=enabled){Text(guideFocuses[id]?:id)}
             }
             if(open && g.manual)TextButton({vm.savePlan(day.revision,day.body.copy(dayChoices=history.filterNot { it.day==day.date })){}},enabled=enabled){Text("Автоматично")}
-            g.slots.forEach { slot->
+            g.slots.take(if(details)g.slots.size else 2).forEach { slot->
                 val label=slot.start+"–"+slot.end+"   "+slot.label
                 if(slot.taskId.isBlank())Text(label)
                 else TextButton({go("task/"+slot.taskId)}){Text(label)}
             }
             if(g.slots.isEmpty())Text(if(g.focusId=="rest")"Відпочинок. Залишаємо тільки попередні домовленості." else "Додаткових блоків немає. Вечір залишаємо вільним.")
-            Text(if(g.left==0)"Мінімум тижня виконано" else "До мінімуму тижня · ${g.left} × ${g.minutes} хв")
+            if(details)Text(if(g.left==0)"Мінімум тижня виконано" else "До мінімуму тижня · ${g.left} × ${g.minutes} хв")
             if(g.conflict)Text("У ці блоки мінімум не вміщується. Вибери інший день тижня.")
-            TextButton({go("tasks")}){Text("Задач із терміном до сьогодні · "+g.upcoming)}
-            TextButton({open=!open}){Text(if(open)"Згорнути" else "Змінити навантаження")}
+            TextButton({details=!details;if(!details)open=false}){Text(if(details)"Згорнути план" else "План і правила дня")}
+            if(details)TextButton({go("tasks")}){Text("Задач із терміном до сьогодні · "+g.upcoming)}
+            if(details)TextButton({open=!open}){Text(if(open)"Згорнути" else "Змінити навантаження")}
             if(open){
                 JournalChoice("Режим",modes,mode){mode=it}
                 JournalChoice("Пріоритет",guideFocuses,focus){focus=it}
@@ -76,7 +81,7 @@ internal fun DayGuideCard(day:DayPlan,vm:LifeViewModel,enabled:Boolean,go:(Strin
                     Text("Скасувати останню зміну")
                 }
             }
-            DayRules(day,enabled){rules->vm.savePlan(day.revision,day.body.copy(rules=rules)){}}
+            if(details)DayRules(day,enabled){rules->vm.savePlan(day.revision,day.body.copy(rules=rules)){}}
         }
     }
 }

@@ -119,15 +119,15 @@ fun TodayScreen(
             }
         }
 
-        if (state.tasksCachedAtMillis != null && bootstrap != null && error == null) {
-            item(key = "return_overview") {
-                ReturnOverview(vm, state, archived, now, profileZone, onOpenTask, returning) { returning = !returning }
-            }
-            if (!returning) item(key = "focus", contentType = "focus") {
-                Morning(state,vm,now,profileZone,archived,navigate,onOpenTask) {
-                NextActionCard(state.tasks, archived, now, profileZone, controlsEnabled, onOpenTask, onToggleTask, onNew) {
-                    vm.createTask(com.vvcrm.lifeos.data.TaskFormData(title=it, dueDate=date))
-                }
+        if (bootstrap != null) {
+            item(key = "dashboard") {
+                Morning(state,vm,now,profileZone,archived,navigate,onOpenTask,returning) {
+                    if(state.tasksCachedAtMillis != null && error==null){
+                        if(!returning)NextActionCard(state.tasks, archived, now, profileZone, controlsEnabled, onOpenTask, onToggleTask, onNew) {
+                            vm.createTask(com.vvcrm.lifeos.data.TaskFormData(title=it, dueDate=date))
+                        }
+                        ReturnOverview(vm, state, archived, now, profileZone, onOpenTask, returning) { returning = !returning }
+                    }
                 }
             }
         }
@@ -163,7 +163,6 @@ fun TodayScreen(
                 EveningReviewCard(state.email, localTime.toLocalTime(), date, plan.completed, today.tasksDue.size)
             }
         }
-        item(key = "wallet") { Column(Modifier.padding(horizontal=12.dp)){ WalletPanel(state,vm,"today",navigate=navigate) } }
         if (stale) {
             item(key = "stale_day") {
                 EmptySectionHint("Нижче — збережений план за ${DateTimeUtils.formatDueDate(today?.date)}")

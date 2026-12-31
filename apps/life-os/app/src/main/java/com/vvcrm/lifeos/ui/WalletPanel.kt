@@ -243,6 +243,11 @@ internal fun WalletPanel(
                 secondary = true,
             )
         }
+        if (home) {
+            QuickDashboardActions(navigate,openEditor,canRecord,w?.accounts?.isNotEmpty()==true,canEdit)
+            DayTiles(state,vm,navigate,featured=true)
+            return@Column
+        }
         if (w == null) {
             if (mode == "finance") WalletQueue(state, { vm.refreshWallet() }, { clearQueuedId = it })
             return@Column
@@ -251,8 +256,7 @@ internal fun WalletPanel(
             state.walletSaveError?.takeIf { sheet.isEmpty() }?.let { RhythmNotice(it, error = true) }
             WalletQueue(state, { vm.refreshWallet() }, { clearQueuedId = it })
         }
-        if (home) DayTiles(state,vm,navigate,openEditor)
-        else if (mode=="finance") {
+        if (mode=="finance") {
             MoneyHero(w, canEdit, canRecord, openEditor)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RhythmAction("Бюджет", { navigate("budget") }, Modifier.weight(1f), secondary = true)

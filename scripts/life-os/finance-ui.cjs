@@ -53,12 +53,12 @@ import {NextAction} from '@/components/life/tasks/NextAction';
 import {Day} from '@/components/life/Day';
 import {areaOverview} from '@/lib/life/domain/area-overview';
 const unit={id:'d1',area:'people',kind:'promise',day:demoDay,title:'Повернути книги до бібліотеки',text:'',completed:'',due:demoDay,archived:false};
-const mainBoard={...emptyPlan,auto:false,widgets:[],journal:[unit,{...unit,id:'d2',area:'car',kind:'repair',title:'Записатися на огляд',due:'2026-01-01'},{...unit,id:'d3',area:'growth',kind:'practice',value:30,due:'',title:'Англійська'}],
+const mainBoard={...emptyPlan,auto:false,items:day.body.items,phoneWidgets:['shop','money','habits'],journal:[unit,{...unit,id:'d2',area:'car',kind:'repair',title:'Записатися на огляд',due:'2026-01-01'},{...unit,id:'d3',area:'growth',kind:'practice',value:30,due:'',title:'Англійська'}],
 visions:[{area:'growth',priority:true}]};
-const current={...day,body:mainBoard,guide:demoGuide,date:demoDay,available:null,completed:1,areaOverview:areaOverview(mainBoard,demoDay,[])};
+const current={...day,body:mainBoard,shop:{week:[100,300,600,500,300,600,100],total:2500,todayCount:1,count:7},guide:demoGuide,date:demoDay,available:null,completed:1,areaOverview:areaOverview(mainBoard,demoDay,[])};
 const screens={
   areas:<Journal section="areas" body={mainBoard} revision={2} today={demoDay} initial={{}} tasks={[]} projects={[]}/>,
-  main:<Day day={current} wallet={null} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
+  main:<Day day={current} wallet={{week:[0,0,100,0,0,0,0],accounts:[],owed:0,principal:0,balance:0}} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
   rest:<Day day={{...current,guide:{...demoGuide,focusId:'rest',slots:[]}}} wallet={null} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
   assign:<JournalEditor entry={repair} today={props.today} projects={[{id:expenseProject,name:project.name}]}
     busy={false} save={entry=>window.savedEntry=entry} close={()=>{}}/>,
@@ -423,12 +423,21 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Повернути').click();
       assert.equal(await p.getByLabel('Критерії завершення, пункт 2').inputValue(),'Пізніше');
       const fits=async name=>assert.ok(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth),name+" overflow "+width);
+      await p.route('**/life-os/town.webp',r=>r.fulfill({path:path.resolve('public/life-os/town.webp'),contentType:'image/webp'}));
       await openScreen("main");
       await p.getByRole('region',{name:"Мої сфери"}).waitFor();
+      const dashboard=p.getByRole('region',{name:'Огляд сьогодні'});
+      const widgetOrder=await dashboard.locator('[data-widget]').evaluateAll(nodes=>nodes.map(n=>n.dataset.widget));
+      assert.deepEqual(widgetOrder,width<768?['shop','money','habits']:['money','shop','goals','debts','habits','discipline']);
+      await dashboard.getByText('Дефіцит',{exact:true}).waitFor();
+      const quick=dashboard.getByRole('navigation',{name:'Швидкі дії'});
+      assert.equal(await quick.getByRole('link',{name:'Думка'}).getAttribute('href'),'/life/inbox?add=thought');
+      await quick.getByRole('button',{name:'Рахунок',exact:true}).waitFor();
       await fits("main");await shot('home');
       await byName("Показати всі сфери · 9").click();
       assert.equal(await p.getByRole("region",{name:"Мої сфери"}).locator("article").count(),9);
-      await fits("expanded");await p.getByText('Змінити навантаження',{exact:true}).click();await fits("controls");
+      await fits("expanded");await byName('Сценарій і правила дня').click();
+      await p.getByText('Змінити навантаження',{exact:true}).click();await fits("controls");
       await openScreen("rest");await p.getByText('Переглянути справи за бажанням').waitFor();
       assert.equal(await p.getByRole("region",{name:"Мої сфери"}).isVisible(),false);
       await openScreen("areas");const board=p.getByRole("region",{name:"Мої сфери"});await board.waitFor();

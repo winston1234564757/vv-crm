@@ -6,6 +6,7 @@ import type {Choice} from '@/lib/life/domain/day-guide';
 import r from './rhythm.module.css';
 import {DayRules} from './DayRules';
 import {formatMinor} from '@/lib/life/domain/money';
+import {durationLabel} from '@/lib/life/domain/dashboard';
 import {focusNames as priorities} from '@/lib/life/domain/routines';
 
 const modes={auto:'Автоматично',light:'Легкий день',steady:'Звичайний день',deep:'Посилений день'};
@@ -17,7 +18,7 @@ export function DayGuide({day,pending,save}:{day:DayPlan;pending:boolean;save:(b
   return <section className={r.panel}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className={r.sectionTitle}>{modes[g.mode]}</h2>
-      <span className="text-sm tabular-nums">{g.free} хв вільно до {c.endTime}</span>
+      <span className="text-sm tabular-nums">{durationLabel(g.free)} вільно до {c.endTime}</span>
     </div>
     <p className={`${r.muted} mt-1 text-sm`}>{g.reason}</p>
     {g.payment&&(g.payment.overdue>0||g.payment.day||g.payment.free<0)&&<Link className="block py-2 text-sm underline" href="/life/finance">

@@ -23,27 +23,44 @@ const prompts:Record<Area,string>={
 };
 
 function summaryFor(area:Area, entries:Entry[], queue:AreaStep[], plan:Plan, today:string, start:string) {
-  if(!entries.length && !(area==='health'&&plan.measurements?.length)){
+  const meals=area==='kitchen'?(plan.kitchen?.menu??[]).filter(row=>row.day===today):[];
+  if(!entries.length && !meals.length && !(area==='health'&&(plan.measurements?.length||plan.night===today&&plan.sleep))){
     return plan.visions?.find(v=>v.area===area)?.current.trim() || prompts[area];
   }
   const count=(kind:string)=>entries.filter(e=>e.kind===kind).length;
   const week=entries.filter(e=>e.day>=start && e.day<=today);
   const totalValue=(kind:string)=>week.reduce((total,e)=>total+(e.kind===kind ? e.value??0 : 0),0);
-  const pending=(kind:string)=>entries.filter(e=>e.kind===kind && queue.some(s=>s.id===e.id)).length;
+  const active=new Map(queue.map(s=>[s.id,s]));
+  const pending=(kind:string)=>entries.filter(e=>e.kind===kind && active.has(e.id)).length;
+  const near=(kind:string)=>entries.filter(e=>{
+    const due=active.get(e.id)?.due;
+    return e.kind===kind&&due&&due>=today&&due<=addDaysIso(today,6);
+  }).length;
   switch(area){
-    case 'personal':return 'За 7 днів · досягнень '+week.filter(e=>e.kind==='win').length+' · у щоденнику '+week.filter(e=>e.kind==='diary').length;
-    case 'money':return 'У списку бажань · '+pending('wish');
-    case 'shop':return 'Зміни за 7 днів · '+totalValue('shift')+' год · делеговано '+pending('delegate');
+    case 'personal':return 'Щоденник сьогодні · '+week.filter(e=>e.day===today&&e.kind==='diary').length+' · перемог за 7 днів '+week.filter(e=>e.kind==='win').length;
+    case 'money':return 'У списку бажань · '+pending('wish')+' · на 7 днів '+near('wish');
+    case 'shop':return 'Зміни за 7 днів · '+totalValue('shift')+' год · рішень '+pending('decision')+' · делеговано '+pending('delegate');
     case 'health':{
       const m=plan.measurements?.find(m=>m.day===today);
-      return [m?.steps!=null?'Кроки сьогодні · '+m.steps:null,m?.energy?'Енергія · '+m.energy+'/5':null].filter(Boolean).join(' · ')
+      const energy=m?.energy??entries.find(e=>e.kind==='energy'&&e.day===today)?.value;
+      const sleep=m?.sleep??(plan.night===today?plan.sleep:0);
+      const training=m?.training??week.filter(e=>e.day===today&&e.kind==='training').reduce((n,e)=>n+(e.value??0),0);
+      return [m?.steps!=null?'Кроки сьогодні · '+m.steps:null,energy?'Енергія · '+energy+'/5':null,
+        sleep?'Сон '+Math.floor(sleep/60)+' год '+sleep%60+' хв':null,training?'Тренування '+training+' хв':null].filter(Boolean).join(' · ')
         || 'Днів із замірами за тиждень · '+(plan.measurements??[]).filter(m=>m.day>=start&&m.day<=today).length;
     }
-    case 'kitchen':return 'Рецептів '+count('recipe')+' · купити '+pending('buy');
-    case 'car':return 'Авто '+count('vehicle')+' · дефектів '+pending('defect')+' · ремонтів у плані '+pending('repair');
-    case 'home':return 'Зон '+count('household')+' · купити '+pending('buy')+' · ремонтів у плані '+pending('repair');
-    case 'people':return 'Контактів '+count('person')+' · обіцянок '+pending('promise');
-    case 'growth':return 'Практика за 7 днів · '+totalValue('practice')+' хв';
+    case 'kitchen':{
+      const menu=meals.map(m=>entries.find(e=>e.id===m.recipe&&e.kind==='recipe')?.title).filter(Boolean);
+      return (menu.length?'Меню сьогодні · '+menu.join(', '):'Рецептів '+count('recipe'))+' · купити '+pending('buy');
+    }
+    case 'car':{
+      const last=entries.find(e=>e.kind==='service'&&e.day<=today&&e.value&&(!e.due||e.completed));
+      return 'Авто '+count('vehicle')+' · дефектів '+pending('defect')+' · ремонтів у плані '+pending('repair')+
+        (last&&count('vehicle')<=1?' · сервіс '+last.value+' км':'');
+    }
+    case 'home':return 'Купити '+pending('buy')+' · ремонтів '+pending('repair')+' · обслуговувань '+pending('upkeep');
+    case 'people':return 'Обіцянок '+pending('promise')+' · зв’язатися '+pending('contact')+' · дат на 7 днів '+near('occasion');
+    case 'growth':return 'Практика за 7 днів · '+totalValue('practice')+' хв · експериментів '+pending('experiment');
   }
 }
 
@@ -56,7 +73,9 @@ export function areaOverview(plan:Plan,today:string,tasks:LinkedTask[]):AreaOver
     const queue=entries.flatMap(e=>{
       const task=links.get(e.id);
       if(task ? task.status!=='todo' : e.completed||!isAction(e))return [];
-      return [{id:e.id,title:task?.title??e.title,due:task?.due_date===undefined?e.due:task.due_date??'',linked:!!task}];
+      const related=e.detail?.card&&entries.find(row=>row.id===e.detail?.card)?.title;
+      const title=task?.title??(related?related+' · '+e.title:e.title);
+      return [{id:e.id,title,due:task?.due_date===undefined?e.due:task.due_date??'',linked:!!task}];
     }).sort((a,b)=>(a.due||'9999-99-99').localeCompare(b.due||'9999-99-99'));
     const latest=entries.find(e=>e.day<=today);
     const habits=plan.habits.filter(h=>(h.area??'personal')===area);

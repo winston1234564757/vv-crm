@@ -54,7 +54,7 @@ internal fun ReturnOverview(
         OutlinedButton(
             onClick = onToggle,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text(if (expanded) "Закрити огляд" else "Повернутися до справ") }
+        ) { Text(if (expanded) "Закрити огляд" else "Огляд справ і платежів") }
         if (expanded) {
             val (previous, alternatives, primary) = returnChoices(
                 nextActions(state.tasks, archived, now, zone), state.previousTaskId,

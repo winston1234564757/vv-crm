@@ -12,6 +12,7 @@ import { TaskItem } from '@/components/life/tasks/TaskItem';
 import { formatCalendarDateLabel, formatTimeBlockRange } from '@/components/life/tasks/types';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
+import {fixedEvents} from '@/lib/life/domain/dashboard';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import { listProjects } from '@/lib/life/services/projects';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
@@ -86,7 +87,8 @@ export default async function LifeTodayPage() {
 
   return (
     <div className="mx-auto max-w-[1160px] space-y-7">
-      <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} first={first?.title??''} firstId={first?.id}>
+      <Day day={day} profile={user.id} timezone={timezone} wallet={wallet} label={formatCalendarDateLabel(today)} count={dueCount} first={first?.title??''} firstId={first?.id}
+        events={fixedEvents(data.time_blocks,today,timezone,now.getTime())}>
 
       <NextAction
         tasks={open.map(({ id, title, due_date, priority, scheduled_start, scheduled_end,
