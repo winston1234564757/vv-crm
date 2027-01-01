@@ -1,4 +1,5 @@
 import { dateInTimeZone } from './dates';
+import { inferTaskTier, isWorkTask } from './hierarchy';
 import type { LifeTaskRow } from './tasks';
 
 export type DayFocusMode = 'steady' | 'shop' | 'rest' | 'heavy_shift' | 'deep';
@@ -32,6 +33,9 @@ export type DayFocusTask = Pick<LifeTaskRow, 'id' | 'title'> &
       | 'energy_level'
       | 'waiting_on'
       | 'depends_on_task_id'
+      | 'complexity_tier'
+      | 'logged_minutes'
+      | 'aim_id'
     >
   >;
 
@@ -63,6 +67,8 @@ export type DayFocusInput = {
   mode: DayFocusMode;
   availableMinutes: number;
   urgentPayment?: UrgentPaymentAlert | null;
+  projectAreaById?: ReadonlyMap<string, string | null>;
+  aimAreaById?: ReadonlyMap<string, string | null>;
 };
 
 export type DayFocusResult = {
@@ -71,6 +77,8 @@ export type DayFocusResult = {
   upcoming: DayFocusTask | null;
   reason: DayFocusReason;
   quiet: boolean;
+  hiddenCount: number;
+  hiddenLabel: string | null;
   urgentPayment: UrgentPaymentAlert | null;
   stuckOptions: [StuckOption, StuckOption, StuckOption];
 };
@@ -93,7 +101,21 @@ function effectivePriority(candidate: DayFocusCandidate): number {
   return Math.max(candidate.task.priority ?? 0, candidate.parent?.priority ?? 0);
 }
 
+function deepBucket(candidate: DayFocusCandidate): number {
+  if (candidate.reason === 'ACTIVE') return 0;
+  if (candidate.reason === 'OVERDUE' && effectivePriority(candidate) >= 3) return 1;
+  const tier = inferTaskTier(candidate.task);
+  if (tier === 3) return 2;
+  if (tier === 2) return 3;
+  return 4;
+}
+
 function compareCandidates(a: DayFocusCandidate, b: DayFocusCandidate, mode: DayFocusMode): number {
+  if (mode === 'deep') {
+    const bucketDiff = deepBucket(a) - deepBucket(b);
+    if (bucketDiff !== 0) return bucketDiff;
+  }
+
   const reasonDiff = BASE_REASON_ORDER.indexOf(a.reason) - BASE_REASON_ORDER.indexOf(b.reason);
   if (reasonDiff !== 0) return reasonDiff;
 
@@ -101,6 +123,9 @@ function compareCandidates(a: DayFocusCandidate, b: DayFocusCandidate, mode: Day
   if (prioDiff !== 0) return prioDiff;
 
   if (mode === 'deep') {
+    const inProgressDiff =
+      Number((b.task.logged_minutes ?? 0) > 0) - Number((a.task.logged_minutes ?? 0) > 0);
+    if (inProgressDiff !== 0) return inProgressDiff;
     const deepDiff = Number(a.task.interruptible === true) - Number(b.task.interruptible === true);
     if (deepDiff !== 0) return deepDiff;
     const durDiff = (b.task.estimated_minutes ?? 0) - (a.task.estimated_minutes ?? 0);
@@ -132,12 +157,99 @@ function isBlockedOrWaiting(task: DayFocusTask, allById: ReadonlyMap<string, Day
 }
 
 function fitsShopWindow(task: DayFocusTask, availableMinutes: number): boolean {
+  const tier = inferTaskTier(task);
+  const mins = task.estimated_minutes;
+  if (tier === 1) {
+    if (typeof mins === 'number' && mins > 0) return mins <= availableMinutes;
+    return task.interruptible === true;
+  }
   return (
     task.interruptible === true &&
-    typeof task.estimated_minutes === 'number' &&
-    task.estimated_minutes > 0 &&
-    task.estimated_minutes <= availableMinutes
+    typeof mins === 'number' &&
+    mins > 0 &&
+    mins <= availableMinutes
   );
+}
+
+function isCriticalTodayOrOverdue(candidate: DayFocusCandidate): boolean {
+  if (effectivePriority(candidate) < 3) return false;
+  return (
+    candidate.reason === 'OVERDUE' ||
+    candidate.reason === 'MISSED' ||
+    candidate.reason === 'TODAY'
+  );
+}
+
+export function partitionTasksForMode<T extends DayFocusTask>(input: {
+  tasks: readonly T[];
+  mode: DayFocusMode;
+  today: string;
+  projectAreaById?: ReadonlyMap<string, string | null>;
+  aimAreaById?: ReadonlyMap<string, string | null>;
+}): {
+  visible: T[];
+  tucked: T[];
+  tuckedLabel: string | null;
+} {
+  const { tasks, mode, today, projectAreaById, aimAreaById } = input;
+  if (mode === 'steady') {
+    return { visible: [...tasks], tucked: [], tuckedLabel: null };
+  }
+
+  const visible: T[] = [];
+  const tucked: T[] = [];
+
+  if (mode === 'shop') {
+    for (const task of tasks) {
+      if (fitsShopWindow(task, 20)) visible.push(task);
+      else tucked.push(task);
+    }
+    return {
+      visible,
+      tucked,
+      tuckedLabel: tucked.length > 0 ? 'Поза зміною' : null,
+    };
+  }
+
+  if (mode === 'deep') {
+    for (const task of tasks) {
+      const tier = inferTaskTier(task);
+      const isOverdueFire =
+        (task.priority ?? 0) >= 3 && task.due_date != null && task.due_date < today;
+      if (tier >= 2 || isOverdueFire) visible.push(task);
+      else tucked.push(task);
+    }
+    return {
+      visible,
+      tucked,
+      tuckedLabel: tucked.length > 0 ? 'Дрібні задачі' : null,
+    };
+  }
+
+  if (mode === 'heavy_shift') {
+    for (const task of tasks) {
+      const isCritical =
+        (task.priority ?? 0) >= 3 && task.due_date != null && task.due_date <= today;
+      if (isCritical) visible.push(task);
+      else tucked.push(task);
+    }
+    return {
+      visible,
+      tucked,
+      tuckedLabel: tucked.length > 0 ? 'Поза мінімумом' : null,
+    };
+  }
+
+  // rest mode: tuck only explicitly shop-scoped work; untagged personal tasks remain visible
+  for (const task of tasks) {
+    if (isWorkTask(task, projectAreaById, aimAreaById)) tucked.push(task);
+    else visible.push(task);
+  }
+  return {
+    visible,
+    tucked,
+    tuckedLabel: tucked.length > 0 ? 'Робоче · приховано у вихідний' : null,
+  };
 }
 
 export function selectDayFocus(input: DayFocusInput): DayFocusResult {
@@ -235,24 +347,45 @@ export function selectDayFocus(input: DayFocusInput): DayFocusResult {
   const upcoming = futureBlocks[0]?.task ?? null;
 
   const isQuietMode = mode === 'rest' || mode === 'heavy_shift';
+  let activeCandidates = candidates;
+  let hiddenCount = 0;
+  let hiddenLabel: string | null = null;
 
   if (mode === 'shop') {
-    for (let i = 0; i < candidates.length; i += 1) {
-      const candidate = candidates[i];
-      if (candidate.reason !== 'ACTIVE' && fitsShopWindow(candidate.task, availableMinutes)) {
-        candidates[i] = { ...candidate, reason: 'SHOP_WINDOW' };
+    const shopReady: DayFocusCandidate[] = [];
+    for (const candidate of candidates) {
+      if (candidate.reason === 'ACTIVE') {
+        shopReady.push(candidate);
+      } else if (fitsShopWindow(candidate.task, availableMinutes)) {
+        shopReady.push({ ...candidate, reason: 'SHOP_WINDOW' });
+      } else {
+        hiddenCount += 1;
       }
+    }
+    activeCandidates = shopReady;
+    if (hiddenCount > 0) hiddenLabel = 'Поза зміною';
+  } else if (mode === 'deep') {
+    const deepReady: DayFocusCandidate[] = [];
+    const quickTucked: DayFocusCandidate[] = [];
+    for (const candidate of candidates) {
+      if (deepBucket(candidate) <= 3) deepReady.push(candidate);
+      else quickTucked.push(candidate);
+    }
+    if (deepReady.length > 0) {
+      activeCandidates = deepReady;
+      hiddenCount = quickTucked.length;
+      if (hiddenCount > 0) hiddenLabel = 'Дрібні задачі';
     }
   }
 
-  candidates.sort((a, b) => compareCandidates(a, b, mode));
+  activeCandidates.sort((a, b) => compareCandidates(a, b, mode));
 
   let primary: DayFocusCandidate | null = null;
   let alternatives: DayFocusCandidate[] = [];
   let reason: DayFocusReason = 'QUIET';
 
-  if (isQuietMode) {
-    const active = candidates.find((c) => c.reason === 'ACTIVE') ?? null;
+  if (mode === 'rest') {
+    const active = activeCandidates.find((c) => c.reason === 'ACTIVE') ?? null;
     if (active) {
       primary = active;
       reason = 'ACTIVE';
@@ -261,10 +394,33 @@ export function selectDayFocus(input: DayFocusInput): DayFocusResult {
       reason = 'QUIET';
     }
     alternatives = [];
-  } else if (candidates.length > 0) {
-    primary = candidates[0];
+    const restHidden = activeCandidates.length - (primary ? 1 : 0);
+    if (restHidden > 0) {
+      hiddenCount = restHidden;
+      hiddenLabel = 'Поза відпочинком';
+    }
+  } else if (mode === 'heavy_shift') {
+    const critical = activeCandidates.filter(
+      (c) => c.reason === 'ACTIVE' || isCriticalTodayOrOverdue(c),
+    );
+    if (critical.length > 0) {
+      primary = critical[0];
+      reason = primary.reason;
+      alternatives = critical.slice(1, 3);
+    } else {
+      primary = null;
+      reason = 'QUIET';
+      alternatives = [];
+    }
+    const shiftHidden = activeCandidates.length - critical.length;
+    if (shiftHidden > 0) {
+      hiddenCount = shiftHidden;
+      hiddenLabel = 'Поза мінімумом';
+    }
+  } else if (activeCandidates.length > 0) {
+    primary = activeCandidates[0];
     reason = primary.reason;
-    alternatives = candidates.slice(1, 4);
+    alternatives = activeCandidates.slice(1, 4);
   }
 
   const quickAlt =
@@ -311,6 +467,8 @@ export function selectDayFocus(input: DayFocusInput): DayFocusResult {
     upcoming,
     reason,
     quiet: isQuietMode,
+    hiddenCount,
+    hiddenLabel,
     urgentPayment,
     stuckOptions,
   };

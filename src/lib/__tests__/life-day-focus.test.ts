@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../tests/fixtures/life-os/day-focus.json';
-import { selectDayFocus, type DayFocusMode, type DayFocusTask } from '@/lib/life/domain/day-focus';
+import {
+  partitionTasksForMode,
+  selectDayFocus,
+  type DayFocusMode,
+  type DayFocusTask,
+} from '@/lib/life/domain/day-focus';
 
 describe('selectDayFocus (unified day & next-action engine)', () => {
   for (const tc of fixture.cases) {
@@ -48,5 +53,167 @@ describe('selectDayFocus (unified day & next-action engine)', () => {
       'conscious_pause_15m',
     ]);
     expect(result.stuckOptions[1]?.taskId).toBe('t-light');
+  });
+
+  it('shop mode (20m window) surfaces only active blocks and Tier 1 tasks while tucking Tier 2 and Monoliths', () => {
+    const result = selectDayFocus({
+      tasks: [
+        {
+          id: 't-mono',
+          title: 'Переробити каталог (4 год)',
+          status: 'todo',
+          priority: 3,
+          due_date: '2027-01-01',
+          complexity_tier: 3,
+          estimated_minutes: 240,
+          interruptible: false,
+        },
+        {
+          id: 't-focus',
+          title: 'Налаштувати прайс (45 хв)',
+          status: 'todo',
+          priority: 2,
+          due_date: '2027-01-01',
+          complexity_tier: 2,
+          estimated_minutes: 45,
+          interruptible: false,
+        },
+        {
+          id: 't-quick',
+          title: 'Відповісти на повідомлення',
+          status: 'todo',
+          priority: 1,
+          due_date: '2027-01-01',
+          complexity_tier: 1,
+          estimated_minutes: 15,
+          interruptible: true,
+        },
+      ],
+      stoppedProjectIds: new Set(),
+      archivedProjectIds: new Set(),
+      now: new Date(fixture.nowIso),
+      timezone: fixture.timezone,
+      mode: 'shop',
+      availableMinutes: 20,
+    });
+
+    expect(result.primary?.task.id).toBe('t-quick');
+    expect(result.alternatives).toEqual([]);
+    expect(result.hiddenCount).toBe(2);
+    expect(result.hiddenLabel).toBe('Поза зміною');
+  });
+
+  it('deep mode prioritizes Tier 3 Monolith over overdue non-critical Tier 1 while letting overdue priority=3 fire pierce', () => {
+    const baseTasks: DayFocusTask[] = [
+      {
+        id: 't-overdue-small',
+        title: 'Дрібниця 5 хв',
+        status: 'todo',
+        priority: 1,
+        due_date: '2026-12-31',
+        complexity_tier: 1,
+        estimated_minutes: 5,
+        interruptible: true,
+      },
+      {
+        id: 't-monolith',
+        title: 'Велика задача 4 год',
+        status: 'todo',
+        priority: 1,
+        due_date: '2027-01-01',
+        complexity_tier: 3,
+        estimated_minutes: 240,
+        interruptible: false,
+      },
+    ];
+
+    const monolithWins = selectDayFocus({
+      tasks: baseTasks,
+      stoppedProjectIds: new Set(),
+      archivedProjectIds: new Set(),
+      now: new Date(fixture.nowIso),
+      timezone: fixture.timezone,
+      mode: 'deep',
+      availableMinutes: 180,
+    });
+    expect(monolithWins.primary?.task.id).toBe('t-monolith');
+
+    const fireWins = selectDayFocus({
+      tasks: [
+        ...baseTasks,
+        {
+          id: 't-overdue-fire',
+          title: 'Критична оплата',
+          status: 'todo',
+          priority: 3,
+          due_date: '2026-12-31',
+          complexity_tier: 1,
+          estimated_minutes: 10,
+          interruptible: true,
+        },
+      ],
+      stoppedProjectIds: new Set(),
+      archivedProjectIds: new Set(),
+      now: new Date(fixture.nowIso),
+      timezone: fixture.timezone,
+      mode: 'deep',
+      availableMinutes: 180,
+    });
+    expect(fireWins.primary?.task.id).toBe('t-overdue-fire');
+  });
+
+  it('heavy_shift surfaces critical priority=3 due/overdue tasks while staying quiet for normal tasks', () => {
+    const criticalResult = selectDayFocus({
+      tasks: [
+        {
+          id: 't-normal',
+          title: 'Звичайна задача',
+          status: 'todo',
+          priority: 2,
+          due_date: '2027-01-01',
+        },
+        {
+          id: 't-critical',
+          title: 'Терміновий дедлайн',
+          status: 'todo',
+          priority: 3,
+          due_date: '2027-01-01',
+        },
+      ],
+      stoppedProjectIds: new Set(),
+      archivedProjectIds: new Set(),
+      now: new Date(fixture.nowIso),
+      timezone: fixture.timezone,
+      mode: 'heavy_shift',
+      availableMinutes: 10,
+    });
+
+    expect(criticalResult.quiet).toBe(true);
+    expect(criticalResult.primary?.task.id).toBe('t-critical');
+    expect(criticalResult.reason).toBe('TODAY');
+  });
+
+  it('partitionTasksForMode tucks shop-scoped work in rest mode without hiding untagged personal tasks (Review Focus #5)', () => {
+    const projectAreaById = new Map<string, string | null>([
+      ['p-shop', 'shop'],
+      ['p-home', 'home'],
+    ]);
+    const tasks: DayFocusTask[] = [
+      { id: 't-shop-area', title: 'Замовити вітрину', area: 'shop' },
+      { id: 't-shop-proj', title: 'Перевірити постачання', area: null, project_id: 'p-shop' },
+      { id: 't-untagged', title: 'Почитати книгу', area: null, project_id: null },
+      { id: 't-home', title: 'Полити квіти', area: null, project_id: 'p-home' },
+    ];
+
+    const partitioned = partitionTasksForMode({
+      tasks,
+      mode: 'rest',
+      today: '2027-01-01',
+      projectAreaById,
+    });
+
+    expect(partitioned.visible.map((t) => t.id)).toEqual(['t-untagged', 't-home']);
+    expect(partitioned.tucked.map((t) => t.id)).toEqual(['t-shop-area', 't-shop-proj']);
+    expect(partitioned.tuckedLabel).toBe('Робоче · приховано у вихідний');
   });
 });
