@@ -5,6 +5,7 @@ import { idSchema, taskStatusSchema } from '@/lib/life/validation/tasks';
 import { listProjects } from '@/lib/life/services/projects';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { listTasks } from '@/lib/life/services/tasks';
+import { listTaskCollections } from '@/lib/life/services/task-collections';
 import { planSnapshot } from '@/lib/life/services/plan';
 
 export const dynamic = 'force-dynamic';
@@ -37,16 +38,29 @@ export default async function LifeTasksPage({
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
 
-  const [projects, tasks, snapshot] = await Promise.all([
+  const [projects, tasks, collections, snapshot] = await Promise.all([
     listProjects(supabase, user.id),
     listTasks(supabase, user.id),
-    planSnapshot(supabase,user.id).catch(()=>null),
+    listTaskCollections(supabase, user.id),
+    planSnapshot(supabase, user.id).catch(() => null),
   ]);
 
   const timezone = settings.timezone;
   const now = new Date();
-  const today = dateInTimeZone(timezone,now);
-  return <TaskBrowser projects={projects} tasks={tasks} today={today} timezone={timezone}
-    snapshot={snapshot} initialTime={now.getTime()}
-    key={(projectId??'')+(statusRaw??'')} status={statusRaw==='all'?'':status} projectId={projectId} />;
+  const today = dateInTimeZone(timezone, now);
+
+  return (
+    <TaskBrowser
+      key={(projectId ?? '') + (statusRaw ?? '')}
+      projects={projects}
+      tasks={tasks}
+      collections={collections}
+      today={today}
+      timezone={timezone}
+      snapshot={snapshot}
+      initialTime={now.getTime()}
+      status={statusRaw === 'all' ? '' : status}
+      projectId={projectId}
+    />
+  );
 }

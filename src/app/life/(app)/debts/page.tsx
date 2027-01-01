@@ -1,30 +1,40 @@
-import {parseMoneyToMinor} from '@/lib/life/domain/money';
+import { parseMoneyToMinor } from '@/lib/life/domain/money';
 import { DebtsWorkspace } from '@/components/life/debts/DebtsWorkspace';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { computeDebtSchedule } from '@/lib/life/domain/debts';
-import { getDebtDetail, getDebtsStrategyPair, listDebts, listDebtTerms } from '@/lib/life/services/debts';
+import { computeDebtMotivatorPresets } from '@/lib/life/domain/finance-view';
+import {
+  getDebtDetail,
+  getDebtsStrategyPair,
+  listDebts,
+  listDebtTerms,
+} from '@/lib/life/services/debts';
 import { listAccountsWithBalances } from '@/lib/life/services/finance';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 
-export default async function LifeDebtsPage({searchParams}:{searchParams:Promise<{extra?:string}>}) {
-  const raw=(await searchParams).extra;
-  const extra=typeof raw==='string' ? parseMoneyToMinor(raw) : 0;
+const MOTIVATOR_EXTRAS_MINOR = [100_000, 300_000, 500_000] as const;
+
+export default async function LifeDebtsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ extra?: string }>;
+}) {
+  const raw = (await searchParams).extra;
+  const extra = typeof raw === 'string' ? parseMoneyToMinor(raw) : 0;
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
   const today = dateInTimeZone(settings.timezone);
 
   const [debts, accounts, strategies, terms] = await Promise.all([
-    listDebts(supabase, user.id, {asOf:today}),
+    listDebts(supabase, user.id, { asOf: today }),
     listAccountsWithBalances(supabase, user.id),
     getDebtsStrategyPair(supabase, user.id, extra ?? 0),
     listDebtTerms(supabase, user.id),
   ]);
   const { snowball, avalanche } = strategies;
 
-  const details = await Promise.all(
-    debts.map((d) => getDebtDetail(supabase, user.id, d.id)),
-  );
+  const details = await Promise.all(debts.map((d) => getDebtDetail(supabase, user.id, d.id)));
   const paymentsByDebt = Object.fromEntries(details.map((d) => [d.debt.id, d.payments]));
 
   const schedulesByDebt = Object.fromEntries(
@@ -45,8 +55,16 @@ export default async function LifeDebtsPage({searchParams}:{searchParams:Promise
       }),
   );
 
+  const openOwe = debts.filter((d) => d.direction === 'owe' && d.status === 'open');
+  const motivatorPresets = computeDebtMotivatorPresets(
+    openOwe,
+    'avalanche',
+    MOTIVATOR_EXTRAS_MINOR,
+  );
+
   return (
-    <DebtsWorkspace invalidExtra={extra===null}
+    <DebtsWorkspace
+      invalidExtra={extra === null}
       today={today}
       timezone={settings.timezone}
       terms={terms}
@@ -56,6 +74,7 @@ export default async function LifeDebtsPage({searchParams}:{searchParams:Promise
       schedulesByDebt={schedulesByDebt}
       snowball={snowball}
       avalanche={avalanche}
+      motivatorPresets={motivatorPresets}
     />
   );
 }

@@ -1,82 +1,171 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CircleDollarSign, House, Flag, ListTodo, Settings, Wallet, Plus, Menu, X, ChartNoAxesCombined, Trophy, UserRound, CalendarCheck } from 'lucide-react';
-import { useViewChoice } from './useViewChoice';
-import { Inbox, NotebookPen, Search, LayoutGrid } from 'lucide-react';
+import {
+  CalendarCheck,
+  ChartNoAxesCombined,
+  CircleDollarSign,
+  Flag,
+  House,
+  Inbox,
+  LayoutGrid,
+  ListTodo,
+  LogOut,
+  Menu,
+  NotebookPen,
+  Plus,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Trophy,
+  UserRound,
+  Wallet,
+} from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
+import { DrawerSheet } from './ui/DrawerSheet';
 import rhythm from './rhythm.module.css';
 
-const NAV = [
-  { href: '/life', label: 'Сьогодні', icon: House, area: 'today' },
-  { href: '/life/tasks', label: 'Задачі', icon: ListTodo, area: 'tasks' },
-  { href: '/life/plans', label: 'Цілі й проєкти', icon: Flag, area: 'plans' },
-  { href: '/life/finance', label: 'Фінанси', icon: Wallet, area: 'finance' },
-  { href: '/life/progress', label: 'Мій прогрес', icon: Trophy, area: 'progress' },
-  { href: '/life/analytics', label: 'Аналітика', icon: ChartNoAxesCombined, area: 'analytics' },
-  { href: '/life/areas', label: 'Сфери', icon: LayoutGrid, area: 'areas' },
-  { href: '/life/inbox', label: 'Вхідні', icon: Inbox, area: 'inbox' },
-  { href: '/life/notes', label: 'Нотатки', icon: NotebookPen, area: 'notes' },
-  { href: '/life/search', label: 'Пошук', icon: Search, area: 'search' },
+const PRIMARY_NAV = [
+  { href: '/life', label: 'Сьогодні', short: 'Сьогодні', icon: House, area: 'today', dot: '#3b82f6' },
+  { href: '/life/tasks', label: 'Задачі', short: 'Задачі', icon: ListTodo, area: 'tasks', dot: '#f97316' },
+  { href: '/life/plans', label: 'Цілі й проєкти', short: 'Плани', icon: Flag, area: 'plans', dot: '#f43f5e' },
+  { href: '/life/finance', label: 'Фінанси', short: 'Фінанси', icon: Wallet, area: 'finance', dot: '#2563eb' },
+  { href: '/life/areas', label: 'Сфери', short: 'Сфери', icon: LayoutGrid, area: 'areas', dot: '#10b981' },
+  { href: '/life/progress', label: 'Прогрес і Я', short: 'Прогрес', icon: Trophy, area: 'progress', dot: '#8b5cf6' },
+] as const;
+
+const SECONDARY_NAV = [
   { href: '/life/debts', label: 'Борги', icon: CircleDollarSign, area: 'debts' },
   { href: '/life/habits', label: 'Звички', icon: CalendarCheck, area: 'habits' },
-  { href: '/life/me', label: 'Я', icon: UserRound, area: 'me' },
-];
-const choices = [...NAV,{area:'add',label:'Додати',icon:Plus,href:''},{area:'more',label:'Більше',icon:Menu,href:''}];
-const defaults = ['today','tasks','add','finance','more'];
+  { href: '/life/inbox', label: 'Вхідні', icon: Inbox, area: 'inbox' },
+  { href: '/life/notes', label: 'Нотатки', icon: NotebookPen, area: 'notes' },
+  { href: '/life/analytics', label: 'Аналітика', icon: ChartNoAxesCombined, area: 'analytics' },
+  { href: '/life/me', label: 'Профіль Я', icon: UserRound, area: 'me' },
+] as const;
 
-const shortcutKey = 'life.navigation.shortcut';
-function readShortcut() {
-  try { return localStorage.getItem(shortcutKey) ?? 'tasks'; } catch { return 'tasks'; }
+const ALL_NAV = [...PRIMARY_NAV, ...SECONDARY_NAV];
+const MOBILE_CHOICES = [
+  ...PRIMARY_NAV.map((n) => ({ area: n.area, label: n.short, fullLabel: n.label, icon: n.icon, href: n.href })),
+  ...SECONDARY_NAV.map((n) => ({ area: n.area, label: n.label, fullLabel: n.label, icon: n.icon, href: n.href })),
+  { area: 'add', label: 'Додати', fullLabel: 'Швидка дія', icon: Plus, href: '' },
+  { area: 'more', label: 'Меню', fullLabel: 'Меню', icon: Menu, href: '' },
+];
+
+const DEFAULT_MOBILE_SLOTS = ['today', 'tasks', 'add', 'finance', 'more'];
+const SHORTCUT_KEY = 'life.navigation.shortcut';
+
+function readShortcut(): string {
+  try {
+    return localStorage.getItem(SHORTCUT_KEY) ?? DEFAULT_MOBILE_SLOTS.join(',');
+  } catch {
+    return DEFAULT_MOBILE_SLOTS.join(',');
+  }
 }
+
 function subscribeShortcut(fn: () => void) {
   window.addEventListener('storage', fn);
   return () => window.removeEventListener('storage', fn);
 }
 
-type Props = { email: string; timezone: string; children: React.ReactNode; purchases?: {href:string;label:string}[] };
+type Props = {
+  email: string;
+  timezone: string;
+  children: React.ReactNode;
+  purchases?: { href: string; label: string }[];
+};
 
-export function LifeShell({ email, timezone, children, purchases=[] }: Props) {
+export function LifeShell({ email, timezone, children, purchases = [] }: Props) {
   const pathname = usePathname();
-  const menu = useRef<HTMLDialogElement>(null);
-  const [quick, setQuick] = useState(true);
-  const stored = useSyncExternalStore(subscribeShortcut, readShortcut, () => 'tasks');
-  const [localShortcut, setShortcut] = useState('');
-  const [pin,setPin]=useViewChoice('debts.pin',['show','hide'] as const);
-  const raw=(localShortcut||stored).split(',');
-  const slots=raw.length===5 && new Set(raw).size===5 && raw.every(id=>choices.some(n=>n.area===id)) ? raw :
-    defaults.map((id,i)=>i===1&&['plans','debts','progress','analytics'].includes(raw[0])?raw[0]:id);
-  const mobileItems=slots.map(id=>choices.find(n=>n.area===id)!);
-  function setSlots(next:string[]) {
-    const value=next.join(',');
-    setShortcut(value);
-    try {localStorage.setItem(shortcutKey,value);} catch { /* Session only. */ }
+  const [sheetMode, setSheetMode] = useState<'closed' | 'quick' | 'menu'>('closed');
+  const [editingBar, setEditingBar] = useState(false);
+
+  const stored = useSyncExternalStore(
+    subscribeShortcut,
+    readShortcut,
+    () => DEFAULT_MOBILE_SLOTS.join(','),
+  );
+  const [localShortcut, setLocalShortcut] = useState('');
+
+  const rawSlots = (localShortcut || stored).split(',');
+  const slots =
+    rawSlots.length === 5 &&
+    new Set(rawSlots).size === 5 &&
+    rawSlots.every((id) => MOBILE_CHOICES.some((choice) => choice.area === id))
+      ? rawSlots
+      : DEFAULT_MOBILE_SLOTS;
+
+  const mobileItems = slots.map(
+    (id) => MOBILE_CHOICES.find((choice) => choice.area === id) ?? MOBILE_CHOICES[0],
+  );
+
+  function saveSlots(next: string[]) {
+    const value = next.join(',');
+    setLocalShortcut(value);
+    try {
+      localStorage.setItem(SHORTCUT_KEY, value);
+    } catch {
+      /* session fallback */
+    }
   }
-  function assign(i:number,id:string) {
-    const next=[...slots];
-    const other=next.indexOf(id);
-    if(other>=0)next[other]=next[i];
-    next[i]=id;
-    setSlots(next);
+
+  function assignSlot(index: number, areaId: string) {
+    const next = [...slots];
+    const existingIdx = next.indexOf(areaId);
+    if (existingIdx >= 0) next[existingIdx] = next[index];
+    next[index] = areaId;
+    saveSlots(next);
   }
-  function showMenu(add: boolean) {
-    setQuick(add);
-    menu.current?.showModal();
-  }
+
   const isActive = (href: string) =>
     href === '/life' ? pathname === '/life' : pathname === href || pathname.startsWith(`${href}/`);
 
+  const quickActions: { href: string; label: string; hint: string }[] = [
+    { href: '/life/finance#expense', label: 'Витрата', hint: 'Записати чек або покупку' },
+    { href: '/life/finance#income', label: 'Дохід', hint: 'Зарахування на рахунок' },
+    { href: '/life/tasks#task-composer-title', label: 'Задача', hint: 'Додати справу з чипами' },
+    { href: '/life/plans#new-aim', label: 'Ціль або мрія', hint: 'Додати у план року' },
+    { href: '/life/inbox?add=thought', label: 'Швидка думка', hint: 'Зафіксувати у Вхідні' },
+    { href: '/life/areas?area=personal&add=diary', label: 'Запис у щоденник', hint: 'Коротка нотатка дня' },
+    ...purchases.map((p) => ({ href: p.href, label: p.label, hint: 'Швидка покупка' })),
+  ];
+
   return (
-    <div className="min-h-screen md:flex">
-      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col overflow-y-auto border-r border-[var(--life-separator)] bg-[var(--life-surface)] px-4 py-6 md:flex lg:w-56">
-        <div className="px-2">
-          <div className="text-lg font-semibold tracking-tight">Life OS</div>
+    <div className="min-h-screen bg-[var(--life-canvas-v2)] md:flex">
+      {/* Desktop Sidebar — Airy borderless rail, obsidian active pill (Tally / Fitness / Apple) */}
+      <aside className="sticky top-0 hidden h-dvh w-[238px] shrink-0 flex-col px-4 py-6 md:flex">
+        <div className="flex items-center justify-between px-2">
+          <Link href="/life" className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-[#141518] text-[11px] font-bold tracking-tight text-white">
+              LO
+            </span>
+            <span className="text-[1.0625rem] font-semibold tracking-[-0.025em] text-[#141518]">
+              Life OS
+            </span>
+          </Link>
+          <Link
+            href="/life/search"
+            aria-label="Пошук"
+            title="Пошук по Life OS"
+            className="grid h-9 w-9 place-items-center rounded-full bg-white text-[var(--life-text-muted)] shadow-[0_0_0_1px_rgba(20,21,24,0.05),0_1px_2px_rgba(20,21,24,0.04)] transition-colors hover:text-[#141518]"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </Link>
         </div>
-        <button type="button" className={`${rhythm.action} mt-6`} onClick={() => showMenu(true)}><Plus size={18} /> Додати</button>
-        <nav className="mt-4 flex flex-1 flex-col gap-1" aria-label="Основна навігація">
-          {[NAV.find(n=>n.area==='search')!,...NAV.filter(n=>n.area!=='search'&&(n.area!=='debts'||pin==='show'))].map((item) => {
+
+        <button
+          type="button"
+          onClick={() => setSheetMode('quick')}
+          className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-white px-4 text-sm font-medium text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.06),0_2px_4px_rgba(20,21,24,0.04)] transition-colors hover:bg-[var(--life-surface-hover)]"
+        >
+          <Plus className="h-4 w-4 text-[var(--life-text-muted)]" aria-hidden="true" />
+          Швидка дія
+        </button>
+
+        {/* 6 Primary Sections — Obsidian Active Pill + Subtle Color Dot */}
+        <nav className="mt-6 flex flex-col gap-1" aria-label="Основні розділи">
+          {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
@@ -85,108 +174,287 @@ export function LifeShell({ email, timezone, children, purchases=[] }: Props) {
                 href={item.href}
                 data-life-area={item.area}
                 aria-current={active ? 'page' : undefined}
-                className={`${rhythm.navigation} flex items-center gap-3 px-3 text-sm ${item.area==='areas'?'mt-2 border-t border-[var(--life-separator)]':''}`}
+                className={`flex min-h-11 items-center justify-between gap-2.5 rounded-full px-3.5 text-[14px] font-medium transition-colors ${
+                  active
+                    ? 'bg-[#141518] text-[#fcfcfa] shadow-[0_6px_16px_-8px_rgba(20,21,24,0.4)]'
+                    : 'text-[var(--life-text-muted)] hover:bg-black/[0.045] hover:text-[#141518]'
+                }`}
               >
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                {item.label}
+                <span className="flex min-w-0 items-center gap-3">
+                  <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {active && (
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: item.dot }}
+                  />
+                )}
               </Link>
             );
           })}
         </nav>
-        <div className="mt-4 space-y-1 border-t border-[var(--life-separator)] pt-4">
-          <button type="button" className="min-h-11 px-3 text-sm hover:underline" onClick={()=>setPin(pin==='show'?'hide':'show')}>
-            {pin==='show'?'Відкріпити «Борги»':'Закріпити «Борги»'}
-          </button>
-          <Link
-            href="/life/settings"
-            data-life-area="settings"
-            aria-current={isActive('/life/settings') ? 'page' : undefined}
-            className={`${rhythm.navigation} flex items-center gap-3 px-3 text-sm`}
-          >
-            <Settings className="h-5 w-5" aria-hidden="true" />
-            Налаштування
-          </Link>
-          <form action={logoutLifeAction}>
-            <button
-              type="submit"
-              className={`${rhythm.navigation} w-full px-3 text-left text-sm`}
+
+        {/* Compact Tools Section (grouped by space, no harsh horizontal divider) */}
+        <div className="mt-7">
+          <div className="mb-2 px-3 text-[11px] font-medium text-[var(--life-text-subtle)]">
+            Інструменти
+          </div>
+          <nav className="grid grid-cols-2 gap-1" aria-label="Додаткові інструменти">
+            {SECONDARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  data-life-area={item.area}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-h-9 items-center gap-2 rounded-full px-3 text-[12.5px] font-medium transition-colors ${
+                    active
+                      ? 'bg-[#141518] text-white'
+                      : 'text-[var(--life-text-muted)] hover:bg-black/[0.045] hover:text-[#141518]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Profile & Settings — Clean Card, Plenty of Breathing Room */}
+        <div className="mt-auto pt-6 pb-8">
+          <div className="rounded-[20px] bg-white p-2 shadow-[0_0_0_1px_rgba(20,21,24,0.05),0_2px_6px_rgba(20,21,24,0.03)]">
+            <Link
+              href="/life/settings"
+              data-life-area="settings"
+              aria-current={isActive('/life/settings') ? 'page' : undefined}
+              className="flex min-h-9 items-center gap-2.5 rounded-xl px-2.5 text-[13px] font-medium text-[var(--life-text-muted)] transition-colors hover:bg-black/[0.04] hover:text-[#141518]"
             >
-              Вийти
-            </button>
-          </form>
-          <div className={`${rhythm.muted} px-3 pt-2 text-xs`}>
-            <div className="truncate" title={email}>{email}</div>
-            <div>Часовий пояс: {timezone}</div>
+              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Налаштування
+            </Link>
+            <form action={logoutLifeAction}>
+              <button
+                type="submit"
+                className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-medium text-[var(--life-text-muted)] transition-colors hover:bg-black/[0.04] hover:text-[#141518]"
+              >
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Вийти
+              </button>
+            </form>
+            <div className="mt-1 border-t border-black/[0.05] px-2.5 pt-2 text-[11px] text-[var(--life-text-subtle)]">
+              <div className="truncate" title={email}>
+                {email}
+              </div>
+              <div>{timezone}</div>
+            </div>
           </div>
         </div>
       </aside>
 
+      {/* Main Content Frame — Equal Gutters (page-frame.md) */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        {(pathname!=='/life'||!slots.includes('more'))&&<header className="flex items-center justify-between border-b border-[var(--life-separator)] bg-[var(--life-surface)] px-4 py-2 md:hidden">
-          <Link href="/life" className={`${rhythm.navigation} inline-flex items-center px-2 text-base`}>Life OS</Link>
-          {!slots.includes('more')&&<button type="button" className="flex min-h-12 items-center gap-2" onClick={()=>showMenu(false)}><Menu size={18}/>Більше</button>}
-          <Link
-            href="/life/settings"
-            aria-label="Налаштування"
-            data-life-area="settings"
-            aria-current={isActive('/life/settings') ? 'page' : undefined}
-            className={`${rhythm.navigation} grid min-w-[var(--life-touch-min)] place-items-center`}
-          >
-            <Settings className="h-5 w-5" aria-hidden="true" />
+        <header className="sticky top-0 z-10 flex items-center justify-between bg-[var(--life-canvas-v2)]/92 px-4 py-3 backdrop-blur-md md:hidden">
+          <Link href="/life" className="flex min-h-10 items-center gap-2">
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-[#141518] text-[11px] font-bold text-white">
+              LO
+            </span>
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#141518]">
+              Life OS
+            </span>
           </Link>
-        </header>}
-        <main className="flex-1 px-4 py-6 pb-24 md:px-8 md:pb-8">{children}</main>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/life/search"
+              aria-label="Пошук"
+              className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.05)]"
+            >
+              <Search className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/life/settings"
+              aria-label="Налаштування"
+              className="grid h-10 w-10 place-items-center rounded-full bg-white text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.05)]"
+            >
+              <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
+            </Link>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 pt-3 pb-28 md:px-10 md:py-8">
+          {children}
+        </main>
+
+        {/* Mobile Floating Dark Pill Dock (01-fitness.png + 03-tally.png + grouping-by-space inset) */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-[var(--life-separator)] bg-[var(--life-surface)] pb-[env(safe-area-inset-bottom)] md:hidden"
+          className="fixed inset-x-4 bottom-[calc(14px+env(safe-area-inset-bottom))] z-20 mx-auto grid max-w-sm grid-cols-5 items-center rounded-full bg-[#141518] p-1.5 shadow-[0_14px_34px_-10px_rgba(20,21,24,0.45)] md:hidden"
           aria-label="Нижня навігація"
         >
           {mobileItems.map((item) => {
             const Icon = item.icon;
-            if (!item.href) return <button type="button" key={item.area}
-              className={`${rhythm.navigation} flex min-w-0 flex-col items-center justify-center gap-1 text-[11px]`}
-              onClick={() => showMenu(item.area === 'add')}>
-              <Icon className="size-5" aria-hidden="true" />{item.label}
-            </button>;
+            if (!item.href) {
+              const isAdd = item.area === 'add';
+              return (
+                <button
+                  type="button"
+                  key={item.area}
+                  aria-label={item.fullLabel}
+                  onClick={() => setSheetMode(isAdd ? 'quick' : 'menu')}
+                  className="grid min-h-11 place-items-center rounded-full transition-colors"
+                >
+                  {isAdd ? (
+                    <span className="grid h-10 w-10 place-items-center rounded-full bg-[#ff5a1f] text-white shadow-xs">
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <Icon className="h-5 w-5 text-white/70" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            }
+
             const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                data-life-area={item.area}
+                aria-label={item.fullLabel}
                 aria-current={active ? 'page' : undefined}
-                className={`${rhythm.navigation} flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1 text-center text-[11px] [overflow-wrap:anywhere]`}
+                className={`mx-auto grid h-11 w-11 place-items-center rounded-full transition-colors ${
+                  active ? 'bg-white text-[#141518]' : 'text-white/65 hover:text-white'
+                }`}
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
-                {item.area === 'plans' ? 'Проєкти' : item.area==='progress'?'Прогрес':item.label}
               </Link>
             );
           })}
         </nav>
-        <dialog ref={menu} aria-labelledby="life-menu-heading"
-          className="fixed inset-x-0 top-auto bottom-0 mx-auto max-h-[90dvh] w-full max-w-sm rounded-t-3xl bg-[var(--life-surface)] p-5 pb-8 text-[var(--life-text)] backdrop:bg-slate-950/35 md:inset-y-0 md:my-auto md:rounded-3xl">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className={rhythm.sectionTitle} id="life-menu-heading">{quick ? 'Додати' : 'Більше'}</h2>
-            <button type="button" aria-label="Закрити" className="grid size-12 place-items-center" onClick={() => menu.current?.close()}><X size={20}/></button>
-          </div>
-          {quick ? [
-            ['/life/finance#expense', 'Витрата'], ['/life/finance#income', 'Дохід'], ['/life/tasks#task-composer-title', 'Задача'],
-            ['/life/inbox?add=thought', 'Думка'], ['/life/areas?area=personal&add=diary','Запис у щоденнику'],
-            ...purchases.map(item=>[item.href,item.label]),
-          ].map(([href, label]) => <a key={href} href={href} className="flex min-h-12 items-center border-t border-[var(--life-separator)]" onClick={() => menu.current?.close()}>{label}</a>)
-          : <>
-            <button type="button" className={rhythm.action} onClick={()=>setQuick(true)}>Додати</button>
-            {[...NAV.filter(n=>!slots.includes(n.area)), {href:'/life/settings',label:'Налаштування'}].map(item =>
-              <Link key={item.href} href={item.href} onClick={() => menu.current?.close()} className="flex min-h-12 items-center border-t border-[var(--life-separator)]">{item.label}</Link>)}
-            <details><summary className="cursor-pointer py-4 font-semibold">Нижня панель</summary>
-              {slots.map((id,i)=><label key={i} className="mb-2 grid grid-cols-[5rem_1fr] items-center gap-2 text-sm">Кнопка {i+1}
-                <select className={rhythm.field} value={id} onChange={e=>assign(i,e.target.value)}>
-                  {choices.map(n=><option key={n.area} value={n.area}>{n.label}</option>)}
-                </select>
-              </label>)}
-              <button type="button" className={rhythm.action} data-variant="quiet" onClick={()=>setSlots(defaults)}>Початковий порядок</button>
-            </details>
-          </>}
-        </dialog>
+
+        {/* Native Top-Layer DrawerSheet for Quick Actions & Menu */}
+        <DrawerSheet
+          open={sheetMode !== 'closed'}
+          onClose={() => {
+            setSheetMode('closed');
+            setEditingBar(false);
+          }}
+          title={sheetMode === 'quick' ? 'Швидка дія' : 'Усі розділи Life OS'}
+          subtitle={sheetMode === 'quick' ? 'Створити запис за секунду' : email}
+        >
+          {sheetMode === 'quick' ? (
+            <div className="space-y-2">
+              {quickActions.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setSheetMode('closed')}
+                  className="flex min-h-[54px] items-center justify-between gap-3 rounded-2xl bg-[var(--life-surface-subtle)] px-4 py-2.5 transition-colors hover:bg-[var(--life-surface-hover)]"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#141518]">{item.label}</div>
+                    <div className="text-xs text-[var(--life-text-muted)]">{item.hint}</div>
+                  </div>
+                  <Plus className="h-4 w-4 shrink-0 text-[var(--life-text-muted)]" aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-2">
+                {ALL_NAV.map((item) => {
+                  const Icon = item.icon;
+                  const active = isActive(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      data-life-area={item.area}
+                      onClick={() => setSheetMode('closed')}
+                      className={`flex min-h-12 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                        active
+                          ? 'bg-[#141518] text-white'
+                          : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-[var(--life-surface-hover)]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-[var(--life-separator)] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingBar((prev) => !prev)}
+                  className="flex min-h-11 w-full items-center justify-between rounded-2xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                    Налаштувати нижню панель
+                  </span>
+                  <span className="text-xs text-[var(--life-text-muted)]">
+                    {editingBar ? 'Сховати' : 'Змінити'}
+                  </span>
+                </button>
+
+                {editingBar && (
+                  <div className="mt-3 space-y-2.5 rounded-2xl bg-[var(--life-surface-subtle)] p-3">
+                    {slots.map((slotId, index) => (
+                      <label
+                        key={index}
+                        className="grid grid-cols-[5.5rem_1fr] items-center gap-2 text-xs font-medium text-[var(--life-text-muted)]"
+                      >
+                        Кнопка {index + 1}
+                        <select
+                          className={rhythm.field}
+                          value={slotId}
+                          onChange={(e) => assignSlot(index, e.target.value)}
+                        >
+                          {MOBILE_CHOICES.map((choice) => (
+                            <option key={choice.area} value={choice.area}>
+                              {choice.fullLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      className={`${rhythm.action} w-full text-sm`}
+                      data-variant="quiet"
+                      onClick={() => saveSlots(DEFAULT_MOBILE_SLOTS)}
+                    >
+                      Скинути до стандартних
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--life-separator)] pt-3">
+                <Link
+                  href="/life/settings"
+                  onClick={() => setSheetMode('closed')}
+                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
+                >
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  Налаштування
+                </Link>
+                <form action={logoutLifeAction}>
+                  <button
+                    type="submit"
+                    className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--life-error)] hover:bg-[var(--life-error-tint)]"
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Вийти
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+        </DrawerSheet>
       </div>
     </div>
   );

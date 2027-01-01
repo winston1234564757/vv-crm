@@ -48,6 +48,27 @@ const priority = z
 
 const sortOrder = z.number({ error: 'Порядок має бути числом' }).int('Порядок має бути цілим числом');
 
+const estimatedMinutes = z
+  .number({ error: 'Тривалість має бути числом у хвилинах' })
+  .int('Тривалість має бути цілим числом')
+  .min(1, 'Тривалість від 1 до 1440 хв')
+  .max(1440, 'Тривалість від 1 до 1440 хв');
+
+const energyLevel = z.union([z.literal(1), z.literal(2), z.literal(3)], {
+  error: 'Рівень енергії від 1 до 3',
+});
+
+const areaKey = z
+  .string({ error: 'Некоректна сфера' })
+  .trim()
+  .min(1, 'Вкажіть сферу')
+  .max(32, 'Назва сфери задовга');
+
+const waitingOn = z
+  .string({ error: 'Некоректний опис очікування' })
+  .trim()
+  .max(200, 'Опис очікування задовгий');
+
 const timeBlockPairMessage = 'Вкажіть і початок, і завершення тайм-блоку';
 const timeBlockOrderMessage = 'Час завершення має бути пізніше за початок';
 
@@ -83,6 +104,12 @@ export const taskCreateSchema = z
     scheduled_end: isoDateTime.nullable().optional(),
     recurrence_rule: recurrenceRuleSchema.nullable().optional(),
     sort_order: sortOrder.optional(),
+    estimated_minutes: estimatedMinutes.nullable().optional(),
+    interruptible: z.boolean({ error: 'Некоректний прапорець переривності' }).optional(),
+    area: areaKey.nullable().optional(),
+    energy_level: energyLevel.nullable().optional(),
+    waiting_on: waitingOn.nullable().optional(),
+    depends_on_task_id: idSchema.nullable().optional(),
   })
   .superRefine((value, ctx) => {
     const hasStart = value.scheduled_start != null;
@@ -135,6 +162,12 @@ export const taskUpdateSchema = z
     scheduled_end: isoDateTime.nullable().optional(),
     recurrence_rule: recurrenceRuleSchema.nullable().optional(),
     sort_order: sortOrder.optional(),
+    estimated_minutes: estimatedMinutes.nullable().optional(),
+    interruptible: z.boolean({ error: 'Некоректний прапорець переривності' }).optional(),
+    area: areaKey.nullable().optional(),
+    energy_level: energyLevel.nullable().optional(),
+    waiting_on: waitingOn.nullable().optional(),
+    depends_on_task_id: idSchema.nullable().optional(),
   })
   .partial()
   .superRefine((value, ctx) => {

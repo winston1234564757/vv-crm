@@ -201,6 +201,115 @@ export function computeAccountBalances(
   return balances;
 }
 
+export type TransactionWithRunningBalance<
+  T extends Pick<
+    LifeTransactionRow,
+    'id' | 'kind' | 'amount_minor' | 'account_id' | 'to_account_id' | 'occurred_on' | 'created_at' | 'deleted_at'
+  > = LifeTransactionRow,
+> = T & {
+  account_balance_after_minor: number;
+  to_account_balance_after_minor: number | null;
+};
+
+/**
+ * Splits active (non-deleted) transactions into actual ledger (<= asOfDate)
+ * and future-dated scheduled transactions (> asOfDate, ascending by date).
+ */
+export function partitionLedgerByDate<
+  T extends Pick<LifeTransactionRow, 'occurred_on' | 'deleted_at'>,
+>(transactions: readonly T[], asOfDate: string): { actual: T[]; future: T[] } {
+  const actual: T[] = [];
+  const future: T[] = [];
+  for (const tx of transactions) {
+    if (tx.deleted_at) continue;
+    if (tx.occurred_on > asOfDate) future.push(tx);
+    else actual.push(tx);
+  }
+  future.sort((a, b) => a.occurred_on.localeCompare(b.occurred_on));
+  return { actual, future };
+}
+
+/**
+ * Computes exact banking running balance after every non-deleted transaction.
+ * Applies cash reconciliation corrections chronologically up to each transaction date,
+ * calculates in integer minor units, and returns newest-first order matching banking UX.
+ */
+export function withRunningBalances<
+  T extends Pick<
+    LifeTransactionRow,
+    'id' | 'kind' | 'amount_minor' | 'account_id' | 'to_account_id' | 'occurred_on' | 'created_at' | 'deleted_at'
+  >,
+>(
+  accounts: Pick<LifeAccountRow, 'id' | 'opening_balance_minor' | 'deleted_at' | 'corrections'>[],
+  transactions: T[],
+): TransactionWithRunningBalance<T>[] {
+  const balances: Record<string, number> = {};
+  const correctionsByAcc = new Map<string, { occurred_on: string; correction_minor: number }[]>();
+  const correctionCursor = new Map<string, number>();
+
+  for (const acc of accounts) {
+    if (acc.deleted_at) continue;
+    balances[acc.id] = Number(acc.opening_balance_minor);
+    const sorted = [...(acc.corrections ?? [])].sort((a, b) =>
+      a.occurred_on < b.occurred_on ? -1 : a.occurred_on > b.occurred_on ? 1 : 0,
+    );
+    correctionsByAcc.set(acc.id, sorted);
+    correctionCursor.set(acc.id, 0);
+  }
+
+  const applyCorrectionsUpTo = (accountId: string, occurredOn: string): void => {
+    const list = correctionsByAcc.get(accountId);
+    if (!list || !(accountId in balances)) return;
+    let idx = correctionCursor.get(accountId) ?? 0;
+    while (idx < list.length && list[idx].occurred_on <= occurredOn) {
+      balances[accountId] += Number(list[idx].correction_minor);
+      idx += 1;
+    }
+    correctionCursor.set(accountId, idx);
+  };
+
+  const activeSorted = transactions
+    .filter((tx) => !tx.deleted_at)
+    .sort((a, b) => {
+      if (a.occurred_on !== b.occurred_on) return a.occurred_on < b.occurred_on ? -1 : 1;
+      if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+
+  const chronological: TransactionWithRunningBalance<T>[] = activeSorted.map((tx) => {
+    applyCorrectionsUpTo(tx.account_id, tx.occurred_on);
+    if (tx.kind === 'transfer' && tx.to_account_id) {
+      applyCorrectionsUpTo(tx.to_account_id, tx.occurred_on);
+    }
+
+    const amount = Number(tx.amount_minor);
+    if (tx.kind === 'income') {
+      if (tx.account_id in balances) balances[tx.account_id] += amount;
+    } else if (tx.kind === 'expense') {
+      if (tx.account_id in balances) balances[tx.account_id] -= amount;
+    } else if (tx.kind === 'transfer') {
+      if (tx.account_id in balances) balances[tx.account_id] -= amount;
+      if (tx.to_account_id && tx.to_account_id in balances) {
+        balances[tx.to_account_id] += amount;
+      }
+    }
+
+    const accountAfter = tx.account_id in balances ? balances[tx.account_id] : 0;
+    const toAfter =
+      tx.kind === 'transfer' && tx.to_account_id && tx.to_account_id in balances
+        ? balances[tx.to_account_id]
+        : null;
+
+    return {
+      ...tx,
+      account_balance_after_minor: accountAfter,
+      to_account_balance_after_minor: toAfter,
+    };
+  });
+
+  return chronological.reverse();
+}
+
 export function computeLiquidTotal(
   accounts: Pick<LifeAccountRow, 'id' | 'opening_balance_minor' | 'deleted_at'>[],
   transactions: Pick<
@@ -236,6 +345,7 @@ export function computeBudgetLines(
   budgets: Pick<LifeBudgetRow, 'category_id' | 'month' | 'planned_minor'>[],
   transactions: Pick<LifeTransactionRow, 'kind' | 'category_id' | 'amount_minor' | 'occurred_on' | 'deleted_at'>[],
   month: string,
+  asOfDate?: string,
 ): { lines: BudgetLine[]; total_planned_minor: number; total_spent_minor: number; total_remaining_minor: number } {
   const start = toMonthStart(month);
   const endExclusive = addMonthsToMonthStart(start, 1);
@@ -250,6 +360,7 @@ export function computeBudgetLines(
   const spentByCat: Record<string, number> = {};
   for (const tx of transactions) {
     if (tx.deleted_at || tx.kind !== 'expense' || !tx.category_id) continue;
+    if (asOfDate && tx.occurred_on > asOfDate) continue;
     if (tx.occurred_on >= start && tx.occurred_on < endExclusive) {
       spentByCat[tx.category_id] = (spentByCat[tx.category_id] ?? 0) + Number(tx.amount_minor);
     }
@@ -349,6 +460,7 @@ export function computeCashForecast(
   >[],
   recurring: LifeRecurringRow[],
   month: string,
+  today?: string,
 ): {
   month: string;
   starting_balance_minor: number;
@@ -359,12 +471,24 @@ export function computeCashForecast(
 } {
   const start = toMonthStart(month);
   const end = monthEndDate(start);
-  const dayBeforeStart = prevDayIso(start);
-  const startingBalance = computeLiquidTotal(accounts, transactions, dayBeforeStart);
+  const isCurrentMonth = Boolean(today && today >= start && today <= end);
+  const baseAsOf = isCurrentMonth && today ? today : prevDayIso(start);
+  const startingBalance = computeLiquidTotal(accounts, transactions, baseAsOf);
 
   const occurrences: ForecastOccurrence[] = [];
   let incomeMinor = 0;
   let expenseMinor = 0;
+
+  if (isCurrentMonth && today) {
+    // Include any future-dated transactions already recorded inside (today, end] in planned totals.
+    for (const tx of transactions) {
+      if (tx.deleted_at || tx.kind === 'transfer') continue;
+      if (tx.occurred_on > today && tx.occurred_on <= end) {
+        if (tx.kind === 'income') incomeMinor += Number(tx.amount_minor);
+        else expenseMinor += Number(tx.amount_minor);
+      }
+    }
+  }
 
   for (const tpl of recurring) {
     if (tpl.deleted_at || !tpl.active) continue;
@@ -381,7 +505,7 @@ export function computeCashForecast(
         category_id: tpl.category_id,
         note: tpl.note,
         occurrence_date: cursor,
-        overdue: cursor < start,
+        overdue: today ? cursor < today : cursor < start,
       });
       if (tpl.kind === 'income') incomeMinor += amount;
       else expenseMinor += amount;

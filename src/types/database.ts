@@ -2404,6 +2404,1320 @@ export type Database = {
         }
         Relationships: []
       }
+      life_settings: {
+        Row: {
+          user_id: string
+          timezone: string
+          week_starts_on: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          timezone?: string
+          week_starts_on?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          timezone?: string
+          week_starts_on?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_accounts: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          type: string
+          opening_balance_minor: number
+          color: string | null
+          sort_order: number
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          type: string
+          opening_balance_minor?: number
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          type?: string
+          opening_balance_minor?: number
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_categories: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          kind: string
+          color: string | null
+          is_system: boolean
+          sort_order: number
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          kind: string
+          color?: string | null
+          is_system?: boolean
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          kind?: string
+          color?: string | null
+          is_system?: boolean
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_projects: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          passport: Json | null
+          color: string | null
+          sort_order: number
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          passport?: Json | null
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          passport?: Json | null
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_tasks: {
+        Row: {
+          id: string
+          user_id: string
+          project_id: string | null
+          parent_task_id: string | null
+          title: string
+          notes: string | null
+          status: string
+          priority: number
+          due_date: string | null
+          postponement_count: number
+          postponement_reason: string | null
+          remind_at: string | null
+          scheduled_start: string | null
+          scheduled_end: string | null
+          recurrence_rule: Json | null
+          recurrence_series_id: string | null
+          recurrence_anchor_date: string | null
+          completed_at: string | null
+          sort_order: number
+          estimated_minutes: number | null
+          interruptible: boolean
+          area: string | null
+          energy_level: number | null
+          waiting_on: string | null
+          depends_on_task_id: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          project_id?: string | null
+          parent_task_id?: string | null
+          title: string
+          notes?: string | null
+          status?: string
+          priority?: number
+          due_date?: string | null
+          postponement_count?: number
+          postponement_reason?: string | null
+          remind_at?: string | null
+          scheduled_start?: string | null
+          scheduled_end?: string | null
+          recurrence_rule?: Json | null
+          recurrence_series_id?: string | null
+          recurrence_anchor_date?: string | null
+          completed_at?: string | null
+          sort_order?: number
+          estimated_minutes?: number | null
+          interruptible?: boolean
+          area?: string | null
+          energy_level?: number | null
+          waiting_on?: string | null
+          depends_on_task_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          project_id?: string | null
+          parent_task_id?: string | null
+          title?: string
+          notes?: string | null
+          status?: string
+          priority?: number
+          due_date?: string | null
+          postponement_count?: number
+          postponement_reason?: string | null
+          remind_at?: string | null
+          scheduled_start?: string | null
+          scheduled_end?: string | null
+          recurrence_rule?: Json | null
+          recurrence_series_id?: string | null
+          recurrence_anchor_date?: string | null
+          completed_at?: string | null
+          sort_order?: number
+          estimated_minutes?: number | null
+          interruptible?: boolean
+          area?: string | null
+          energy_level?: number | null
+          waiting_on?: string | null
+          depends_on_task_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_budgets: {
+        Row: {
+          id: string
+          user_id: string
+          category_id: string
+          month: string
+          planned_minor: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          user_id: string
+          category_id: string
+          month: string
+          planned_minor: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          category_id?: string
+          month?: string
+          planned_minor?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_budget_plans: {
+        Row: {
+          user_id: string
+          revision: number
+          body: Json
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          revision: number
+          body: Json
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          revision?: number
+          body?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_recurring: {
+        Row: {
+          id: string
+          user_id: string
+          kind: string
+          amount_minor: number
+          account_id: string
+          category_id: string
+          note: string | null
+          freq: string
+          interval: number
+          anchor_date: string
+          next_occurrence: string
+          end_date: string | null
+          active: boolean
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          kind: string
+          amount_minor: number
+          account_id: string
+          category_id: string
+          note?: string | null
+          freq: string
+          interval?: number
+          anchor_date: string
+          next_occurrence: string
+          end_date?: string | null
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          kind?: string
+          amount_minor?: number
+          account_id?: string
+          category_id?: string
+          note?: string | null
+          freq?: string
+          interval?: number
+          anchor_date?: string
+          next_occurrence?: string
+          end_date?: string | null
+          active?: boolean
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_transactions: {
+        Row: {
+          id: string
+          user_id: string
+          kind: string
+          amount_minor: number
+          account_id: string
+          to_account_id: string | null
+          category_id: string | null
+          occurred_on: string
+          note: string | null
+          recurring_id: string | null
+          crm_payout_id: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          kind: string
+          amount_minor: number
+          account_id: string
+          to_account_id?: string | null
+          category_id?: string | null
+          occurred_on: string
+          note?: string | null
+          recurring_id?: string | null
+          crm_payout_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          kind?: string
+          amount_minor?: number
+          account_id?: string
+          to_account_id?: string | null
+          category_id?: string | null
+          occurred_on?: string
+          note?: string | null
+          recurring_id?: string | null
+          crm_payout_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_sinking_funds: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          target_minor: number
+          target_date: string | null
+          color: string | null
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          target_minor: number
+          target_date?: string | null
+          color?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          target_minor?: number
+          target_date?: string | null
+          color?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_fund_contributions: {
+        Row: {
+          id: string
+          user_id: string
+          fund_id: string
+          amount_minor: number
+          occurred_on: string
+          note: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          fund_id: string
+          amount_minor: number
+          occurred_on: string
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          fund_id?: string
+          amount_minor?: number
+          occurred_on?: string
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_assets: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          type: string
+          acquired_on: string
+          note: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          type: string
+          acquired_on: string
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          type?: string
+          acquired_on?: string
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_asset_valuations: {
+        Row: {
+          id: string
+          user_id: string
+          asset_id: string
+          valued_on: string
+          value_minor: number
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          asset_id: string
+          valued_on: string
+          value_minor: number
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          asset_id?: string
+          valued_on?: string
+          value_minor?: number
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_debts: {
+        Row: {
+          id: string
+          user_id: string
+          direction: string
+          counterparty: string
+          principal_minor: number
+          interest_rate_bps: number | null
+          start_date: string
+          due_date: string | null
+          minimum_payment_minor: number | null
+          payment_day: number | null
+          note: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          direction: string
+          counterparty: string
+          principal_minor: number
+          interest_rate_bps?: number | null
+          start_date: string
+          due_date?: string | null
+          minimum_payment_minor?: number | null
+          payment_day?: number | null
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          direction?: string
+          counterparty?: string
+          principal_minor?: number
+          interest_rate_bps?: number | null
+          start_date?: string
+          due_date?: string | null
+          minimum_payment_minor?: number | null
+          payment_day?: number | null
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_debt_payments: {
+        Row: {
+          id: string
+          user_id: string
+          debt_id: string
+          amount_minor: number
+          principal_minor: number | null
+          interest_minor: number | null
+          fee_minor: number | null
+          carry_interest_minor: number | null
+          paid_on: string
+          account_id: string | null
+          transaction_id: string | null
+          note: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          debt_id: string
+          amount_minor: number
+          principal_minor?: number | null
+          interest_minor?: number | null
+          fee_minor?: number | null
+          carry_interest_minor?: number | null
+          paid_on: string
+          account_id?: string | null
+          transaction_id?: string | null
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          debt_id?: string
+          amount_minor?: number
+          principal_minor?: number | null
+          interest_minor?: number | null
+          fee_minor?: number | null
+          carry_interest_minor?: number | null
+          paid_on?: string
+          account_id?: string | null
+          transaction_id?: string | null
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_debt_terms: {
+        Row: {
+          debt_id: string
+          user_id: string
+          revision: number
+          previous_revision: number | null
+          interest_rate_bps: number | null
+          minimum_payment_minor: number | null
+          payment_day: number | null
+          due_date: string | null
+          partial_start: boolean
+          recorded_at: string
+        }
+        Insert: {
+          debt_id: string
+          user_id: string
+          revision: number
+          previous_revision?: number | null
+          interest_rate_bps?: number | null
+          minimum_payment_minor?: number | null
+          payment_day?: number | null
+          due_date?: string | null
+          partial_start?: boolean
+          recorded_at?: string
+        }
+        Update: {
+          debt_id?: string
+          user_id?: string
+          revision?: number
+          previous_revision?: number | null
+          interest_rate_bps?: number | null
+          minimum_payment_minor?: number | null
+          payment_day?: number | null
+          due_date?: string | null
+          partial_start?: boolean
+          recorded_at?: string
+        }
+        Relationships: []
+      }
+      life_cash_reconciliations: {
+        Row: {
+          id: string
+          user_id: string
+          account_id: string
+          occurred_on: string
+          expected_minor: number
+          actual_minor: number
+          correction_minor: number
+          transaction_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id: string
+          user_id: string
+          account_id: string
+          occurred_on: string
+          expected_minor: number
+          actual_minor: number
+          correction_minor: number
+          transaction_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          account_id?: string
+          occurred_on?: string
+          expected_minor?: number
+          actual_minor?: number
+          correction_minor?: number
+          transaction_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      life_plans: {
+        Row: {
+          user_id: string
+          revision: number
+          body: Json
+          sleep_history: Json
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          revision: number
+          body: Json
+          sleep_history?: Json
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          revision?: number
+          body?: Json
+          sleep_history?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_journal_media: {
+        Row: {
+          user_id: string
+          entry_id: string
+          id: string
+          mime: string
+          payload: string
+          created_at: string
+        }
+        Insert: {
+          user_id: string
+          entry_id: string
+          id: string
+          mime: string
+          payload: string
+          created_at?: string
+        }
+        Update: {
+          user_id?: string
+          entry_id?: string
+          id?: string
+          mime?: string
+          payload?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      life_aims: {
+        Row: {
+          id: string
+          user_id: string
+          kind: string
+          parent_id: string | null
+          title: string
+          description: string
+          motivation: string
+          area: string
+          horizon_years: number | null
+          cover_preset: string
+          cover_url: string | null
+          target_date: string | null
+          target_value: number | null
+          current_value: number
+          unit: string
+          estimated_cost_minor: number | null
+          sinking_fund_id: string | null
+          sort_order: number
+          done_at: string | null
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          kind: string
+          parent_id?: string | null
+          title: string
+          description?: string
+          motivation?: string
+          area?: string
+          horizon_years?: number | null
+          cover_preset?: string
+          cover_url?: string | null
+          target_date?: string | null
+          target_value?: number | null
+          current_value?: number
+          unit?: string
+          estimated_cost_minor?: number | null
+          sinking_fund_id?: string | null
+          sort_order?: number
+          done_at?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          kind?: string
+          parent_id?: string | null
+          title?: string
+          description?: string
+          motivation?: string
+          area?: string
+          horizon_years?: number | null
+          cover_preset?: string
+          cover_url?: string | null
+          target_date?: string | null
+          target_value?: number | null
+          current_value?: number
+          unit?: string
+          estimated_cost_minor?: number | null
+          sinking_fund_id?: string | null
+          sort_order?: number
+          done_at?: string | null
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_aim_projects: {
+        Row: {
+          user_id: string
+          aim_id: string
+          project_id: string
+          created_at: string
+        }
+        Insert: {
+          user_id: string
+          aim_id: string
+          project_id: string
+          created_at?: string
+        }
+        Update: {
+          user_id?: string
+          aim_id?: string
+          project_id?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      life_project_events: {
+        Row: {
+          id: string
+          user_id: string
+          project_id: string
+          kind: string
+          occurred_on: string
+          body: string
+          minutes: number | null
+          link_url: string | null
+          dependency_project_id: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          project_id: string
+          kind: string
+          occurred_on: string
+          body: string
+          minutes?: number | null
+          link_url?: string | null
+          dependency_project_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          project_id?: string
+          kind?: string
+          occurred_on?: string
+          body?: string
+          minutes?: number | null
+          link_url?: string | null
+          dependency_project_id?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_task_collections: {
+        Row: {
+          id: string
+          user_id: string
+          name: string
+          icon: string
+          filters: Json
+          sort_order: number
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          name: string
+          icon?: string
+          filters?: Json
+          sort_order?: number
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          name?: string
+          icon?: string
+          filters?: Json
+          sort_order?: number
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_habits: {
+        Row: {
+          id: string
+          user_id: string
+          title: string
+          area: string
+          kind: string
+          target_value: number | null
+          unit: string
+          cost_per_unit_minor: number | null
+          color: string | null
+          sort_order: number
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          title: string
+          area?: string
+          kind?: string
+          target_value?: number | null
+          unit?: string
+          cost_per_unit_minor?: number | null
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          title?: string
+          area?: string
+          kind?: string
+          target_value?: number | null
+          unit?: string
+          cost_per_unit_minor?: number | null
+          color?: string | null
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_habit_logs: {
+        Row: {
+          id: string
+          user_id: string
+          habit_id: string
+          logged_on: string
+          value: number
+          note: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          user_id: string
+          habit_id: string
+          logged_on: string
+          value?: number
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          habit_id?: string
+          logged_on?: string
+          value?: number
+          note?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_area_entities: {
+        Row: {
+          id: string
+          user_id: string
+          area: string
+          kind: string
+          title: string
+          notes: string
+          metadata: Json
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          area: string
+          kind: string
+          title: string
+          notes?: string
+          metadata?: Json
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          area?: string
+          kind?: string
+          title?: string
+          notes?: string
+          metadata?: Json
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_area_events: {
+        Row: {
+          id: string
+          user_id: string
+          area: string
+          kind: string
+          entity_id: string | null
+          project_id: string | null
+          aim_id: string | null
+          task_id: string | null
+          transaction_id: string | null
+          title: string
+          body: string
+          occurred_on: string
+          due_date: string | null
+          completed_at: string | null
+          metric_value: number | null
+          estimate_minor: number | null
+          reserve_in_budget: boolean
+          facts: Json
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          area: string
+          kind: string
+          entity_id?: string | null
+          project_id?: string | null
+          aim_id?: string | null
+          task_id?: string | null
+          transaction_id?: string | null
+          title: string
+          body?: string
+          occurred_on: string
+          due_date?: string | null
+          completed_at?: string | null
+          metric_value?: number | null
+          estimate_minor?: number | null
+          reserve_in_budget?: boolean
+          facts?: Json
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          area?: string
+          kind?: string
+          entity_id?: string | null
+          project_id?: string | null
+          aim_id?: string | null
+          task_id?: string | null
+          transaction_id?: string | null
+          title?: string
+          body?: string
+          occurred_on?: string
+          due_date?: string | null
+          completed_at?: string | null
+          metric_value?: number | null
+          estimate_minor?: number | null
+          reserve_in_budget?: boolean
+          facts?: Json
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_measurements: {
+        Row: {
+          id: string
+          user_id: string
+          day: string
+          source: string
+          weight_grams: number | null
+          steps: number | null
+          sleep_minutes: number | null
+          energy: number | null
+          training_minutes: number | null
+          note: string
+          synced_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          user_id: string
+          day: string
+          source?: string
+          weight_grams?: number | null
+          steps?: number | null
+          sleep_minutes?: number | null
+          energy?: number | null
+          training_minutes?: number | null
+          note?: string
+          synced_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          day?: string
+          source?: string
+          weight_grams?: number | null
+          steps?: number | null
+          sleep_minutes?: number | null
+          energy?: number | null
+          training_minutes?: number | null
+          note?: string
+          synced_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      life_meals: {
+        Row: {
+          id: string
+          user_id: string
+          day: string
+          recipe_key: string | null
+          title: string
+          tenths: number
+          kcal: number | null
+          protein_g: number | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          day: string
+          recipe_key?: string | null
+          title: string
+          tenths?: number
+          kcal?: number | null
+          protein_g?: number | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          day?: string
+          recipe_key?: string | null
+          title?: string
+          tenths?: number
+          kcal?: number | null
+          protein_g?: number | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_day_rules: {
+        Row: {
+          id: string
+          user_id: string
+          title: string
+          enabled: boolean
+          priority: number
+          conditions: Json
+          action: Json
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          title: string
+          enabled?: boolean
+          priority?: number
+          conditions?: Json
+          action?: Json
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          title?: string
+          enabled?: boolean
+          priority?: number
+          conditions?: Json
+          action?: Json
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Relationships: []
+      }
+      life_profile: {
+        Row: {
+          user_id: string
+          portrait: Json
+          visions: Json
+          observations: Json
+          principles: Json
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          portrait?: Json
+          visions?: Json
+          observations?: Json
+          principles?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          portrait?: Json
+          visions?: Json
+          observations?: Json
+          principles?: Json
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

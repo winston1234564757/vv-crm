@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { CalendarDays, Plus, Trash2 } from 'lucide-react';
 import { saveBudgetPlanAction } from '@/app/life/(app)/finance/planning-actions';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import type { loadReserves } from '@/lib/life/services/reserves';
-import rhythm from '@/components/life/rhythm.module.css';
+import ui from '@/components/life/ui/ui.module.css';
 import { formatCalendarDateLabel, generateClientUuid } from '../tasks/types';
 
 export type BudgetPlanData = Awaited<ReturnType<typeof loadReserves>>;
@@ -13,12 +14,19 @@ type Draft = { id: string; title: string; amount: string; date: string; fundId: 
 
 export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: string }) {
   const router = useRouter();
-  const [calendarDay,setCalendarDay]=useState('');
-  const [occurrences,setOccurrences]=useState(plan.occurrences??[]);
+  const [showCalendar, setShowCalendar] = useState(true);
+  const [calendarDay, setCalendarDay] = useState('');
+  const [occurrences, setOccurrences] = useState(plan.occurrences ?? []);
   const [days, setDays] = useState(plan.days);
-  const [items, setItems] = useState<Draft[]>(() => plan.items.map(({ id, title, date, due, fundId }) => ({
-    id, title, date, fundId: fundId ?? null, amount: formatMinor(due).replace(/\s*₴$/, ''),
-  })));
+  const [items, setItems] = useState<Draft[]>(() =>
+    plan.items.map(({ id, title, date, due, fundId }) => ({
+      id,
+      title,
+      date,
+      fundId: fundId ?? null,
+      amount: formatMinor(due).replace(/\s*₴$/, ''),
+    })),
+  );
   const [revision, setRevision] = useState(plan.revision);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -26,123 +34,288 @@ export function BudgetPlan({ plan, today }: { plan: BudgetPlanData; today: strin
 
   function update(id: string, values: Partial<Omit<Draft, 'id'>>) {
     setSaved(false);
-    setItems((current) => current.map((item) => item.id === id ? { ...item, ...values } : item));
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...values } : item)));
   }
 
   function save() {
     const payload = items.map(({ amount, ...item }) => ({ ...item, due: parseMoneyToMinor(amount) ?? 0 }));
-    if (!Number.isInteger(days) || days < 1 || days > 365 || payload.some((item) => item.due <= 0 || !item.title.trim() || !item.date)) {
-      setError('Введи 1–365 днів, назву, дату й додатну суму до копійок для кожної витрати.');
+    if (
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 365 ||
+      payload.some((item) => item.due <= 0 || !item.title.trim() || !item.date)
+    ) {
+      setError('Вкажи період 1–365 днів, назву, дату й додатну суму до копійок для кожної витрати.');
       return;
     }
     setError('');
     setSaved(false);
     startTransition(async () => {
       try {
-        const response = await saveBudgetPlanAction({ days, revision, items: payload,occurrences });
+        const response = await saveBudgetPlanAction({ days, revision, items: payload, occurrences });
         if (response.revision === undefined) {
-          setError(response.error ?? 'Не вдалося зберегти план бюджету.');
+          setError(response.error ?? 'Не вдалося зберегти план резервів.');
           return;
         }
         setRevision(response.revision);
         setSaved(true);
         router.refresh();
       } catch {
-        setError('Не вдалося підтвердити збереження. Онови план перед повторною спробою.');
+        setError('Не вдалося підтвердити збереження. Онови сторінку перед повтором.');
       }
     });
   }
 
-  const freeMoney = plan.freeUntilNextMinor;
-  const freeMoneyLabel = freeMoney != null ? formatMinor(freeMoney)
-    : plan.status === 'unconfigured' ? 'Не налаштовано' : 'Невідомо';
-
   return (
-    <details className={rhythm.panel}>
-      <summary className="min-h-[var(--life-touch-min)] cursor-pointer py-2 text-lg font-semibold">План бюджету</summary>
-      <p className={`${rhythm.muted} mb-3 text-sm`}>Ручний план витрат. Баланс рахунків не змінюється.</p>
-      <div className={rhythm.notice}>
-        <p className="text-sm">Вільні гроші до найближчих платежів</p>
-        <p className="break-words text-xl font-semibold">{freeMoneyLabel}</p>
+    <section className={ui.studioTile} aria-label="Календар платежів і резервів">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#141518]">
+            Календар майбутніх платежів і резервів
+          </h2>
+          <p className="mt-0.5 text-[13px] text-[var(--life-text-muted)]">
+            Горизонт до {formatCalendarDateLabel(plan.through)} · Заплановано{' '}
+            <strong className="text-[#141518] tabular-nums">{formatMinor(plan.planned)}</strong> · Залишиться{' '}
+            <strong className={`tabular-nums ${plan.free < 0 ? 'text-[#B62539]' : 'text-[#007650]'}`}>
+              {plan.hasAccounts === false || plan.status === 'unconfigured' ? 'Невідомо' : formatMinor(plan.free)}
+            </strong>
+          </p>
+        </div>
+
+        {plan.calendar && (
+          <button
+            type="button"
+            onClick={() => setShowCalendar((v) => !v)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)] px-3.5 text-[12.5px] font-medium text-[#141518]"
+          >
+            <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+            {showCalendar ? 'Сховати календар' : 'Показати календар'}
+          </button>
+        )}
       </div>
-      <dl className={`${rhythm.notice} grid gap-2 sm:grid-cols-3`}>
-        <div><dt className="text-xs">На рахунках</dt><dd className="break-words font-semibold">{plan.hasAccounts === false ? 'Невідомо' : formatMinor(plan.liquid)}</dd></div>
-        <div><dt className="text-xs">Заплановано до {formatCalendarDateLabel(plan.through)}</dt><dd className="break-words font-semibold">{formatMinor(plan.planned)}</dd></div>
-        <div><dt className="text-xs">Залишиться за планом</dt><dd className={`break-words font-semibold ${plan.free < 0 ? 'text-[var(--life-error)]' : ''}`}>{plan.hasAccounts === false || plan.status === 'unconfigured' ? 'Невідомо' : formatMinor(plan.free)}</dd></div>
-      </dl>
-      {plan.deficitDate && <p className="mt-2 text-sm text-[var(--life-error)]">За планом може забракнути грошей {formatCalendarDateLabel(plan.deficitDate)}.</p>}
-      {plan.calendar&&<details className="my-3 border-y border-current/10 py-2">
-        <summary className="cursor-pointer py-2 font-semibold">Календар плану · до {formatCalendarDateLabel(plan.through)}</summary>
-        <p className={rhythm.muted}>Познач потрібні дати й збережи план. Після підтвердження операції резерв зніметься. Якщо вже додав платіж вручну, залиш дату без позначки.</p>
-        {!plan.calendar.complete&&<p role="alert">Деякі події недоступні або не вмістились у календар.</p>}
-        <label className="my-3 block max-w-xs">Дата
-          <select className={rhythm.field} value={calendarDay} onChange={e=>setCalendarDay(e.target.value)}>
-            <option value="">Весь період</option>
-            {[...new Set(plan.calendar.events.map(e=>e.date))].map(date=><option key={date} value={date}>{formatCalendarDateLabel(date)}</option>)}
-          </select>
-        </label>
-        {!plan.calendar.events.length&&<p>У цьому періоді немає подій.</p>}
-        {plan.calendar.events.filter(e=>!calendarDay||calendarDay===e.date).map(e=>
-          <div key={e.source+e.id+e.date} className="flex flex-wrap items-center justify-between gap-1 border-b border-current/10 py-2">
-            <span>{e.title}<small className="block">{formatCalendarDateLabel(e.date)} · {e.source==='manual'?'План':e.source==='journal'?'Журнал':'Регулярна'}
-              {e.date<today?' · минув термін':''}</small></span>
-            <b>{e.income?'+':'−'}{formatMinor(e.amount)}</b>
-            {e.source==='recurring'&&!e.income&&<label className="flex min-h-11 w-full items-center gap-2">
-              <input type="checkbox" disabled={pending} checked={occurrences.includes(e.id+'/'+e.date)}
-                onChange={ev=>{const key=e.id+'/'+e.date;setSaved(false);
-                  setOccurrences(ev.target.checked?[...occurrences,key]:occurrences.filter(k=>k!==key))}}/>
-              Врахувати в бюджеті{items.some(i=>i.date===e.date&&parseMoneyToMinor(i.amount)===e.amount)?' · є схожий ручний запис':''}
-            </label>}
-          </div>)}
-      </details>}
-      {!!plan.journalItems?.length&&<div className="mt-4 space-y-2 text-sm">
-        <h3 className="font-semibold">Із журналу · редагуй у джерелі</h3>
-        {plan.journalItems.map(e=><a className="flex flex-wrap justify-between gap-2 py-2 underline" key={e.id} href={'/life/areas?entry='+e.id}>
-          <span>{e.title} ↗</span><span>{formatCalendarDateLabel(e.date)} · {formatMinor(e.due)}</span></a>)}
-      </div>}
-      <form className="mt-4 space-y-4" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); save(); }}>
-        <fieldset disabled={pending} className="min-w-0 space-y-3">
-          <label className="block max-w-48 space-y-1 text-sm font-medium">
-            <span className="block">Період від сьогодні, днів</span>
-            <input type="number" min={1} max={365} required value={Number.isNaN(days) ? '' : days} onChange={(event) => { setSaved(false); setDays(event.target.valueAsNumber); }} className={rhythm.field} />
-          </label>
-          {items.map((item, index) => (
-            <fieldset key={item.id} className="min-w-0 space-y-2 border-t border-[var(--life-separator)] pt-3">
-              <legend className="sr-only">Витрата {index + 1}</legend>
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(6rem,0.5fr)_minmax(7rem,0.6fr)_auto] sm:items-end">
-                <label><span className="block text-sm">Назва</span><input className={rhythm.field} value={item.title} required maxLength={150} onChange={(event) => update(item.id, { title: event.target.value })} /></label>
-                <label><span className="block text-sm">Сума, ₴</span><input className={rhythm.field} inputMode="decimal" value={item.amount} required onChange={(event) => update(item.id, { amount: event.target.value })} /></label>
-                <label><span className="block text-sm">Дата</span><input className={rhythm.field} type="date" value={item.date} required onChange={(event) => update(item.id, { date: event.target.value })} /></label>
-                <button type="button" className={rhythm.action} data-variant="quiet" onClick={() => { setSaved(false); setItems((current) => current.filter((entry) => entry.id !== item.id)); }}>Прибрати</button>
-              </div>
-              {(plan.funds?.length > 0 || item.fundId) && (
-                <label>
-                  <span className="block text-sm">Пов’язаний резерв</span>
-                  <select className={rhythm.field} value={item.fundId ?? ''} onChange={(event) => update(item.id, { fundId: event.target.value || null })}>
-                    <option value="">Без резерву</option>
-                    {item.fundId && !plan.funds?.some((fund) => fund.id === item.fundId) && (
-                      <option value={item.fundId}>Резерв недоступний</option>
-                    )}
-                    {plan.funds?.map((fund) => <option key={fund.id} value={fund.id}>{fund.name}</option>)}
-                  </select>
-                </label>
-              )}
-            </fieldset>
-          ))}
-          {items.length === 0 && <p className={`${rhythm.muted} text-sm`}>Запланованих витрат поки немає.</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={rhythm.action} data-variant="secondary" disabled={items.length >= 300} onClick={() => {
-              const id = generateClientUuid();
-              if (!id) { setError('Не вдалося додати рядок. Онови сторінку.'); return; }
-              setSaved(false);
-              setItems((current) => [...current, { id, title: '', amount: '', date: today, fundId: null }]);
-            }}>Додати заплановану витрату</button>
-            <button type="submit" className={rhythm.action}>{pending ? 'Зберігаємо…' : 'Зберегти план'}</button>
+
+      {plan.deficitDate && (
+        <div className="mt-3 rounded-[14px] bg-[var(--life-error-tint)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--life-error)]">
+          За планом може забракнути грошей {formatCalendarDateLabel(plan.deficitDate)}.
+        </div>
+      )}
+
+      {plan.calendar && showCalendar && (
+        <div className="mt-4 rounded-[18px] bg-[var(--life-surface-subtle)] p-3.5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[13px] font-semibold text-[#141518]">
+              Події календаря ({plan.calendar.events.length})
+            </span>
+            <select
+              aria-label="Фільтр дати календаря"
+              className="min-h-8 rounded-full bg-white px-3 text-[12.5px] font-medium text-[#141518]"
+              value={calendarDay}
+              onChange={(e) => setCalendarDay(e.target.value)}
+            >
+              <option value="">Весь період</option>
+              {[...new Set(plan.calendar.events.map((e) => e.date))].map((date) => (
+                <option key={date} value={date}>
+                  {formatCalendarDateLabel(date)}
+                </option>
+              ))}
+            </select>
           </div>
+
+          {!plan.calendar.events.length ? (
+            <p className="text-[13px] text-[var(--life-text-muted)]">У цьому періоді запланованих подій немає.</p>
+          ) : (
+            <div className="divide-y divide-black/[0.06]">
+              {plan.calendar.events
+                .filter((e) => !calendarDay || calendarDay === e.date)
+                .map((e) => (
+                  <div key={e.source + e.id + e.date} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#141518]">{e.title}</div>
+                      <div className="text-[11.5px] text-[var(--life-text-muted)]">
+                        {formatCalendarDateLabel(e.date)} ·{' '}
+                        {e.source === 'manual' ? 'Ручний план' : e.source === 'journal' ? 'Із сфер' : 'Регулярний'}
+                        {e.date < today ? ' · минув термін' : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 tabular-nums">
+                      <strong className={e.income ? 'text-[#007650]' : 'text-[#141518]'}>
+                        {e.income ? '+' : '−'}
+                        {formatMinor(e.amount)}
+                      </strong>
+                      {e.source === 'recurring' && !e.income && (
+                        <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--life-text-muted)]">
+                          <input
+                            type="checkbox"
+                            disabled={pending}
+                            checked={occurrences.includes(`${e.id}/${e.date}`)}
+                            onChange={(ev) => {
+                              const key = `${e.id}/${e.date}`;
+                              setSaved(false);
+                              setOccurrences(
+                                ev.target.checked
+                                  ? [...occurrences, key]
+                                  : occurrences.filter((k) => k !== key),
+                              );
+                            }}
+                          />
+                          Резервувати
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {Boolean(plan.journalItems?.length) && (
+        <div className="mt-4 space-y-1.5 text-[13px]">
+          <div className="font-semibold text-[#141518]">Із журналу сфер</div>
+          {plan.journalItems.map((e) => (
+            <a
+              key={e.id}
+              href={`/life/areas?entry=${e.id}`}
+              className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--life-surface-subtle)] px-3 py-2 text-[#141518] hover:bg-[var(--life-surface-muted)]"
+            >
+              <span className="truncate font-medium">{e.title}</span>
+              <span className="shrink-0 text-xs text-[var(--life-text-muted)] tabular-nums">
+                {formatCalendarDateLabel(e.date)} · {formatMinor(e.due)}
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+
+      <form
+        className="mt-5 space-y-3.5"
+        aria-busy={pending}
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <fieldset disabled={pending} className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <label className="space-y-1 text-[12.5px] font-medium text-[var(--life-text-muted)]">
+              <span className="block">Горизонт плану (днів)</span>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                required
+                value={Number.isNaN(days) ? '' : days}
+                onChange={(event) => {
+                  setSaved(false);
+                  setDays(event.target.valueAsNumber);
+                }}
+                className="min-h-10 w-28 rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] font-semibold text-[#141518] tabular-nums"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={items.length >= 300}
+              onClick={() => {
+                const id = generateClientUuid();
+                if (!id) {
+                  setError('Онови сторінку перед додаванням.');
+                  return;
+                }
+                setSaved(false);
+                setItems((current) => [...current, { id, title: '', amount: '', date: today, fundId: null }]);
+              }}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)] px-4 text-[13px] font-medium text-[#141518] hover:bg-[var(--life-surface-muted)]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Додати витрату в резерв
+            </button>
+          </div>
+
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className="grid gap-2 rounded-[16px] bg-[var(--life-surface-subtle)] p-3 sm:grid-cols-[1fr_110px_140px_auto] sm:items-center"
+            >
+              <input
+                aria-label="Назва запланованої витрати"
+                placeholder="Напр. оренда або страховка"
+                value={item.title}
+                required
+                maxLength={150}
+                onChange={(e) => update(item.id, { title: e.target.value })}
+                className="min-h-10 rounded-[10px] bg-white px-3 text-[13.5px] text-[#141518]"
+              />
+              <input
+                aria-label="Сума, ₴"
+                placeholder="0,00"
+                inputMode="decimal"
+                value={item.amount}
+                required
+                onChange={(e) => update(item.id, { amount: e.target.value })}
+                className="min-h-10 rounded-[10px] bg-white px-3 text-[13.5px] font-semibold text-[#141518] tabular-nums"
+              />
+              <input
+                aria-label="Дата"
+                type="date"
+                value={item.date}
+                required
+                onChange={(e) => update(item.id, { date: e.target.value })}
+                className="min-h-10 rounded-[10px] bg-white px-3 text-[13px] text-[#141518]"
+              />
+              <button
+                type="button"
+                aria-label="Прибрати з плану"
+                onClick={() => {
+                  setSaved(false);
+                  setItems((current) => current.filter((entry) => entry.id !== item.id));
+                }}
+                className="grid h-10 w-10 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-white hover:text-[#B62539]"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              {(plan.funds?.length > 0 || item.fundId) && (
+                <select
+                  aria-label="Пов’язаний резерв"
+                  value={item.fundId ?? ''}
+                  onChange={(e) => update(item.id, { fundId: e.target.value || null })}
+                  className="min-h-9 rounded-[10px] bg-white px-3 text-[12.5px] text-[#141518] sm:col-span-4"
+                >
+                  <option value="">Без пов’язаної скарбнички</option>
+                  {plan.funds?.map((fund) => (
+                    <option key={fund.id} value={fund.id}>
+                      Скарбничка: {fund.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ))}
+
+          {items.length > 0 || occurrences.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="submit"
+                className="min-h-10 rounded-full bg-[#141518] px-5 text-[13.5px] font-medium text-[#FCFCFA] hover:bg-[#23252a]"
+              >
+                {pending ? 'Зберігаю…' : 'Зберегти календар резервів'}
+              </button>
+              {saved && (
+                <span role="status" className="text-[13px] font-medium text-[#007650]">
+                  Збережено
+                </span>
+              )}
+            </div>
+          ) : null}
+
+          {error && (
+            <p role="alert" className="rounded-[12px] bg-[var(--life-error-tint)] px-3 py-2 text-[13px] text-[var(--life-error)]">
+              {error}
+            </p>
+          )}
         </fieldset>
-        {error && <p role="alert" className={rhythm.notice} data-tone="error">{error}</p>}
-        {saved && <p role="status" className={rhythm.notice} data-tone="positive">План бюджету збережено</p>}
       </form>
-    </details>
+    </section>
   );
 }

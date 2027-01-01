@@ -1,0 +1,139 @@
+{
+  "timezone": "Europe/Kyiv",
+  "nowIso": "2027-01-01T08:00:00Z",
+  "today": "2027-01-01",
+  "cases": [
+    {
+      "name": "active time block wins even during rest mode",
+      "mode": "rest",
+      "availableMinutes": 30,
+      "tasks": [
+        {
+          "id": "t-block",
+          "title": "Зустріч із постачальником",
+          "status": "todo",
+          "priority": 2,
+          "due_date": "2027-01-01",
+          "scheduled_start": "2027-01-01T07:30:00Z",
+          "scheduled_end": "2027-01-01T08:30:00Z"
+        },
+        {
+          "id": "t-regular",
+          "title": "Оновити оголошення",
+          "status": "todo",
+          "priority": 3,
+          "due_date": "2027-01-01"
+        }
+      ],
+      "expectedPrimaryId": "t-block",
+      "expectedQuiet": true,
+      "expectedReason": "ACTIVE"
+    },
+    {
+      "name": "shop mode prefers interruptible task fitting available window",
+      "mode": "shop",
+      "availableMinutes": 15,
+      "tasks": [
+        {
+          "id": "t-deep",
+          "title": "Переписати стратегію",
+          "status": "todo",
+          "priority": 3,
+          "due_date": "2027-01-01",
+          "estimated_minutes": 90,
+          "interruptible": false
+        },
+        {
+          "id": "t-quick",
+          "title": "Сфотографувати 3 аксесуари",
+          "status": "todo",
+          "priority": 2,
+          "due_date": "2027-01-01",
+          "estimated_minutes": 10,
+          "interruptible": true
+        }
+      ],
+      "expectedPrimaryId": "t-quick",
+      "expectedQuiet": false,
+      "expectedReason": "SHOP_WINDOW"
+    },
+    {
+      "name": "subtask is surfaced instead of parent and blocked or waiting tasks are skipped",
+      "mode": "steady",
+      "availableMinutes": 60,
+      "tasks": [
+        {
+          "id": "t-blocker",
+          "title": "Купити деталі",
+          "status": "todo",
+          "priority": 1,
+          "due_date": "2027-01-05"
+        },
+        {
+          "id": "t-blocked",
+          "title": "Зібрати вузол",
+          "status": "todo",
+          "priority": 3,
+          "due_date": "2027-01-01",
+          "depends_on_task_id": "t-blocker"
+        },
+        {
+          "id": "t-waiting",
+          "title": "Уточнити доставку",
+          "status": "todo",
+          "priority": 3,
+          "due_date": "2027-01-01",
+          "waiting_on": "Відповідь клієнта"
+        },
+        {
+          "id": "t-parent",
+          "title": "Запустити вітрину",
+          "status": "todo",
+          "priority": 2,
+          "due_date": "2027-01-01"
+        },
+        {
+          "id": "t-sub-done",
+          "parent_task_id": "t-parent",
+          "title": "Вибрати домен",
+          "status": "done",
+          "priority": 2
+        },
+        {
+          "id": "t-sub-next",
+          "parent_task_id": "t-parent",
+          "title": "Завантажити фото",
+          "status": "todo",
+          "priority": 2,
+          "estimated_minutes": 10,
+          "interruptible": true
+        }
+      ],
+      "expectedPrimaryId": "t-sub-next",
+      "expectedQuiet": false,
+      "expectedReason": "TODAY"
+    },
+    {
+      "name": "heavy shift hides non-fixed tasks and keeps urgent payment alert",
+      "mode": "heavy_shift",
+      "availableMinutes": 60,
+      "urgentPayment": {
+        "day": "2027-01-01",
+        "freeMinor": -50000,
+        "overdueCount": 1
+      },
+      "tasks": [
+        {
+          "id": "t-work",
+          "title": "Розібрати склад",
+          "status": "todo",
+          "priority": 3,
+          "due_date": "2027-01-01"
+        }
+      ],
+      "expectedPrimaryId": null,
+      "expectedQuiet": true,
+      "expectedReason": "QUIET"
+    }
+  ]
+}

@@ -24,6 +24,11 @@ import {
   type TaskCreateInput,
   type TaskUpdateInput,
 } from '@/lib/life/services/tasks';
+import {
+  createTaskCollection,
+  deleteTaskCollection,
+} from '@/lib/life/services/task-collections';
+import type { TaskCollectionFilter } from '@/lib/life/domain/task-collections';
 import { idSchema, taskStatusSchema } from '@/lib/life/validation/tasks';
 import { projectTemplate, projectPassportSchema } from '@/lib/life/domain/project-passport';
 
@@ -157,6 +162,12 @@ function parseTaskForm(
   const priorityRaw = fieldString(formData, 'priority').trim();
   const dueDateRaw = fieldString(formData, 'due_date').trim();
   const sortRaw = fieldString(formData, 'sort_order').trim();
+  const estRaw = fieldString(formData, 'estimated_minutes').trim();
+  const interruptibleRaw = fieldString(formData, 'interruptible').trim();
+  const areaRaw = fieldString(formData, 'area').trim();
+  const energyRaw = fieldString(formData, 'energy_level').trim();
+  const waitingRaw = fieldString(formData, 'waiting_on').trim();
+  const dependsRaw = fieldString(formData, 'depends_on_task_id').trim();
 
   const remindAt = parseZonedTime(formData, 'remind_at', timezone, fieldErrors);
   const scheduledStart = parseZonedTime(formData, 'scheduled_start', timezone, fieldErrors);
@@ -182,6 +193,14 @@ function parseTaskForm(
     if (hasField(formData, 'notes') && notes !== '') input.notes = notes;
     if (priorityRaw !== '') input.priority = Number(priorityRaw);
     if (sortRaw !== '') input.sort_order = Number(sortRaw);
+    if (estRaw !== '') input.estimated_minutes = Number(estRaw);
+    if (hasField(formData, 'interruptible')) {
+      input.interruptible = interruptibleRaw === 'true' || interruptibleRaw === 'on' || interruptibleRaw === '1';
+    }
+    if (areaRaw !== '') input.area = areaRaw;
+    if (energyRaw !== '') input.energy_level = Number(energyRaw) as 1 | 2 | 3;
+    if (waitingRaw !== '') input.waiting_on = waitingRaw;
+    if (dependsRaw !== '') input.depends_on_task_id = dependsRaw;
     return { ok: true, input };
   }
 
@@ -201,6 +220,20 @@ function parseTaskForm(
   if (hasField(formData, 'scheduled_start')) input.scheduled_start = scheduledStart;
   if (hasField(formData, 'scheduled_end')) input.scheduled_end = scheduledEnd;
   if (hasField(formData, 'sort_order') && sortRaw !== '') input.sort_order = Number(sortRaw);
+  if (hasField(formData, 'estimated_minutes')) {
+    input.estimated_minutes = estRaw === '' ? null : Number(estRaw);
+  }
+  if (hasField(formData, 'interruptible')) {
+    input.interruptible = interruptibleRaw === 'true' || interruptibleRaw === 'on' || interruptibleRaw === '1';
+  }
+  if (hasField(formData, 'area')) input.area = areaRaw === '' ? null : areaRaw;
+  if (hasField(formData, 'energy_level')) {
+    input.energy_level = energyRaw === '' ? null : (Number(energyRaw) as 1 | 2 | 3);
+  }
+  if (hasField(formData, 'waiting_on')) input.waiting_on = waitingRaw === '' ? null : waitingRaw;
+  if (hasField(formData, 'depends_on_task_id')) {
+    input.depends_on_task_id = dependsRaw === '' ? null : dependsRaw;
+  }
   return { ok: true, input };
 }
 
@@ -396,5 +429,90 @@ export async function deleteProjectAction(_prev: ActionResult, formData: FormDat
     return { ok: true };
   } catch (error) {
     return toActionResult(error);
+  }
+}
+
+/** 1-line inline task creation with V2 chips (due date, minutes, interruptible, project, priority, parent). */
+export async function quickCreateTaskInlineAction(input: {
+  title: string;
+  dueDate?: string | null;
+  projectId?: string | null;
+  parentTaskId?: string | null;
+  priority?: number;
+  estimatedMinutes?: number | null;
+  interruptible?: boolean;
+  area?: string | null;
+}): Promise<{ ok: boolean; taskId?: string; error?: string }> {
+  try {
+    const { user, supabase } = await requireLifePageUser();
+    const title = input.title.trim();
+    if (!title) return { ok: false, error: 'Вкажіть назву задачі' };
+    const { task } = await createTask(supabase, user.id, {
+      id: crypto.randomUUID(),
+      title,
+      due_date: input.dueDate ?? null,
+      project_id: input.projectId ?? null,
+      parent_task_id: input.parentTaskId ?? null,
+      priority: input.priority ?? 1,
+      estimated_minutes: input.estimatedMinutes ?? null,
+      interruptible: Boolean(input.interruptible),
+      area: input.area ?? null,
+    });
+    revalidateTaskPaths(task.id);
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+/** 1-click inline task patch (status, due_date, priority, minutes, interruptible, waiting_on, etc.). */
+export async function patchTaskInlineAction(
+  id: string,
+  patch: Partial<TaskUpdateInput>,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { user, supabase } = await requireLifePageUser();
+    const validId = parseUuid(id);
+    if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
+    await updateTask(supabase, user.id, validId, patch);
+    revalidateTaskPaths(validId);
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+/** Saves a custom smart collection into V2 life_task_collections table. */
+export async function saveTaskCollectionAction(input: {
+  name: string;
+  filters: TaskCollectionFilter;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { user, supabase } = await requireLifePageUser();
+    await createTaskCollection(supabase, user.id, {
+      name: input.name,
+      filters: input.filters,
+    });
+    revalidateTaskPaths();
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+export async function deleteTaskCollectionAction(id: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { user, supabase } = await requireLifePageUser();
+    const validId = parseUuid(id);
+    if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
+    await deleteTaskCollection(supabase, user.id, validId);
+    revalidateTaskPaths();
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
   }
 }

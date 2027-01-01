@@ -14,7 +14,9 @@ import {
   computeNetWorthSeries,
   monthEndDate,
   nextRecurringDate,
+  partitionLedgerByDate,
   toMonthStart,
+  withRunningBalances,
   type LifeAccountRow,
   type LifeAssetRow,
   type LifeAssetValuationRow,
@@ -24,6 +26,7 @@ import {
   type LifeRecurringRow,
   type LifeSinkingFundRow,
   type LifeTransactionRow,
+  type TransactionWithRunningBalance,
 } from '@/lib/life/domain/finance';
 import type { LifeDebtPaymentRow, LifeDebtRow } from '@/lib/life/domain/debts';
 
@@ -86,6 +89,34 @@ export async function listAccountsWithBalances(supabase: LifeSupabase, userId: s
     ...acc,
     balance_minor: balances[acc.id] ?? acc.opening_balance_minor,
   }));
+}
+
+export async function listAccountsAndTransactionsWithRunning(
+  supabase: LifeSupabase,
+  userId: string,
+  options: { asOfDate?: string; limit?: number; requireComplete?: boolean } = {},
+): Promise<{
+  accounts: Array<LifeAccountRow & { balance_minor: number }>;
+  transactions: TransactionWithRunningBalance<LifeTransactionRow>[];
+  futureTransactions: LifeTransactionRow[];
+}> {
+  const requireComplete = options.requireComplete ?? false;
+  const [accounts, allTransactions] = await Promise.all([
+    listAccounts(supabase, userId, true, requireComplete),
+    listAllTransactionsRaw(supabase, userId, requireComplete),
+  ]);
+  const balances = computeAccountBalances(accounts, allTransactions, options.asOfDate);
+  const accountsWithBalances = accounts.map((acc) => ({
+    ...acc,
+    balance_minor: balances[acc.id] ?? acc.opening_balance_minor,
+  }));
+  const { actual, future } = options.asOfDate
+    ? partitionLedgerByDate(allTransactions, options.asOfDate)
+    : { actual: allTransactions, future: [] as LifeTransactionRow[] };
+  const withRunning = withRunningBalances(accounts, actual);
+  const transactions =
+    options.limit && options.limit > 0 ? withRunning.slice(0, options.limit) : withRunning;
+  return { accounts: accountsWithBalances, transactions, futureTransactions: future };
 }
 
 export async function createAccount(
@@ -566,7 +597,12 @@ export async function deleteTransaction(supabase: LifeSupabase, userId: string, 
 }
 
 // ---------- Budgets ----------
-export async function getBudgetsForMonth(supabase: LifeSupabase, userId: string, month: string) {
+export async function getBudgetsForMonth(
+  supabase: LifeSupabase,
+  userId: string,
+  month: string,
+  asOfDate?: string,
+) {
   const start = toMonthStart(month);
   const [categories, budgetsRes, txs] = await Promise.all([
     listCategories(supabase, userId, true),
@@ -577,7 +613,7 @@ export async function getBudgetsForMonth(supabase: LifeSupabase, userId: string,
   const budgets = ((budgetsRes.data ?? []) as LifeBudgetRow[]).map((r) => toInt(r, ['planned_minor']));
   return {
     month: start.slice(0, 7),
-    ...computeBudgetLines(categories, budgets, txs, start),
+    ...computeBudgetLines(categories, budgets, txs, start, asOfDate),
   };
 }
 
@@ -795,6 +831,61 @@ export async function deleteRecurring(supabase: LifeSupabase, userId: string, id
   if (error) throw error;
 }
 
+/**
+ * Reverts a prematurely posted future transaction (occurred_on > today).
+ * Soft-deletes the transaction and rewinds its parent recurring template's next_occurrence
+ * back to tx.occurred_on when appropriate so the schedule stays accurate.
+ */
+export async function revertPrematureRecurringTransaction(
+  supabase: LifeSupabase,
+  userId: string,
+  transactionId: string,
+  today: string,
+) {
+  const { data: tx, error: txErr } = await supabase
+    .from('life_transactions')
+    .select(TX_COLS)
+    .eq('id', transactionId)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (txErr) throw txErr;
+  if (!tx) throw new LifeApiError('NOT_FOUND', 'Операцію не знайдено', 404);
+  if (tx.crm_payout_id) {
+    throw new LifeApiError('CRM_PAYOUT_READ_ONLY', 'Скасуй цю виплату в CRM.', 409);
+  }
+  if (String(tx.occurred_on) <= today) {
+    throw new LifeApiError('CONFLICT', 'Повернути в заплановані можна лише майбутню операцію.', 409);
+  }
+
+  const now = new Date().toISOString();
+  const { error: delErr } = await supabase
+    .from('life_transactions')
+    .update({ deleted_at: now, updated_at: now })
+    .eq('id', transactionId)
+    .eq('user_id', userId);
+  if (delErr) throw delErr;
+
+  if (tx.recurring_id) {
+    const { data: tpl, error: tplErr } = await supabase
+      .from('life_recurring')
+      .select(RECURRING_COLS)
+      .eq('id', tx.recurring_id)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (tplErr) throw tplErr;
+    if (tpl && String(tpl.next_occurrence) > String(tx.occurred_on)) {
+      const { error: rewindErr } = await supabase
+        .from('life_recurring')
+        .update({ next_occurrence: tx.occurred_on, active: true, updated_at: now })
+        .eq('id', tpl.id)
+        .eq('user_id', userId);
+      if (rewindErr) throw rewindErr;
+    }
+  }
+}
+
 // ---------- Sinking Funds ----------
 export async function listSinkingFundsWithProgress(supabase: LifeSupabase, userId: string, asOfDate?: string) {
   const contributions = supabase.from('life_fund_contributions').select(CONTRIB_COLS, { count: 'exact' }).eq('user_id', userId).is('deleted_at', null);
@@ -974,22 +1065,28 @@ export async function deleteAsset(supabase: LifeSupabase, userId: string, id: st
 }
 
 // ---------- Summary, Analytics, Forecast, Net Worth ----------
-export async function getFinanceSummary(supabase: LifeSupabase, userId: string, month: string) {
+export async function getFinanceSummary(
+  supabase: LifeSupabase,
+  userId: string,
+  month: string,
+  asOfDate?: string,
+) {
   const start = toMonthStart(month);
   const end = monthEndDate(start);
+  const effectiveEnd = asOfDate && asOfDate < end ? asOfDate : end;
   const [accounts, txs, budget] = await Promise.all([
     listAccounts(supabase, userId, true),
     listAllTransactionsRaw(supabase, userId),
-    getBudgetsForMonth(supabase, userId, start),
+    getBudgetsForMonth(supabase, userId, start, asOfDate),
   ]);
   let incomeMinor = 0;
   let expenseMinor = 0;
   for (const tx of txs) {
-    if (tx.occurred_on < start || tx.occurred_on > end) continue;
+    if (tx.occurred_on < start || tx.occurred_on > effectiveEnd) continue;
     if (tx.kind === 'income') incomeMinor += tx.amount_minor;
     else if (tx.kind === 'expense') expenseMinor += tx.amount_minor;
   }
-  const balances = computeAccountBalances(accounts, txs);
+  const balances = computeAccountBalances(accounts, txs, asOfDate);
   const liquidMinor = Object.values(balances).reduce((a, b) => a + b, 0);
   return {
     month: start.slice(0, 7),
@@ -1009,24 +1106,31 @@ export async function getFinanceAnalytics(
   from: string,
   to: string,
   groupBy: 'category' | 'month',
+  asOfDate?: string,
 ) {
+  const effectiveTo = asOfDate && asOfDate < to ? asOfDate : to;
   const [categories, txs] = await Promise.all([
     listCategories(supabase, userId, true),
     listAllTransactionsRaw(supabase, userId),
   ]);
   if (groupBy === 'month') {
-    return { group_by: 'month' as const, items: computeAnalyticsByMonth(txs, from, to) };
+    return { group_by: 'month' as const, items: computeAnalyticsByMonth(txs, from, effectiveTo) };
   }
-  return { group_by: 'category' as const, items: computeAnalyticsByCategory(categories, txs, from, to) };
+  return { group_by: 'category' as const, items: computeAnalyticsByCategory(categories, txs, from, effectiveTo) };
 }
 
-export async function getFinanceForecast(supabase: LifeSupabase, userId: string, month: string) {
+export async function getFinanceForecast(
+  supabase: LifeSupabase,
+  userId: string,
+  month: string,
+  today?: string,
+) {
   const [accounts, txs, recurring] = await Promise.all([
     listAccounts(supabase, userId, true),
     listAllTransactionsRaw(supabase, userId),
     listRecurring(supabase, userId),
   ]);
-  return computeCashForecast(accounts, txs, recurring, month);
+  return computeCashForecast(accounts, txs, recurring, month, today);
 }
 
 export async function getNetWorth(supabase: LifeSupabase, userId: string, today: string, months = 12) {

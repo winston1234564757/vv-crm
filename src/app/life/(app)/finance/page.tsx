@@ -8,13 +8,13 @@ import {
   getFinanceForecast,
   getFinanceSummary,
   getNetWorth,
-  listAccountsWithBalances,
+  listAccountsAndTransactionsWithRunning,
   listAssetsWithValuations,
   listCategories,
   listRecurring,
   listSinkingFundsWithProgress,
-  listTransactions,
 } from '@/lib/life/services/finance';
+import { listDebts } from '@/lib/life/services/debts';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { loadReserves } from '@/lib/life/services/reserves';
 import { pendingPayouts } from '@/lib/life/services/payouts';
@@ -36,9 +36,8 @@ export default async function LifeFinancePage({
 
   const [
     summary,
-    accounts,
+    ledger,
     categories,
-    transactions,
     linkedPayments,
     budget,
     recurring,
@@ -51,24 +50,38 @@ export default async function LifeFinancePage({
     budgetPlan,
     crmPayouts,
     snapshot,
+    openDebts,
   ] = await Promise.all([
-    getFinanceSummary(supabase, user.id, month),
-    listAccountsWithBalances(supabase, user.id,today,true),
+    getFinanceSummary(supabase, user.id, month, today),
+    listAccountsAndTransactionsWithRunning(supabase, user.id, {
+      asOfDate: today,
+      limit: 200,
+      requireComplete: true,
+    }),
     listCategories(supabase, user.id, true),
-    listTransactions(supabase, user.id, { limit: 100 }),
-    supabase.from('life_debt_payments').select('transaction_id').eq('user_id',user.id).is('deleted_at',null).not('transaction_id','is',null),
-    getBudgetsForMonth(supabase, user.id, month),
+    supabase
+      .from('life_debt_payments')
+      .select('transaction_id')
+      .eq('user_id', user.id)
+      .is('deleted_at', null)
+      .not('transaction_id', 'is', null),
+    getBudgetsForMonth(supabase, user.id, month, today),
     listRecurring(supabase, user.id),
-    getFinanceForecast(supabase, user.id, month),
+    getFinanceForecast(supabase, user.id, month, today),
     listSinkingFundsWithProgress(supabase, user.id),
     listAssetsWithValuations(supabase, user.id, today),
     getNetWorth(supabase, user.id, today, 6),
-    getFinanceAnalytics(supabase, user.id, monthStart, analyticsTo, 'category'),
-    getFinanceAnalytics(supabase, user.id, analyticsFrom, analyticsTo, 'month'),
+    getFinanceAnalytics(supabase, user.id, monthStart, analyticsTo, 'category', today),
+    getFinanceAnalytics(supabase, user.id, analyticsFrom, analyticsTo, 'month', today),
     loadReserves(supabase, user.id, today).catch(() => null),
     pendingPayouts(supabase, user.id).catch(() => null),
-    planSnapshot(supabase,user.id).catch(()=>null),
+    planSnapshot(supabase, user.id).catch(() => null),
+    listDebts(supabase, user.id, { asOf: today, status: 'open' }).catch(() => []),
   ]);
+
+  const totalDebtOweMinor = openDebts
+    .filter((d) => d.direction === 'owe')
+    .reduce((sum, d) => sum + d.remaining_minor, 0);
 
   return (
     <FinanceWorkspace
@@ -77,10 +90,11 @@ export default async function LifeFinancePage({
       today={today}
       month={month}
       summary={summary}
-      accounts={accounts}
+      accounts={ledger.accounts}
       categories={categories}
-      transactions={transactions}
-      paymentIds={(linkedPayments.data ?? []).map(row=>String(row.transaction_id))}
+      transactions={ledger.transactions}
+      futureTransactions={ledger.futureTransactions}
+      paymentIds={(linkedPayments.data ?? []).map((row) => String(row.transaction_id))}
       budget={budget}
       recurring={recurring}
       forecast={forecast}
@@ -91,6 +105,8 @@ export default async function LifeFinancePage({
       analyticsByMonth={analyticsByMonth.group_by === 'month' ? analyticsByMonth.items : []}
       budgetPlan={budgetPlan}
       crmPayouts={crmPayouts}
+      totalDebtOweMinor={totalDebtOweMinor}
+      openDebtsCount={openDebts.filter((d) => d.direction === 'owe').length}
     />
   );
 }

@@ -4,6 +4,7 @@ import type { RecurrenceRule } from '@/lib/life/domain/recurrence';
 import {
   sortTasksForList,
   TASK_COLUMNS,
+  TASK_V2_COLUMNS,
   type LifeTaskRow,
 } from '@/lib/life/domain/tasks';
 import { nextTaskDueDate } from '@/lib/life/domain/recurrence';
@@ -21,17 +22,60 @@ export type TaskQueryInput = z.infer<typeof taskQuerySchema>;
 const TIME_BLOCK_PAIR_MESSAGE = 'Вкажіть і початок, і завершення тайм-блоку';
 const TIME_BLOCK_ORDER_MESSAGE = 'Час завершення має бути пізніше за початок';
 
-async function getOwnedTask(supabase: LifeSupabase, userId: string, id: string): Promise<LifeTaskRow> {
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === '42703' || error.code === 'PGRST204';
+}
+
+async function assertValidDependency(
+  supabase: LifeSupabase,
+  userId: string,
+  dependsOnId: string,
+  selfId?: string,
+): Promise<void> {
+  if (selfId && dependsOnId === selfId) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Задача не може залежати сама від себе', 400, {
+      depends_on_task_id: 'Задача не може залежати сама від себе',
+    });
+  }
   const { data, error } = await supabase
+    .from('life_tasks')
+    .select('id')
+    .eq('id', dependsOnId)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Залежну задачу не знайдено', 400, {
+      depends_on_task_id: 'Задачу-блокер не знайдено',
+    });
+  }
+}
+
+async function getOwnedTask(supabase: LifeSupabase, userId: string, id: string): Promise<LifeTaskRow> {
+  const v2 = await supabase
+    .from('life_tasks')
+    .select(TASK_V2_COLUMNS)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (!isMissingColumnError(v2.error)) {
+    if (v2.error) throw v2.error;
+    if (!v2.data) throw new LifeApiError('NOT_FOUND', 'Задачу не знайдено', 404);
+    return v2.data as unknown as LifeTaskRow;
+  }
+  const legacy = await supabase
     .from('life_tasks')
     .select(TASK_COLUMNS)
     .eq('id', id)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .maybeSingle();
-  if (error) throw error;
-  if (!data) throw new LifeApiError('NOT_FOUND', 'Задачу не знайдено', 404);
-  return data as LifeTaskRow;
+  if (legacy.error) throw legacy.error;
+  if (!legacy.data) throw new LifeApiError('NOT_FOUND', 'Задачу не знайдено', 404);
+  return legacy.data as unknown as LifeTaskRow;
 }
 
 async function assertActiveProject(supabase: LifeSupabase, userId: string, projectId: string): Promise<void> {
@@ -105,22 +149,37 @@ export async function listTasks(
   userId: string,
   filters: TaskQueryInput = {},
 ): Promise<LifeTaskRow[]> {
-  let query = supabase
+  let v2Query = supabase
+    .from('life_tasks')
+    .select(TASK_V2_COLUMNS)
+    .eq('user_id', userId)
+    .is('deleted_at', null);
+  if (filters.project_id) v2Query = v2Query.eq('project_id', filters.project_id);
+  if (filters.parent_task_id) v2Query = v2Query.eq('parent_task_id', filters.parent_task_id);
+  if (filters.status) v2Query = v2Query.eq('status', filters.status);
+  if (filters.from) v2Query = v2Query.gte('due_date', filters.from);
+  if (filters.to) v2Query = v2Query.lte('due_date', filters.to);
+
+  const v2 = await v2Query;
+  if (!isMissingColumnError(v2.error)) {
+    if (v2.error) throw v2.error;
+    return sortTasksForList((v2.data ?? []) as unknown as LifeTaskRow[]);
+  }
+
+  let legacyQuery = supabase
     .from('life_tasks')
     .select(TASK_COLUMNS)
     .eq('user_id', userId)
     .is('deleted_at', null);
+  if (filters.project_id) legacyQuery = legacyQuery.eq('project_id', filters.project_id);
+  if (filters.parent_task_id) legacyQuery = legacyQuery.eq('parent_task_id', filters.parent_task_id);
+  if (filters.status) legacyQuery = legacyQuery.eq('status', filters.status);
+  if (filters.from) legacyQuery = legacyQuery.gte('due_date', filters.from);
+  if (filters.to) legacyQuery = legacyQuery.lte('due_date', filters.to);
 
-  if (filters.project_id) query = query.eq('project_id', filters.project_id);
-  if (filters.parent_task_id) query = query.eq('parent_task_id', filters.parent_task_id);
-  if (filters.status) query = query.eq('status', filters.status);
-  if (filters.from) query = query.gte('due_date', filters.from);
-  if (filters.to) query = query.lte('due_date', filters.to);
-
-  const { data, error } = await query;
-  if (error) throw error;
-
-  return sortTasksForList((data ?? []) as LifeTaskRow[]);
+  const legacy = await legacyQuery;
+  if (legacy.error) throw legacy.error;
+  return sortTasksForList((legacy.data ?? []) as unknown as LifeTaskRow[]);
 }
 
 export async function getTaskDetail(
@@ -130,7 +189,20 @@ export async function getTaskDetail(
 ): Promise<{ task: LifeTaskRow; subtasks: LifeTaskRow[] }> {
   const task = await getOwnedTask(supabase, userId, id);
 
-  const { data, error } = await supabase
+  const v2 = await supabase
+    .from('life_tasks')
+    .select(TASK_V2_COLUMNS)
+    .eq('user_id', userId)
+    .eq('parent_task_id', id)
+    .is('deleted_at', null)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (!isMissingColumnError(v2.error)) {
+    if (v2.error) throw v2.error;
+    return { task, subtasks: (v2.data ?? []) as unknown as LifeTaskRow[] };
+  }
+
+  const legacy = await supabase
     .from('life_tasks')
     .select(TASK_COLUMNS)
     .eq('user_id', userId)
@@ -138,9 +210,9 @@ export async function getTaskDetail(
     .is('deleted_at', null)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true });
-  if (error) throw error;
+  if (legacy.error) throw legacy.error;
 
-  return { task, subtasks: (data ?? []) as LifeTaskRow[] };
+  return { task, subtasks: (legacy.data ?? []) as unknown as LifeTaskRow[] };
 }
 
 export async function createTask(
@@ -183,33 +255,56 @@ export async function createTask(
   const scheduledEnd = input.scheduled_end ?? null;
   assertTimeBlock(scheduledStart, scheduledEnd);
 
+  if (input.depends_on_task_id) {
+    await assertValidDependency(supabase, userId, input.depends_on_task_id, input.id);
+  }
+
   const now = new Date().toISOString();
-  const { data, error } = await supabase
+  const baseRow = {
+    id: input.id,
+    user_id: userId,
+    project_id: projectId,
+    parent_task_id: parentTaskId,
+    title: input.title,
+    notes: input.notes ?? null,
+    status: 'todo' as const,
+    priority: input.priority ?? 0,
+    due_date: input.due_date ?? null,
+    remind_at: input.remind_at ?? null,
+    scheduled_start: scheduledStart,
+    scheduled_end: scheduledEnd,
+    recurrence_rule: rule,
+    recurrence_series_id: seriesId,
+    recurrence_anchor_date: anchor,
+    completed_at: null,
+    sort_order: input.sort_order ?? 0,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+  };
+  const v2Row = {
+    ...baseRow,
+    estimated_minutes: input.estimated_minutes ?? null,
+    interruptible: input.interruptible ?? false,
+    area: input.area ?? null,
+    energy_level: input.energy_level ?? null,
+    waiting_on: input.waiting_on?.trim() ? input.waiting_on.trim() : null,
+    depends_on_task_id: input.depends_on_task_id ?? null,
+  };
+
+  const v2Insert = await supabase
     .from('life_tasks')
-    .insert({
-      id: input.id,
-      user_id: userId,
-      project_id: projectId,
-      parent_task_id: parentTaskId,
-      title: input.title,
-      notes: input.notes ?? null,
-      status: 'todo',
-      priority: input.priority ?? 0,
-      due_date: input.due_date ?? null,
-      remind_at: input.remind_at ?? null,
-      scheduled_start: scheduledStart,
-      scheduled_end: scheduledEnd,
-      recurrence_rule: rule,
-      recurrence_series_id: seriesId,
-      recurrence_anchor_date: anchor,
-      completed_at: null,
-      sort_order: input.sort_order ?? 0,
-      created_at: now,
-      updated_at: now,
-      deleted_at: null,
-    })
-    .select(TASK_COLUMNS)
+    .insert(v2Row)
+    .select(TASK_V2_COLUMNS)
     .single();
+  const insertResult = isMissingColumnError(v2Insert.error)
+    ? await supabase
+        .from('life_tasks')
+        .insert(baseRow)
+        .select(TASK_COLUMNS)
+        .single()
+    : v2Insert;
+  const { data, error } = insertResult;
 
   if (error) {
     if (error.code === '23505') {
@@ -267,6 +362,18 @@ export async function updateTask(
   if (has('remind_at')) patch.remind_at = input.remind_at ?? null;
   if (has('due_date')) patch.due_date = input.due_date ?? null;
   if (has('sort_order')) patch.sort_order = input.sort_order;
+
+  const v2Patch: Record<string, unknown> = {};
+  if (has('estimated_minutes')) v2Patch.estimated_minutes = input.estimated_minutes ?? null;
+  if (has('interruptible')) v2Patch.interruptible = input.interruptible ?? false;
+  if (has('area')) v2Patch.area = input.area ?? null;
+  if (has('energy_level')) v2Patch.energy_level = input.energy_level ?? null;
+  if (has('waiting_on')) v2Patch.waiting_on = input.waiting_on?.trim() ? input.waiting_on.trim() : null;
+  if (has('depends_on_task_id')) {
+    const depId = input.depends_on_task_id ?? null;
+    if (depId) await assertValidDependency(supabase, userId, depId, id);
+    v2Patch.depends_on_task_id = depId;
+  }
 
   const hasParent = has('parent_task_id');
   const hasProject = has('project_id');
@@ -372,17 +479,26 @@ export async function updateTask(
 
   patch.updated_at = now;
 
-  const { data, error } = await supabase
+  const v2Update = await supabase
     .from('life_tasks')
-    .update(patch)
+    .update({ ...patch, ...v2Patch })
     .eq('id', id)
     .eq('user_id', userId)
     .is('deleted_at', null)
-    .select(TASK_COLUMNS)
+    .select(TASK_V2_COLUMNS)
     .single();
-  if (error) throw error;
-
-  const updated = data as LifeTaskRow;
+  const updateResult = isMissingColumnError(v2Update.error)
+    ? await supabase
+        .from('life_tasks')
+        .update(patch)
+        .eq('id', id)
+        .eq('user_id', userId)
+        .is('deleted_at', null)
+        .select(TASK_COLUMNS)
+        .single()
+    : v2Update;
+  if (updateResult.error) throw updateResult.error;
+  const updated = updateResult.data as unknown as LifeTaskRow;
 
   let nextTask: LifeTaskRow | null = null;
   // Binding contract: the next occurrence is generated only on the actual

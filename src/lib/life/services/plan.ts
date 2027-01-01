@@ -20,6 +20,7 @@ import {projectHistory} from '../domain/project-history';
 import {dayGuide} from '../domain/day-guide';
 import {activityReport} from '../domain/growth';
 import {areaOverview} from '../domain/area-overview';
+import {fetchUkraineWeather} from './weather';
 
 async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
   const days=Array.from({length:7},(_,i)=>addDaysIso(date,i-6));
@@ -39,25 +40,17 @@ async function sales(db:LifeSupabase,uid:string,date:string,zone:string){
   return {week,count,todayCount,total:week.reduce((a,b)=>a+b,0)};
 }
 
-async function weather(city:string){
-  if(!city) return null;
-  const get=async(url:string, revalidate:number)=>{
-    const res=await fetch(url,{signal:AbortSignal.timeout(1200),next:{revalidate}});
-    if(!res.ok)throw Error();
-    return res.json();
-  };
-  try{
-    const geo=await get('https://geocoding-api.open-meteo.com/v1/search?countryCode=UA&language=uk&count=1&name='+encodeURIComponent(city),86400);
-    const place=geo.results?.[0];
-    if(!place)return null;
-    const data=await get('https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&latitude='+Number(place.latitude)+'&longitude='+Number(place.longitude),1800);
-    if(!Number.isFinite(data.current?.temperature_2m))return null;
-    const code=data.current.weather_code;
-    return {place:String(place.name),degrees:Math.round(data.current.temperature_2m),sky:code<2?'Сонячно':code<4?'Хмарно':code<50?'Туман':code>=95?'Гроза':code>=71&&code<=77?'Сніг':'Опади'};
-  }catch{return null;}
-}
+export type LoadPlanOptions = {
+  includeWeather?: boolean;
+};
 
-export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:string){
+export async function loadPlan(
+  db: LifeSupabase,
+  uid: string,
+  date: string,
+  zone: string,
+  options: LoadPlanOptions = {},
+){
   const [row,projects,tasks,shop]=await Promise.all([
     db.from('life_plans').select('body,revision,sleep_history').eq('user_id',uid).maybeSingle(),
     listProjects(db,uid),listTasks(db,uid),sales(db,uid,date,zone).catch(()=>null)
@@ -73,7 +66,10 @@ export async function loadPlan(db:LifeSupabase,uid:string,date:string,zone:strin
     .eq('user_id',uid).eq('kind','expense').eq('occurred_on',date).is('deleted_at',null):null;
   const available=spending?.data && spending.data.length===spending.count?
     body.limit-spending.data.reduce((sum,row)=>sum+Number(row.amount_minor),0):null;
-  const [forecast,expenses]=await Promise.all([weather(clean.city),journalExpenses(db,uid,body)]);
+  const [forecast,expenses]=await Promise.all([
+    options.includeWeather ? fetchUkraineWeather(clean.city) : Promise.resolve(null),
+    journalExpenses(db,uid,body),
+  ]);
   const costs=projectCosts(projects,clean.journal??[],expenses);
   const histories=projectHistory(projects,tasks,body.projectLog??[],date,zone);
   const stopped=new Set(Object.keys(histories).filter(id=>histories[id].state!=='active'));

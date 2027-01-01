@@ -1,16 +1,34 @@
 .root {
-  --life-canvas: #efeee9;
-  --life-surface: #fffefa;
-  --life-surface-muted: #f1f0ec;
-  --life-text: #1b2128;
-  --life-text-muted: #535b65;
-  --life-separator: #dedfdc;
-  --life-control-border: #7e8389;
-  --life-on-accent: #ffffff;
+  /* Core Rhythm 2.0 neutrals — crisp airy studio ground matching Tally / Fitness / Apple */
+  --life-canvas: #f5f5f3;
+  --life-canvas-v2: oklch(0.967 0.002 90);
+  --life-surface: #ffffff;
+  --life-surface-v2: #ffffff;
+  --life-surface-subtle: oklch(0.948 0.003 90);
+  --life-surface-muted: oklch(0.935 0.004 90);
+  --life-surface-hover: oklch(0.922 0.005 90);
+  --life-obsidian: #141518;
+
+  --life-text: #141518;
+  --life-text-muted: #5a5f68;
+  --life-text-subtle: #7f858f;
+  --life-separator: oklch(0.905 0.004 90);
+  --life-border-strong: oklch(0.81 0.006 90);
+  --life-control-border: oklch(0.76 0.007 90);
+  --life-on-accent: #fcfcfa;
+
+  /* Semantic statuses */
   --life-positive: #007650;
+  --life-positive-tint: oklch(0.955 0.032 162);
+  --life-warning: #9a5508;
+  --life-warning-tint: oklch(0.962 0.038 78);
   --life-error: #b62539;
+  --life-error-tint: oklch(0.958 0.028 18);
   --life-focus: #1646cb;
 
+  /* Sphere accents (Restrained default + high contrast) */
+  --life-today-accent: #1e3a5f;
+  --life-today-tint: #eaf0f8;
   --life-finance-accent: #1646cb;
   --life-finance-tint: #eaf0ff;
   --life-tasks-accent: #a63812;
@@ -21,38 +39,62 @@
   --life-debts-tint: #f2ecff;
   --life-plans-accent: #9b2763;
   --life-plans-tint: #ffebf3;
+  --life-areas-accent: #0f6a5c;
+  --life-areas-tint: #e5f4f0;
+  --life-progress-accent: #4c3fb5;
+  --life-progress-tint: #eeecff;
   --life-settings-accent: #314865;
   --life-settings-tint: #ecf1f7;
 
   --life-accent: var(--life-finance-accent);
   --life-accent-tint: var(--life-finance-tint);
 
-  --life-type-body: 0.9375rem;
-  --life-line-body: 1.375rem;
+  /* Product typographic scale (fixed rem, crisp hierarchy) */
   --life-type-small: 0.75rem;
   --life-line-small: 1.0625rem;
+  --life-type-meta: 0.8125rem;
+  --life-line-meta: 1.1875rem;
+  --life-type-body: 0.9375rem;
+  --life-line-body: 1.375rem;
   --life-type-section: 1.125rem;
   --life-line-section: 1.5rem;
-  --life-type-screen: 1.75rem;
-  --life-line-screen: 2.125rem;
-  --life-type-metric: clamp(1.75rem, 1.25rem + 4vw, 2.5rem);
-  --life-line-metric: clamp(2.125rem, 1.5rem + 4.4vw, 2.875rem);
+  --life-type-screen: 1.625rem;
+  --life-line-screen: 2rem;
+  --life-type-metric: 2rem;
+  --life-line-metric: 2.35rem;
 
+  /* Spacing & radii */
   --life-space-1: 0.25rem;
   --life-space-2: 0.5rem;
   --life-space-3: 0.75rem;
   --life-space-4: 1rem;
   --life-space-5: 1.5rem;
-  --life-radius-control: 12px;
-  --life-radius-summary: 18px;
-  --life-touch-min: 48px;
+  --life-radius-chip: 999px;
+  --life-radius-control: 11px;
+  --life-radius-card: 16px;
+  --life-radius-summary: 20px;
+  --life-touch-min: 44px;
 
-  background-color: var(--life-canvas);
+  /* Elevation & Motion (ease-out-expo, no bounce) */
+  --life-shadow-card: 0 1px 2px oklch(0.22 0.015 245 / 0.045);
+  --life-shadow-elevated: 0 8px 28px -12px oklch(0.20 0.02 250 / 0.14);
+  --life-shadow-overlay: 0 24px 64px -16px oklch(0.16 0.02 250 / 0.26);
+  --life-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --life-dur-fast: 160ms;
+  --life-dur-sheet: 240ms;
+
+  background-color: var(--life-canvas-v2);
   color: var(--life-text);
-  font-family: 'Onest Variable', system-ui, sans-serif;
+  font-family: 'Onest Variable', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: var(--life-type-body);
-  line-height: var(--life-line-body);
+  line-height: 1.45;
+  font-synthesis: none;
   font-variant-numeric: tabular-nums;
+}
+
+.root [data-life-area='today'] {
+  --life-accent: var(--life-today-accent);
+  --life-accent-tint: var(--life-today-tint);
 }
 
 .root [data-life-area='finance'] {
@@ -80,7 +122,23 @@
   --life-accent-tint: var(--life-plans-tint);
 }
 
-.root [data-life-area='settings'] {
+.root [data-life-area='areas'] {
+  --life-accent: var(--life-areas-accent);
+  --life-accent-tint: var(--life-areas-tint);
+}
+
+.root [data-life-area='progress'],
+.root [data-life-area='analytics'],
+.root [data-life-area='me'],
+.root [data-life-area='habits'] {
+  --life-accent: var(--life-progress-accent);
+  --life-accent-tint: var(--life-progress-tint);
+}
+
+.root [data-life-area='settings'],
+.root [data-life-area='inbox'],
+.root [data-life-area='notes'],
+.root [data-life-area='search'] {
   --life-accent: var(--life-settings-accent);
   --life-accent-tint: var(--life-settings-tint);
 }

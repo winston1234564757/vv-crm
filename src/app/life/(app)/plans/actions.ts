@@ -4,20 +4,32 @@ import { revalidatePath } from 'next/cache';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { LifeApiError } from '@/lib/life/api/response';
 import { savePlan } from '@/lib/life/services/plan';
-import type {Plan} from '@/lib/life/domain/plan';
+import { removeItem, type Plan } from '@/lib/life/domain/plan';
 import { projectPassportSchema } from '@/lib/life/domain/project-passport';
 import { idSchema } from '@/lib/life/validation/tasks';
-import { updateProject } from '@/lib/life/services/projects';
+import { createProject, updateProject } from '@/lib/life/services/projects';
 import { loadAdaptiveDay } from '@/lib/life/services/adaptive-day';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
+import { createAim, deleteAim, setAimProjects, updateAim } from '@/lib/life/services/aims';
+import { createTask, updateTask } from '@/lib/life/services/tasks';
+import type { AimKind } from '@/lib/life/domain/aims';
 
-export async function writePlan(revision:number,body:Plan){
-  const {user,supabase}=await requireLifePageUser();
-  try{
-    await savePlan(supabase,user.id,{revision,body});
-    revalidatePath('/life','layout');
+function revalidateAllLife(): void {
+  revalidatePath('/life', 'layout');
+  revalidatePath('/life');
+  revalidatePath('/life/plans');
+  revalidatePath('/life/tasks');
+}
+
+export async function writePlan(revision: number, body: Plan) {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await savePlan(supabase, user.id, { revision, body });
+    revalidateAllLife();
     return '';
-  }catch(e){return e instanceof LifeApiError?e.message:'Не вдалося зберегти. Перевір поля та з’єднання.';}
+  } catch (e) {
+    return e instanceof LifeApiError ? e.message : 'Не вдалося зберегти. Перевір поля та з’єднання.';
+  }
 }
 
 export async function writeProjectPassport(projectId: string, input: unknown): Promise<{ error?: string }> {
@@ -26,12 +38,15 @@ export async function writeProjectPassport(projectId: string, input: unknown): P
     const id = idSchema.parse(projectId);
     const passport = projectPassportSchema.parse(input);
     await updateProject(supabase, user.id, id, { passport });
-    revalidatePath('/life/plans');
-    revalidatePath('/life/tasks');
-    revalidatePath('/life');
+    revalidateAllLife();
     return {};
   } catch (error) {
-    return { error: error instanceof LifeApiError ? error.message : 'Не вдалося зберегти паспорт. Перевір поля та спробуй ще раз.' };
+    return {
+      error:
+        error instanceof LifeApiError
+          ? error.message
+          : 'Не вдалося зберегти паспорт. Перевір поля та спробуй ще раз.',
+    };
   }
 }
 
@@ -41,6 +56,266 @@ export async function previewAdaptiveDay(input: unknown) {
     const { settings } = await getOrCreateSettings(supabase, user.id);
     return { day: await loadAdaptiveDay(supabase, user.id, settings.timezone, input) };
   } catch (error) {
-    return { error: error instanceof LifeApiError ? error.message : 'Не вдалося порахувати день. Перевір час і хвилини.' };
+    return {
+      error:
+        error instanceof LifeApiError
+          ? error.message
+          : 'Не вдалося порахувати день. Перевір час і хвилини.',
+    };
+  }
+}
+
+export type SaveAimV2Payload = {
+  id?: string;
+  isNew?: boolean;
+  kind: AimKind;
+  parent_id?: string | null;
+  title: string;
+  description?: string;
+  motivation?: string;
+  area?: string;
+  horizon_years?: 1 | 3 | 5 | 10 | null;
+  cover_preset?: string;
+  target_date?: string | null;
+  target_value?: number | null;
+  current_value?: number;
+  unit?: string;
+  projectIds?: string[];
+  done?: boolean;
+  legacyRevision?: number;
+  legacyBody?: Plan;
+};
+
+export async function saveAimV2Action(payload: SaveAimV2Payload): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  const aimId = payload.id ?? crypto.randomUUID();
+  const title = payload.title.trim();
+  if (!title) return { ok: false, error: 'Вкажи назву' };
+
+  try {
+    if (payload.isNew) {
+      await createAim(supabase, user.id, {
+        id: aimId,
+        kind: payload.kind,
+        parent_id: payload.parent_id ?? null,
+        title,
+        description: payload.description ?? '',
+        motivation: payload.motivation ?? '',
+        area: payload.area ?? 'personal',
+        horizon_years: payload.horizon_years ?? null,
+        cover_preset: payload.cover_preset,
+        target_date: payload.target_date ?? null,
+        target_value: payload.target_value ?? null,
+        current_value: payload.current_value ?? 0,
+        unit: payload.unit ?? '',
+      });
+    } else {
+      await updateAim(supabase, user.id, aimId, {
+        parent_id: payload.parent_id,
+        title,
+        description: payload.description,
+        motivation: payload.motivation,
+        area: payload.area,
+        horizon_years: payload.horizon_years,
+        cover_preset: payload.cover_preset,
+        target_date: payload.target_date,
+        target_value: payload.target_value,
+        current_value: payload.current_value,
+        unit: payload.unit,
+        done: payload.done,
+      });
+    }
+
+    if (payload.projectIds) {
+      await setAimProjects(supabase, user.id, aimId, payload.projectIds);
+    }
+
+    revalidateAllLife();
+    return { ok: true, id: aimId };
+  } catch (error) {
+    // Graceful fallback while V2 SQL migration hasn't been applied to live DB yet
+    if (
+      error instanceof LifeApiError &&
+      error.code === 'MIGRATION_REQUIRED' &&
+      payload.legacyBody !== undefined &&
+      payload.legacyRevision !== undefined
+    ) {
+      try {
+        const nextItem = {
+          id: aimId,
+          kind: payload.kind,
+          title,
+          description: payload.description ?? '',
+          date: payload.target_date ?? '',
+          parent: payload.parent_id ?? '',
+          projects: payload.projectIds ?? [],
+          target: payload.target_value ?? 0,
+          current: payload.current_value ?? 0,
+          unit: payload.unit ?? '',
+          done: Boolean(payload.done),
+          archived: false,
+        };
+        const exists = payload.legacyBody.items.some((i) => i.id === aimId);
+        const items = exists
+          ? payload.legacyBody.items.map((i) => (i.id === aimId ? { ...i, ...nextItem } : i))
+          : [...payload.legacyBody.items, nextItem];
+        await savePlan(supabase, user.id, {
+          revision: payload.legacyRevision,
+          body: { ...payload.legacyBody, items },
+        });
+        revalidateAllLife();
+        return { ok: true, id: aimId };
+      } catch (fallbackErr) {
+        return {
+          ok: false,
+          error: fallbackErr instanceof LifeApiError ? fallbackErr.message : 'Не вдалося зберегти ціль.',
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      error: error instanceof LifeApiError ? error.message : 'Не вдалося зберегти ціль.',
+    };
+  }
+}
+
+export async function deleteAimV2Action(
+  id: string,
+  legacyRevision?: number,
+  legacyBody?: Plan,
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await deleteAim(supabase, user.id, idSchema.parse(id));
+    revalidateAllLife();
+    return { ok: true };
+  } catch (error) {
+    if (
+      error instanceof LifeApiError &&
+      error.code === 'MIGRATION_REQUIRED' &&
+      legacyBody !== undefined &&
+      legacyRevision !== undefined
+    ) {
+      try {
+        await savePlan(supabase, user.id, {
+          revision: legacyRevision,
+          body: removeItem(legacyBody, id),
+        });
+        revalidateAllLife();
+        return { ok: true };
+      } catch (fallbackErr) {
+        return {
+          ok: false,
+          error: fallbackErr instanceof LifeApiError ? fallbackErr.message : 'Не вдалося видалити запис.',
+        };
+      }
+    }
+    return {
+      ok: false,
+      error: error instanceof LifeApiError ? error.message : 'Не вдалося видалити запис.',
+    };
+  }
+}
+
+export async function quickCreateProjectAction(input: {
+  name: string;
+  color?: string | null;
+  linkToAimId?: string | null;
+  existingAimProjectIds?: string[];
+  legacyRevision?: number;
+  legacyBody?: Plan;
+}): Promise<{ ok: boolean; projectId?: string; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: 'Вкажи назву проєкту' };
+  const id = crypto.randomUUID();
+
+  try {
+    await createProject(supabase, user.id, {
+      id,
+      name,
+      color: input.color ?? null,
+      sort_order: 0,
+    });
+
+    if (input.linkToAimId) {
+      const merged = [...new Set([...(input.existingAimProjectIds ?? []), id])];
+      try {
+        await setAimProjects(supabase, user.id, input.linkToAimId, merged);
+      } catch (linkErr) {
+        if (
+          linkErr instanceof LifeApiError &&
+          linkErr.code === 'MIGRATION_REQUIRED' &&
+          input.legacyBody &&
+          input.legacyRevision !== undefined
+        ) {
+          const items = input.legacyBody.items.map((item) =>
+            item.id === input.linkToAimId ? { ...item, projects: merged } : item,
+          );
+          await savePlan(supabase, user.id, {
+            revision: input.legacyRevision,
+            body: { ...input.legacyBody, items },
+          });
+        }
+      }
+    }
+
+    revalidateAllLife();
+    return { ok: true, projectId: id };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof LifeApiError ? error.message : 'Не вдалося створити проєкт.',
+    };
+  }
+}
+
+export async function quickCreateTaskV2Action(input: {
+  title: string;
+  projectId?: string | null;
+  estimatedMinutes?: number | null;
+  interruptible?: boolean;
+  area?: string | null;
+  priority?: number;
+}): Promise<{ ok: boolean; taskId?: string; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  const title = input.title.trim();
+  if (!title) return { ok: false, error: 'Вкажи назву задачі' };
+
+  try {
+    const { task } = await createTask(supabase, user.id, {
+      id: crypto.randomUUID(),
+      title,
+      project_id: input.projectId ?? null,
+      priority: input.priority ?? 1,
+      estimated_minutes: input.estimatedMinutes ?? null,
+      interruptible: input.interruptible ?? false,
+      area: input.area ?? null,
+    });
+    revalidateAllLife();
+    return { ok: true, taskId: task.id };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof LifeApiError ? error.message : 'Не вдалося додати задачу.',
+    };
+  }
+}
+
+export async function toggleTaskStatusV2Action(
+  taskId: string,
+  nextStatus: 'todo' | 'done',
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await updateTask(supabase, user.id, idSchema.parse(taskId), { status: nextStatus });
+    revalidateAllLife();
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof LifeApiError ? error.message : 'Не вдалося оновити задачу.',
+    };
   }
 }

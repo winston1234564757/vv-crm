@@ -4,8 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
+import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { parseMoneyToMinor } from '@/lib/life/domain/money';
 import { reconcileCash } from '@/lib/life/services/reconciliation';
+import { getOrCreateSettings } from '@/lib/life/services/settings';
 import {
   addAssetValuation,
   addFundContribution,
@@ -22,6 +24,7 @@ import {
   deleteRecurring,
   deleteSinkingFund,
   deleteTransaction,
+  revertPrematureRecurringTransaction,
   updateAccount,
   updateCategory,
   updateTransaction,
@@ -277,11 +280,30 @@ export async function createRecurringAction(_prev: FinanceActionState, fd: FormD
 
 export async function confirmRecurringAction(fd: FormData): Promise<void> {
   const { user, supabase } = await requireLifePageUser();
+  const { settings } = await getOrCreateSettings(supabase, user.id);
+  const today = dateInTimeZone(settings.timezone);
   const recurringId = uuidSchema.parse(str(fd, 'recurring_id'));
   const occurrenceDate = str(fd, 'occurrence_date');
+  if (occurrenceDate > today) {
+    throw new LifeApiError(
+      'FUTURE_OCCURRENCE',
+      'Ця дата ще не настала — регулярний платіж проводиться в день оплати або пізніше.',
+      400,
+    );
+  }
   await confirmRecurringOccurrence(supabase, user.id, recurringId, {
     occurrence_date: occurrenceDate,
   });
+  revalidateFinance();
+}
+
+export async function revertPrematureTxAction(fd: FormData): Promise<void> {
+  const { user, supabase } = await requireLifePageUser();
+  const { settings } = await getOrCreateSettings(supabase, user.id);
+  const today = dateInTimeZone(settings.timezone);
+  const txId = uuidSchema.parse(str(fd, 'id'));
+  await revertPrematureRecurringTransaction(supabase, user.id, txId, today);
+  revalidateExpenseViews();
   revalidateFinance();
 }
 

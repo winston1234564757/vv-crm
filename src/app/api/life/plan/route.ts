@@ -8,7 +8,7 @@ export async function GET(request:Request){
   try{
     const {user,supabase}=await requireLifeApiUser(request);
     const {settings:{timezone}}=await getOrCreateSettings(supabase,user.id);
-    const res=ok(await loadPlan(supabase,user.id,dateInTimeZone(timezone),timezone));
+    const res=ok(await loadPlan(supabase,user.id,dateInTimeZone(timezone),timezone,{includeWeather:true}));
     res.headers.set('Cache-Control','private, no-store');
     return res;
   }catch(e){return errorResponse(e);}
