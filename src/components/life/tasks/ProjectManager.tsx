@@ -8,8 +8,22 @@ import {
   updateProjectAction,
 } from '@/app/life/(app)/tasks/actions';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
+import { TIER_LABELS, type ComplexityTier } from '@/lib/life/domain/hierarchy';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import { generateClientUuid, type ActionResult } from './types';
+
+const PROJECT_AREA_OPTIONS = [
+  { key: '', label: 'Без сфери' },
+  { key: 'shop', label: 'Магазин' },
+  { key: 'finance', label: 'Фінанси' },
+  { key: 'car', label: 'Авто' },
+  { key: 'health', label: 'Здоров’я' },
+  { key: 'home', label: 'Дім' },
+  { key: 'people', label: 'Люди' },
+  { key: 'kitchen', label: 'Кухня' },
+  { key: 'growth', label: 'Розвиток' },
+  { key: 'personal', label: 'Особисте' },
+] as const;
 
 const INITIAL_STATE: ActionResult = {};
 
@@ -27,6 +41,8 @@ const CRAFT_PROJECT_SWATCHES = [
 function ProjectCreateForm() {
   const [name, setName] = useState('');
   const [selectedColor, setSelectedColor] = useState<string>(CRAFT_PROJECT_SWATCHES[0].hex);
+  const [selectedTier, setSelectedTier] = useState<ComplexityTier>(2);
+  const [selectedArea, setSelectedArea] = useState('');
   const [draftId, setDraftId] = useState<string>(() => generateClientUuid());
 
   const [state, formAction, pending] = useActionState(
@@ -47,6 +63,8 @@ function ProjectCreateForm() {
     <form action={formAction} className="space-y-3 rounded-[20px] bg-[var(--life-surface-subtle)] p-4">
       <input type="hidden" name="id" value={draftId} />
       <input type="hidden" name="color" value={selectedColor} />
+      <input type="hidden" name="complexity_tier" value={String(selectedTier)} />
+      <input type="hidden" name="area" value={selectedArea} />
 
       <div className="space-y-1.5">
         <label htmlFor="project-create-name" className="block text-[12px] font-medium text-[var(--life-text-muted)]">
@@ -61,11 +79,43 @@ function ProjectCreateForm() {
           autoComplete="off"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Наприклад: МобіМаркет, Ремонт авто…"
+          placeholder="Наприклад: Магазин, Ремонт авто…"
           aria-invalid={nameError ? true : undefined}
           aria-describedby={nameError ? 'project-create-name-error' : undefined}
           className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-v2)] px-3.5 text-[14px] font-medium text-[#141518] placeholder:text-[var(--life-text-subtle)] focus:outline-none focus:ring-2 focus:ring-[#1646CB]"
         />
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="flex items-center gap-1">
+          {([1, 2, 3] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setSelectedTier(t)}
+              className={`min-h-8 flex-1 rounded-full px-2 text-[11.5px] font-semibold transition-colors ${
+                selectedTier === t
+                  ? 'bg-[#141518] text-white'
+                  : 'bg-[var(--life-surface-v2)] text-[var(--life-text-muted)]'
+              }`}
+            >
+              {TIER_LABELS.project[t]}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Сфера проєкту"
+          value={selectedArea}
+          onChange={(e) => setSelectedArea(e.target.value)}
+          className="min-h-8 rounded-full bg-[var(--life-surface-v2)] px-3 text-[12px] font-medium text-[#141518]"
+        >
+          {PROJECT_AREA_OPTIONS.map((a) => (
+            <option key={a.key} value={a.key}>
+              {a.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

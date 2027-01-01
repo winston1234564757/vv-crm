@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Flame,
   FolderKanban,
   GitBranch,
   HeartPulse,
@@ -32,11 +33,17 @@ import {
   getAreaBentoTheme,
   getDreamGradientPreset,
   inferAreaFromTitle,
+  type AimHabitBadge,
   type AimProjectLink,
   type AreaBentoTheme,
   type LifeAimRow,
 } from '@/lib/life/domain/aims';
-import { formatMinor } from '@/lib/life/domain/money';
+import {
+  TIER_HINTS,
+  TIER_LABELS,
+  type ComplexityTier,
+} from '@/lib/life/domain/hierarchy';
+import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import type { DayPlan } from '@/lib/life/services/plan';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 import {
@@ -45,6 +52,7 @@ import {
   quickCreateTaskV2Action,
   saveAimV2Action,
   toggleTaskStatusV2Action,
+  updateProjectMetaAction,
   writePlan,
 } from '@/app/life/(app)/plans/actions';
 import { ProjectIncubator } from '@/components/life/ProjectIncubator';
@@ -143,7 +151,10 @@ type Props = {
   tasks: LifeTaskRow[];
   aimsSource: 'v2' | 'legacy_fallback';
   initialView?: ViewMode;
+  habitBadgesByAim?: Record<string, AimHabitBadge[]>;
 };
+
+type SprintFilter = 'all' | '4' | '12' | '52';
 
 type AimDraft = {
   id?: string;
@@ -155,6 +166,11 @@ type AimDraft = {
   motivation: string;
   area: string;
   horizon_years: 1 | 3 | 5 | 10 | null;
+  complexity_tier: ComplexityTier;
+  sprint_weeks: 4 | 12 | 52 | null;
+  obstacle: string;
+  if_then_plan: string;
+  estimated_cost_uah: string;
   cover_preset: string;
   target_date: string;
   target_value: string;
@@ -175,6 +191,11 @@ function createEmptyDraft(kind: 'dream' | 'goal', parentId: string | null = null
     motivation: '',
     area: defaultArea,
     horizon_years: kind === 'dream' ? 3 : 1,
+    complexity_tier: 2,
+    sprint_weeks: kind === 'goal' ? 12 : null,
+    obstacle: '',
+    if_then_plan: '',
+    estimated_cost_uah: '',
     cover_preset: getDreamGradientPreset(null, defaultArea).id,
     target_date: '',
     target_value: '',
@@ -193,6 +214,20 @@ function draftFromAim(aim: LifeAimRow, linkedProjectIds: string[]): AimDraft {
     aim.horizon_years === 10
       ? aim.horizon_years
       : null;
+  const tier: ComplexityTier =
+    aim.complexity_tier === 1 || aim.complexity_tier === 2 || aim.complexity_tier === 3
+      ? aim.complexity_tier
+      : 2;
+  const sprint: 4 | 12 | 52 | null =
+    aim.sprint_weeks === 4 || aim.sprint_weeks === 12 || aim.sprint_weeks === 52
+      ? aim.sprint_weeks
+      : aim.kind === 'goal'
+        ? tier === 1
+          ? 4
+          : tier === 3
+            ? 52
+            : 12
+        : null;
   return {
     id: aim.id,
     isNew: false,
@@ -203,6 +238,14 @@ function draftFromAim(aim: LifeAimRow, linkedProjectIds: string[]): AimDraft {
     motivation: aim.motivation,
     area: aim.area,
     horizon_years: horizon,
+    complexity_tier: tier,
+    sprint_weeks: sprint,
+    obstacle: aim.obstacle ?? '',
+    if_then_plan: aim.if_then_plan ?? '',
+    estimated_cost_uah:
+      aim.estimated_cost_minor && aim.estimated_cost_minor > 0
+        ? String(aim.estimated_cost_minor / 100)
+        : '',
     cover_preset: aim.cover_preset,
     target_date: aim.target_date ?? '',
     target_value: aim.target_value !== null ? String(aim.target_value) : '',
@@ -213,10 +256,21 @@ function draftFromAim(aim: LifeAimRow, linkedProjectIds: string[]): AimDraft {
   };
 }
 
-export function PlansV2Workspace({ day, aims, links, projects, tasks, initialView = 'overview' }: Props) {
+export function PlansV2Workspace({
+  day,
+  aims,
+  links,
+  projects,
+  tasks,
+  initialView = 'overview',
+  habitBadgesByAim = {},
+}: Props) {
   const [view, setView] = useState<ViewMode>(initialView);
   const [horizonFilter, setHorizonFilter] = useState<HorizonFilter>('all');
+  const [sprintFilter, setSprintFilter] = useState<SprintFilter>('all');
   const [drawerAim, setDrawerAim] = useState<AimDraft | null>(null);
+  const [directGoalTaskTitle, setDirectGoalTaskTitle] = useState('');
+  const [showMiniPassport, setShowMiniPassport] = useState(false);
   const [confirmDeleteAim, setConfirmDeleteAim] = useState(false);
   const [drawerProjectId, setDrawerProjectId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -328,6 +382,9 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
     const parsedCurrent = drawerAim.current_value.trim() ? Number(drawerAim.current_value) : 0;
 
     startTransition(async () => {
+      const estimatedCostMinor = drawerAim.estimated_cost_uah.trim()
+        ? parseMoneyToMinor(drawerAim.estimated_cost_uah)
+        : null;
       const res = await saveAimV2Action({
         id: drawerAim.id,
         isNew: drawerAim.isNew,
@@ -338,6 +395,11 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
         motivation: drawerAim.motivation,
         area: drawerAim.area,
         horizon_years: drawerAim.horizon_years,
+        complexity_tier: drawerAim.complexity_tier,
+        sprint_weeks: drawerAim.kind === 'goal' ? drawerAim.sprint_weeks : null,
+        obstacle: drawerAim.obstacle,
+        if_then_plan: drawerAim.if_then_plan,
+        estimated_cost_minor: estimatedCostMinor,
         cover_preset: drawerAim.cover_preset,
         target_date: drawerAim.target_date || null,
         target_value: parsedTarget !== null && Number.isFinite(parsedTarget) ? parsedTarget : null,
@@ -458,6 +520,41 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
         return;
       }
       setQuickTaskTitle('');
+    });
+  }
+
+  function handleAddDirectGoalTask(aimId: string) {
+    const title = directGoalTaskTitle.trim();
+    if (!title || isPending) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await quickCreateTaskV2Action({
+        title,
+        aimId,
+        complexityTier: 1,
+        estimatedMinutes: 15,
+        interruptible: true,
+      });
+      if (!res.ok) {
+        setFeedback({ tone: 'error', text: res.error ?? 'Не вдалося додати задачу до цілі.' });
+        return;
+      }
+      setDirectGoalTaskTitle('');
+      emitLifeToast({ message: `Додано задачу «${title}» у ціль`, tone: 'ok' });
+    });
+  }
+
+  function handleUpdateProjectMeta(
+    projectId: string,
+    patch: { complexity_tier?: ComplexityTier; area?: string | null },
+  ) {
+    startTransition(async () => {
+      const res = await updateProjectMetaAction(projectId, patch);
+      if (!res.ok) {
+        emitLifeToast({ message: res.error ?? 'Не вдалося оновити проєкт', tone: 'error' });
+        return;
+      }
+      emitLifeToast({ message: 'Параметри проєкту оновлено', tone: 'ok' });
     });
   }
 
@@ -725,8 +822,18 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
     const pct = progressMap[goal.id] ?? 0;
     const parentDream = dreams.find((d) => d.id === goal.parent_id);
     const linkedProjectIds = linksByAim.get(goal.id) ?? [];
+    const directTasksCount = rootTasks.filter((t) => t.aim_id === goal.id).length;
+    const goalBadges = habitBadgesByAim[goal.id] ?? [];
     const formattedDate = formatShortUkDate(goal.target_date);
     const hasNumericTarget = goal.target_value !== null && goal.target_value > 0;
+    const sprintTag =
+      goal.sprint_weeks === 4
+        ? '4 тиж.'
+        : goal.sprint_weeks === 52
+          ? 'Рік'
+          : goal.sprint_weeks === 12
+            ? '12 тиж.'
+            : null;
 
     return (
       <article
@@ -754,6 +861,14 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
                 <AreaIcon area={goal.area} className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 {theme.label}
               </span>
+              {sprintTag && (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+                  style={{ backgroundColor: 'rgba(20,21,24,0.08)', color: theme.ink }}
+                >
+                  {sprintTag}
+                </span>
+              )}
               {parentDream && (
                 <span className="hidden truncate text-xs font-medium sm:inline" style={{ color: theme.inkMuted }}>
                   {parentDream.title}
@@ -791,7 +906,9 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
                   ? `${pct}% виконано`
                   : linkedProjectIds.length > 0
                     ? `${linkedProjectIds.length} пр. у роботі`
-                    : 'Заплановано'}
+                    : directTasksCount > 0
+                      ? `${directTasksCount} прямих задач`
+                      : 'Заплановано'}
             </span>
             {formattedDate && (
               <span className="text-xs font-medium" style={{ color: theme.inkMuted }}>
@@ -801,6 +918,23 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
           </div>
 
           <DotProgress percent={pct} activeColor="#141518" trackColor={theme.barTrack} />
+
+          {goalBadges.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {goalBadges.slice(0, 2).map((badge) => (
+                <span
+                  key={badge.habitId}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/65 px-2 py-0.5 text-[10.5px] font-semibold text-[#141518] tabular-nums"
+                >
+                  <Flame className="h-3 w-3 text-[#0A7A53]" aria-hidden="true" />
+                  <span className="max-w-[96px] truncate">{badge.title}</span>
+                  <span className="opacity-70">
+                    {badge.weekDone}/{badge.weeklyTarget}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </article>
     );
@@ -808,8 +942,12 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
 
   /* 3. Studio Ceramic Project Card (Crisp #FFFEFA surface + colored 36x36 monogram + live tasks + quiet inline input) */
   function renderProjectStudioCard(project: LifeProjectRow, index: number) {
-    const areaKey = inferAreaFromTitle(project.name, index + 1);
+    const areaKey = project.area ?? inferAreaFromTitle(project.name, index + 1);
     const theme = getAreaBentoTheme(areaKey);
+    const projectTier: ComplexityTier =
+      project.complexity_tier === 1 || project.complexity_tier === 2 || project.complexity_tier === 3
+        ? project.complexity_tier
+        : 2;
     const pTasks = projectTasksMap.get(project.id) ?? [];
     const doneCount = pTasks.filter((t) => t.status === 'done').length;
     const cost = day.projectCosts?.[project.id];
@@ -838,6 +976,12 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
                 </h3>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--life-text-muted)] tabular-nums">
                   <span>{theme.label}</span>
+                  {projectTier !== 2 && (
+                    <>
+                      <span className="opacity-40">·</span>
+                      <span>{TIER_LABELS.project[projectTier]}</span>
+                    </>
+                  )}
                   <span className="opacity-40">·</span>
                   <span>
                     {doneCount} із {pTasks.length} задач
@@ -1130,17 +1274,43 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Ceramic Goals Column (5/12) */}
             <section className="space-y-3.5 lg:col-span-5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--life-text)]">
-                  Цілі року
+                  Цілі ({goals.length})
                 </h2>
-                <span className="text-xs text-[var(--life-text-subtle)] tabular-nums">
-                  {goals.length}
-                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { key: 'all', label: 'Усі' },
+                      { key: '4', label: '4 тиж.' },
+                      { key: '12', label: '12 тиж.' },
+                      { key: '52', label: 'Рік' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setSprintFilter(item.key)}
+                      className={`min-h-7 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
+                        sprintFilter === item.key
+                          ? 'bg-[#141518] text-white'
+                          : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className={ui.goalsBentoGrid}>
-                {goals.map((goal) => renderGoalCeramicTile(goal))}
+                {goals
+                  .filter((g) => {
+                    if (sprintFilter === 'all') return true;
+                    const effective = g.sprint_weeks ?? (g.complexity_tier === 1 ? 4 : g.complexity_tier === 3 ? 52 : 12);
+                    return String(effective) === sprintFilter;
+                  })
+                  .map((goal) => renderGoalCeramicTile(goal))}
               </div>
 
               <div className="rounded-[14px] bg-[var(--life-surface-subtle)] p-1.5 shadow-[inset_0_0_0_1px_rgba(17,17,17,0.05)]">
@@ -1486,6 +1656,43 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
             </label>
 
             <div className="space-y-2">
+              <div className="text-xs font-medium text-[var(--life-text-muted)]">
+                Рівень складності
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([1, 2, 3] as const).map((tierVal) => {
+                  const layer = drawerAim.kind;
+                  const active = drawerAim.complexity_tier === tierVal;
+                  return (
+                    <button
+                      key={tierVal}
+                      type="button"
+                      onClick={() =>
+                        setDrawerAim({
+                          ...drawerAim,
+                          complexity_tier: tierVal,
+                          ...(drawerAim.kind === 'goal'
+                            ? { sprint_weeks: tierVal === 1 ? 4 : tierVal === 2 ? 12 : 52 }
+                            : { horizon_years: tierVal === 1 ? 1 : tierVal === 2 ? 3 : 5 }),
+                        })
+                      }
+                      className={`rounded-[12px] px-2.5 py-2 text-left text-[12px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-[#141518] text-[#FCFCFA]'
+                          : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-black/[0.06]'
+                      }`}
+                    >
+                      {TIER_LABELS[layer][tierVal]}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11.5px] text-[var(--life-text-subtle)]">
+                {TIER_HINTS[drawerAim.kind][drawerAim.complexity_tier]}
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <div className="text-xs font-medium text-[var(--life-text-muted)]">Сфера</div>
               <div className="flex flex-wrap gap-1.5">
                 {AREA_OPTIONS.map((a) => (
@@ -1645,7 +1852,146 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
               />
             </label>
 
-            {activeProjects.length > 0 && (
+            {/* Progressive disclosure: WOOP + Budget for Tier 3 Dreams & Goals */}
+            {drawerAim.complexity_tier === 3 && (
+              <div className="space-y-3 rounded-[16px] bg-[var(--life-surface-subtle)] p-3.5">
+                <div className="text-[12px] font-semibold text-[#141518]">
+                  WOOP-страховка (головний бар’єр і план дій)
+                </div>
+                <label className="block space-y-1 text-[11.5px] font-medium text-[var(--life-text-muted)]">
+                  <span>Головна перешкода (Obstacle)</span>
+                  <textarea
+                    rows={2}
+                    maxLength={600}
+                    value={drawerAim.obstacle}
+                    onChange={(e) => setDrawerAim({ ...drawerAim, obstacle: e.target.value })}
+                    placeholder="Що найчастіше зриває рух до цієї цілі?"
+                    className="w-full rounded-[10px] bg-white p-2.5 text-[13px] text-[#141518]"
+                  />
+                </label>
+                <label className="block space-y-1 text-[11.5px] font-medium text-[var(--life-text-muted)]">
+                  <span>План «Якщо → То» (Plan)</span>
+                  <textarea
+                    rows={2}
+                    maxLength={600}
+                    value={drawerAim.if_then_plan}
+                    onChange={(e) => setDrawerAim({ ...drawerAim, if_then_plan: e.target.value })}
+                    placeholder="Якщо важка зміна, то роблю 10 хв мінімуму перед сном"
+                    className="w-full rounded-[10px] bg-white p-2.5 text-[13px] text-[#141518]"
+                  />
+                </label>
+                {drawerAim.kind === 'dream' && (
+                  <label className="block space-y-1 text-[11.5px] font-medium text-[var(--life-text-muted)]">
+                    <span>Орієнтовний бюджет (₴, опційно)</span>
+                    <input
+                      type="text"
+                      value={drawerAim.estimated_cost_uah}
+                      onChange={(e) =>
+                        setDrawerAim({ ...drawerAim, estimated_cost_uah: e.target.value })
+                      }
+                      placeholder="напр. 150000"
+                      className="min-h-9 w-full rounded-[10px] bg-white px-3 text-[13.5px] font-medium text-[#141518] tabular-nums"
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+
+            {/* Direct tasks for Tier 1 Goals (no project required) */}
+            {!drawerAim.isNew && drawerAim.id && drawerAim.kind === 'goal' && (
+              <div className="space-y-2 rounded-[16px] bg-[var(--life-surface-subtle)] p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-[#141518]">
+                    Прямі задачі цілі (без проєкту)
+                  </span>
+                  <span className="text-[11px] text-[var(--life-text-muted)] tabular-nums">
+                    {rootTasks.filter((t) => t.aim_id === drawerAim.id).length}
+                  </span>
+                </div>
+                {rootTasks
+                  .filter((t) => t.aim_id === drawerAim.id)
+                  .map((t) => (
+                    <div key={t.id} className="flex items-center gap-2 rounded-[10px] bg-white px-2.5 py-2">
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleToggleTask(t)}
+                        className="shrink-0"
+                        aria-label={`Перемкнути ${t.title}`}
+                      >
+                        {t.status === 'done' ? (
+                          <CheckCircle2 className="h-4 w-4 text-[#0A7A53]" aria-hidden="true" />
+                        ) : (
+                          <Circle className="h-4 w-4 text-[#c5c5c0]" aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTaskId(t.id)}
+                        className={`min-w-0 flex-1 truncate text-left text-[13px] ${
+                          t.status === 'done'
+                            ? 'text-[var(--life-text-subtle)] line-through'
+                            : 'text-[#141518]'
+                        }`}
+                      >
+                        {t.title}
+                      </button>
+                    </div>
+                  ))}
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={directGoalTaskTitle}
+                    onChange={(e) => setDirectGoalTaskTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddDirectGoalTask(drawerAim.id!);
+                      }
+                    }}
+                    placeholder="+ Пряма задача для цілі… Enter"
+                    className="min-h-9 min-w-0 flex-1 rounded-[10px] bg-white px-3 text-[13px] text-[#141518] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isPending || !directGoalTaskTitle.trim()}
+                    onClick={() => handleAddDirectGoalTask(drawerAim.id!)}
+                    className="min-h-9 shrink-0 rounded-full bg-[#141518] px-3 text-[12px] font-medium text-white disabled:opacity-40"
+                  >
+                    Додати
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Linked Elastic Habits display-only consistency badges */}
+            {!drawerAim.isNew &&
+              drawerAim.id &&
+              (habitBadgesByAim[drawerAim.id]?.length ?? 0) > 0 && (
+                <div className="space-y-2 rounded-[16px] bg-[#DCFCE7]/65 p-3.5">
+                  <div className="text-[12px] font-semibold text-[#14532D]">
+                    Прив’язані звички (стабільність)
+                  </div>
+                  <div className="space-y-1.5">
+                    {habitBadgesByAim[drawerAim.id]!.map((b) => (
+                      <div
+                        key={b.habitId}
+                        className="flex items-center justify-between gap-2 rounded-[10px] bg-white/85 px-3 py-2 text-[12.5px]"
+                      >
+                        <span className="truncate font-medium text-[#141518]">{b.title}</span>
+                        <span className="shrink-0 font-semibold text-[#0A7A53] tabular-nums">
+                          {b.weekDone}/{b.weeklyTarget} тиж.
+                          {b.streakCount > 0
+                            ? ` · ${b.streakCount} ${b.streakUnit === 'weeks' ? 'тиж.' : 'дн.'}`
+                            : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {activeProjects.length > 0 && drawerAim.complexity_tier >= 2 && (
               <div className="space-y-2">
                 <div className="text-xs font-medium text-[var(--life-text-muted)]">
                   Пов’язані проєкти
@@ -1724,38 +2070,108 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
       {/* PROJECT DETAILS SLIDEOVER */}
       <DrawerSheet
         open={drawerProject !== null}
-        onClose={() => setDrawerProjectId(null)}
+        onClose={() => {
+          setDrawerProjectId(null);
+          setShowMiniPassport(false);
+        }}
         title={drawerProject?.name ?? ''}
-        subtitle="Паспорт проєкту, етапи, бюджет та історія"
+        subtitle="Рівень, сфера, етапи та паспорт проєкту"
       >
         {drawerProject && (
           <div className="space-y-5">
-            <ProjectReadiness
-              current={drawerProject.passport}
-              tasks={(projectTasksMap.get(drawerProject.id) ?? []).map((t) => ({
-                status: t.status,
-              }))}
-            />
-            <ProjectHistory
-              day={day}
-              id={drawerProject.id}
-              projects={activeProjects.map((p) => ({ id: p.id, name: p.name }))}
-              tasks={(projectTasksMap.get(drawerProject.id) ?? []).map((t) => ({
-                id: t.id,
-                status: t.status,
-              }))}
-              busy={isPending}
-              save={handleSavePlanBody}
-            />
-            <ProjectPassportForm
-              id={drawerProject.id}
-              current={drawerProject.passport}
-              layouts={day.body.layouts ?? []}
-              busy={isPending}
-              saveLayouts={(list, done) =>
-                handleSavePlanBody({ ...day.body, layouts: list }, done)
-              }
-            />
+            {/* Project Complexity Tier & Area (for rest mode work isolation) */}
+            <div className="space-y-3 rounded-[16px] bg-[var(--life-surface-subtle)] p-3.5">
+              <div className="space-y-1.5">
+                <span className="block text-[12px] font-semibold text-[#141518]">
+                  Рівень проєкту
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([1, 2, 3] as const).map((tierVal) => {
+                    const active = (drawerProject.complexity_tier ?? 2) === tierVal;
+                    return (
+                      <button
+                        key={tierVal}
+                        type="button"
+                        disabled={isPending}
+                        onClick={() =>
+                          handleUpdateProjectMeta(drawerProject.id, { complexity_tier: tierVal })
+                        }
+                        className={`min-h-9 rounded-[10px] px-2 text-[12px] font-semibold transition-colors ${
+                          active ? 'bg-[#141518] text-white' : 'bg-white text-[#141518]'
+                        }`}
+                      >
+                        {TIER_LABELS.project[tierVal]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="block space-y-1 text-[12px] font-medium text-[var(--life-text-muted)]">
+                <span>Сфера (проєкти «Магазин» ховаються у режимі Вихідний)</span>
+                <select
+                  disabled={isPending}
+                  value={drawerProject.area ?? ''}
+                  onChange={(e) =>
+                    handleUpdateProjectMeta(drawerProject.id, {
+                      area: e.target.value || null,
+                    })
+                  }
+                  className="min-h-10 w-full rounded-[10px] bg-white px-3 text-[13px] font-medium text-[#141518]"
+                >
+                  <option value="">Без сфери</option>
+                  {AREA_OPTIONS.map((a) => (
+                    <option key={a.key} value={a.key}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {(drawerProject.complexity_tier ?? 2) === 1 && !showMiniPassport ? (
+              <div className="flex items-center justify-between gap-2 rounded-[16px] bg-[var(--life-surface-subtle)] px-4 py-3">
+                <span className="text-[12.5px] text-[var(--life-text-muted)]">
+                  Міні-проєкт: паспорт прихований, щоб не перевантажувати.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowMiniPassport(true)}
+                  className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-[#141518]"
+                >
+                  Показати паспорт
+                </button>
+              </div>
+            ) : (
+              <>
+                <ProjectReadiness
+                  current={drawerProject.passport}
+                  tasks={(projectTasksMap.get(drawerProject.id) ?? []).map((t) => ({
+                    status: t.status,
+                  }))}
+                />
+                <ProjectHistory
+                  day={day}
+                  id={drawerProject.id}
+                  projects={activeProjects.map((p) => ({ id: p.id, name: p.name }))}
+                  tasks={(projectTasksMap.get(drawerProject.id) ?? []).map((t) => ({
+                    id: t.id,
+                    status: t.status,
+                  }))}
+                  busy={isPending}
+                  save={handleSavePlanBody}
+                />
+                <ProjectPassportForm
+                  id={drawerProject.id}
+                  current={drawerProject.passport}
+                  layouts={day.body.layouts ?? []}
+                  busy={isPending}
+                  saveLayouts={(list, done) =>
+                    handleSavePlanBody({ ...day.body, layouts: list }, done)
+                  }
+                />
+              </>
+            )}
           </div>
         )}
       </DrawerSheet>

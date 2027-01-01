@@ -399,12 +399,40 @@ export async function createProjectAction(_prev: ActionResult, formData: FormDat
     if (!id) return invalidIdResult();
     const colorRaw = fieldString(formData, 'color').trim();
     const sortRaw = fieldString(formData, 'sort_order').trim();
+    const tierRaw = fieldString(formData, 'complexity_tier').trim();
+    const areaRaw = fieldString(formData, 'area').trim();
     const input: ProjectCreateInput = {
       id,
       name: fieldString(formData, 'name'),
       color: colorRaw === '' ? null : colorRaw,
       sort_order: sortRaw === '' ? 0 : Number(sortRaw),
     };
+    if (tierRaw !== '') {
+      const parsedTier = complexityTierSchema.safeParse(Number(tierRaw));
+      if (!parsedTier.success) {
+        return {
+          ok: false,
+          error: 'Рівень проєкту має бути 1, 2 або 3',
+          fieldErrors: { complexity_tier: 'Рівень проєкту має бути 1, 2 або 3' },
+        };
+      }
+      input.complexity_tier = parsedTier.data;
+    }
+    if (hasField(formData, 'area')) {
+      if (areaRaw === '') {
+        input.area = null;
+      } else {
+        const parsedArea = lifeAreaEnum.safeParse(areaRaw);
+        if (!parsedArea.success) {
+          return {
+            ok: false,
+            error: 'Некоректна сфера життя',
+            fieldErrors: { area: 'Некоректна сфера життя' },
+          };
+        }
+        input.area = parsedArea.data;
+      }
+    }
     const templateId = fieldString(formData, 'template');
     if (templateId) {
       const source = (await listProjects(supabase, user.id)).find(p => p.id === templateId);
@@ -433,6 +461,36 @@ export async function updateProjectAction(_prev: ActionResult, formData: FormDat
     if (hasField(formData, 'sort_order')) {
       const sortRaw = fieldString(formData, 'sort_order').trim();
       if (sortRaw !== '') input.sort_order = Number(sortRaw);
+    }
+    if (hasField(formData, 'complexity_tier')) {
+      const tierRaw = fieldString(formData, 'complexity_tier').trim();
+      if (tierRaw !== '') {
+        const parsedTier = complexityTierSchema.safeParse(Number(tierRaw));
+        if (!parsedTier.success) {
+          return {
+            ok: false,
+            error: 'Рівень проєкту має бути 1, 2 або 3',
+            fieldErrors: { complexity_tier: 'Рівень проєкту має бути 1, 2 або 3' },
+          };
+        }
+        input.complexity_tier = parsedTier.data;
+      }
+    }
+    if (hasField(formData, 'area')) {
+      const areaRaw = fieldString(formData, 'area').trim();
+      if (areaRaw === '') {
+        input.area = null;
+      } else {
+        const parsedArea = lifeAreaEnum.safeParse(areaRaw);
+        if (!parsedArea.success) {
+          return {
+            ok: false,
+            error: 'Некоректна сфера життя',
+            fieldErrors: { area: 'Некоректна сфера життя' },
+          };
+        }
+        input.area = parsedArea.data;
+      }
     }
     if (hasField(formData, 'archived')) {
       const archivedRaw = fieldString(formData, 'archived').trim();
