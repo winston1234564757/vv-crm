@@ -1,5 +1,6 @@
 import { LifeApiError } from '@/lib/life/api/response';
 import { categoryKey } from '@/lib/life/domain/expense-options';
+import { addDaysIso } from '@/lib/life/domain/recurrence';
 import { occurrenceId } from './occurrence';
 import type { LifeSupabase } from '@/lib/life/supabase/server';
 import {
@@ -247,6 +248,29 @@ export async function createCategory(
     }
     return { category: existing as LifeCategoryRow, created: false };
   }
+
+  // Case-insensitive duplicate / archive guard scoped to (userId, kind)
+  const targetKey = categoryKey(input.name);
+  const existingByKind = (await listCategories(supabase, userId, true)).filter(
+    (c) => c.kind === input.kind && categoryKey(c.name) === targetKey,
+  );
+  const activeMatch = existingByKind.find((c) => !c.archived_at && !c.is_system);
+  if (activeMatch) {
+    return { category: activeMatch, created: false };
+  }
+  const archivedMatch = existingByKind.find((c) => Boolean(c.archived_at));
+  if (archivedMatch) {
+    throw new LifeApiError(
+      'CATEGORY_ARCHIVED',
+      `Категорія «${archivedMatch.name}» уже є в архіві. Віднови її в «Капітал → Категорії».`,
+      409,
+      { category_id: archivedMatch.id },
+    );
+  }
+  if (existingByKind.some((c) => c.is_system)) {
+    throw new LifeApiError('CONFLICT', 'Така системна категорія вже існує.', 409);
+  }
+
   const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('life_categories')
@@ -332,17 +356,50 @@ export async function deleteCategory(supabase: LifeSupabase, userId: string, id:
 }
 
 // ---------- Transactions ----------
-export async function listAllTransactionsRaw(supabase: LifeSupabase, userId: string, requireComplete = false): Promise<LifeTransactionRow[]> {
-  const { data, error, count } = await supabase
-    .from('life_transactions')
-    .select(TX_COLS, requireComplete ? { count: 'exact' } : undefined)
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .order('occurred_on', { ascending: false })
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  if (requireComplete && count !== data?.length) throw new Error('Не вдалося отримати всі операції');
-  return ((data ?? []) as LifeTransactionRow[]).map((r) => toInt(r, ['amount_minor']));
+const TX_PAGE_SIZE = 1000;
+const MAX_TX_PAGES = 200;
+
+export async function listAllTransactionsRaw(
+  supabase: LifeSupabase,
+  userId: string,
+  requireComplete = false,
+): Promise<LifeTransactionRow[]> {
+  const all: LifeTransactionRow[] = [];
+  let expectedCount: number | null = null;
+
+  for (let page = 0; page < MAX_TX_PAGES; page++) {
+    const offset = page * TX_PAGE_SIZE;
+    let q = supabase
+      .from('life_transactions')
+      .select(TX_COLS, requireComplete && page === 0 ? { count: 'exact' } : undefined)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('occurred_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+
+    const supportsRange = typeof (q as { range?: unknown }).range === 'function';
+    if (supportsRange) {
+      q = q.range(offset, offset + TX_PAGE_SIZE - 1);
+    }
+
+    const { data, error, count } = await q;
+    if (error) throw error;
+    if (page === 0 && typeof count === 'number') {
+      expectedCount = count;
+    }
+
+    const batch = ((data ?? []) as LifeTransactionRow[]).map((r) => toInt(r, ['amount_minor']));
+    all.push(...batch);
+
+    if (!supportsRange || batch.length < TX_PAGE_SIZE) break;
+    if (expectedCount !== null && all.length >= expectedCount) break;
+  }
+
+  if (requireComplete && expectedCount !== null && all.length !== expectedCount) {
+    throw new Error('Не вдалося отримати всі операції');
+  }
+  return all;
 }
 
 export async function listTransactions(
@@ -710,7 +767,15 @@ export async function createRecurring(
   }
   if (!category || category.is_system || category.archived_at || category.kind !== input.kind ||
       (newCategoryName && categoryKey(category.name) !== categoryKey(newCategoryName))) {
-    throw new LifeApiError('VALIDATION_ERROR', 'Категорія недоступна. Обери іншу або віднови її в рахунках.', 400);
+    const archivedMatch = matches.find((c) => Boolean(c.archived_at));
+    throw new LifeApiError(
+      'VALIDATION_ERROR',
+      archivedMatch
+        ? `Категорія «${archivedMatch.name}» в архіві. Обери іншу або віднови її в «Капітал → Категорії».`
+        : 'Категорія недоступна. Обери іншу або віднови її в «Капітал → Категорії».',
+      400,
+      archivedMatch ? { category_id: archivedMatch.id } : undefined,
+    );
   }
   const now = new Date().toISOString();
   const { data, error } = await supabase
@@ -756,8 +821,26 @@ export async function confirmRecurringOccurrence(
   supabase: LifeSupabase,
   userId: string,
   recurringId: string,
-  input: { occurrence_date: string },
+  input: { occurrence_date: string; paid_on?: string; today?: string },
 ) {
+  if (input.paid_on) {
+    if (input.today && input.paid_on > input.today) {
+      throw new LifeApiError(
+        'VALIDATION_ERROR',
+        'Дата проведення не може бути в майбутньому.',
+        400,
+      );
+    }
+    if (input.today && input.occurrence_date > addDaysIso(input.today, 7)) {
+      throw new LifeApiError(
+        'VALIDATION_ERROR',
+        'Достроково можна провести платіж не раніше ніж за 7 днів до дати.',
+        400,
+      );
+    }
+  }
+
+  const effectiveDate = input.paid_on ?? input.occurrence_date;
   const transactionId = occurrenceId(recurringId, input.occurrence_date);
   const { data: existingTx, error: txError } = await supabase
     .from('life_transactions')
@@ -766,9 +849,17 @@ export async function confirmRecurringOccurrence(
     .eq('user_id', userId)
     .maybeSingle();
   if (txError) throw txError;
-  if (existingTx && (existingTx.deleted_at || existingTx.recurring_id !== recurringId ||
-      existingTx.occurred_on !== input.occurrence_date)) {
-    throw new LifeApiError('CONFLICT','Перевір операцію у фінансах.',409);
+
+  if (existingTx && existingTx.recurring_id !== recurringId) {
+    throw new LifeApiError('CONFLICT', 'Перевір операцію у фінансах.', 409);
+  }
+  if (
+    existingTx &&
+    !existingTx.deleted_at &&
+    existingTx.occurred_on !== effectiveDate &&
+    existingTx.occurred_on !== input.occurrence_date
+  ) {
+    throw new LifeApiError('CONFLICT', 'Перевір операцію у фінансах.', 409);
   }
 
   const { data: tpl, error: tplErr } = await supabase
@@ -780,24 +871,55 @@ export async function confirmRecurringOccurrence(
     .maybeSingle();
   if (tplErr) throw tplErr;
   if (!tpl) throw new LifeApiError('NOT_FOUND', 'Регулярний платіж не знайдено', 404);
-  if (existingTx && tpl.next_occurrence > input.occurrence_date) {
-    return {transaction:toInt(existingTx as LifeTransactionRow,['amount_minor']),already_confirmed:true};
+  if (existingTx && !existingTx.deleted_at && tpl.next_occurrence > input.occurrence_date) {
+    return { transaction: toInt(existingTx as LifeTransactionRow, ['amount_minor']), already_confirmed: true };
   }
   if (!tpl.active) throw new LifeApiError('CONFLICT', 'Шаблон уже неактивний', 409);
   if (tpl.next_occurrence !== input.occurrence_date) {
     throw new LifeApiError('CONFLICT', `Очікується дата ${tpl.next_occurrence}`, 409);
   }
 
-  const { transaction } = await createTransaction(supabase, userId, {
-    id: transactionId,
-    kind: tpl.kind,
-    amount_minor: Number(tpl.amount_minor),
-    account_id: tpl.account_id,
-    category_id: tpl.category_id,
-    occurred_on: input.occurrence_date,
-    note: tpl.note,
-    recurring_id: tpl.id,
-  });
+  let transaction: LifeTransactionRow;
+  if (existingTx && existingTx.deleted_at) {
+    // Reactivate a previously soft-deleted occurrence belonging to this exact recurring template
+    await assertActiveAccount(supabase, userId, tpl.account_id, 'account_id');
+    await assertActiveCategoryForKind(supabase, userId, tpl.category_id, tpl.kind);
+    const now = new Date().toISOString();
+    const { data: restored, error: restoreErr } = await supabase
+      .from('life_transactions')
+      .update({
+        deleted_at: null,
+        kind: tpl.kind,
+        amount_minor: Number(tpl.amount_minor),
+        account_id: tpl.account_id,
+        to_account_id: null,
+        category_id: tpl.category_id,
+        occurred_on: effectiveDate,
+        note: tpl.note,
+        updated_at: now,
+      })
+      .eq('id', transactionId)
+      .eq('user_id', userId)
+      .select(TX_COLS)
+      .single();
+    if (restoreErr) throw restoreErr;
+    transaction = toInt(restored as LifeTransactionRow, ['amount_minor']);
+  } else if (existingTx && !existingTx.deleted_at) {
+    // Interrupted previous confirmation where transaction succeeded before template updated
+    transaction = toInt(existingTx as LifeTransactionRow, ['amount_minor']);
+  } else {
+    const created = await createTransaction(supabase, userId, {
+      id: transactionId,
+      kind: tpl.kind,
+      amount_minor: Number(tpl.amount_minor),
+      account_id: tpl.account_id,
+      category_id: tpl.category_id,
+      occurred_on: effectiveDate,
+      note: tpl.note,
+      recurring_id: tpl.id,
+    });
+    transaction = created.transaction;
+  }
 
   const next = nextRecurringDate(tpl.next_occurrence, tpl.anchor_date, tpl.freq, Number(tpl.interval));
   const active = !tpl.end_date || next <= tpl.end_date;
@@ -806,19 +928,91 @@ export async function confirmRecurringOccurrence(
     .update({ next_occurrence: next, active, updated_at: new Date().toISOString() })
     .eq('id', tpl.id)
     .eq('user_id', userId)
-    .eq('next_occurrence',input.occurrence_date)
-    .eq('active',true)
-    .is('deleted_at',null)
+    .eq('next_occurrence', input.occurrence_date)
+    .eq('active', true)
+    .is('deleted_at', null)
     .select(RECURRING_COLS)
     .maybeSingle();
   if (upErr) throw upErr;
-  if (!updatedTpl) return {transaction,already_confirmed:true};
+  if (!updatedTpl) return { transaction, already_confirmed: true };
 
   return {
     transaction,
     recurring: toInt(updatedTpl as LifeRecurringRow, ['amount_minor', 'interval']),
     already_confirmed: false,
   };
+}
+
+export async function updateRecurring(
+  supabase: LifeSupabase,
+  userId: string,
+  id: string,
+  input: Partial<{
+    amount_minor: number;
+    account_id: string;
+    category_id: string;
+    note: string | null;
+    freq: LifeRecurringRow['freq'];
+    interval: number;
+    anchor_date: string;
+    next_occurrence: string;
+    end_date: string | null;
+    active: boolean;
+  }>,
+) {
+  const { data: cur, error: curErr } = await supabase
+    .from('life_recurring')
+    .select(RECURRING_COLS)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (curErr) throw curErr;
+  if (!cur) throw new LifeApiError('NOT_FOUND', 'Регулярний платіж не знайдено', 404);
+
+  if (input.account_id && input.account_id !== cur.account_id) {
+    await assertActiveAccount(supabase, userId, input.account_id, 'account_id');
+  }
+  if (input.category_id && input.category_id !== cur.category_id) {
+    const { data: cat, error: catErr } = await supabase
+      .from('life_categories')
+      .select('id, kind, is_system, archived_at')
+      .eq('id', input.category_id)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .is('archived_at', null)
+      .maybeSingle();
+    if (catErr) throw catErr;
+    if (!cat || cat.is_system || cat.kind !== cur.kind) {
+      throw new LifeApiError(
+        'VALIDATION_ERROR',
+        'Категорія недоступна. Обери іншу або віднови її в «Капітал → Категорії».',
+        400,
+      );
+    }
+  }
+
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if ('amount_minor' in input) patch.amount_minor = input.amount_minor;
+  if ('account_id' in input) patch.account_id = input.account_id;
+  if ('category_id' in input) patch.category_id = input.category_id;
+  if ('note' in input) patch.note = input.note ?? null;
+  if ('freq' in input) patch.freq = input.freq;
+  if ('interval' in input) patch.interval = input.interval;
+  if ('anchor_date' in input) patch.anchor_date = input.anchor_date;
+  if ('next_occurrence' in input) patch.next_occurrence = input.next_occurrence;
+  if ('end_date' in input) patch.end_date = input.end_date ?? null;
+  if ('active' in input) patch.active = input.active;
+
+  const { data, error } = await supabase
+    .from('life_recurring')
+    .update(patch)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select(RECURRING_COLS)
+    .single();
+  if (error) throw error;
+  return toInt(data as LifeRecurringRow, ['amount_minor', 'interval']);
 }
 
 export async function deleteRecurring(supabase: LifeSupabase, userId: string, id: string) {
@@ -1159,6 +1353,148 @@ export async function getNetWorth(supabase: LifeSupabase, userId: string, today:
     today,
     months,
   );
+}
+
+export async function loadFinancePageData(
+  supabase: LifeSupabase,
+  userId: string,
+  params: { month: string; today: string; txLimit?: number },
+) {
+  const start = toMonthStart(params.month);
+  const end = monthEndDate(start);
+  const effectiveEnd = params.today < end ? params.today : end;
+  const analyticsFrom = addMonthsToMonthStart(start, -5);
+
+  // Single deduplicated fetch per table (1 transaction read instead of 9x!)
+  const [
+    accounts,
+    allTxs,
+    categories,
+    budgetsRes,
+    recurring,
+    fundsRes,
+    contribsRes,
+    assetsRes,
+    valsRes,
+    debtsRes,
+    debtPaysRes,
+  ] = await Promise.all([
+    listAccounts(supabase, userId, true, true),
+    listAllTransactionsRaw(supabase, userId, true),
+    listCategories(supabase, userId, true),
+    supabase.from('life_budgets').select(BUDGET_COLS).eq('user_id', userId).eq('month', start),
+    listRecurring(supabase, userId),
+    supabase.from('life_sinking_funds').select(FUND_COLS).eq('user_id', userId).is('deleted_at', null).order('created_at'),
+    supabase.from('life_fund_contributions').select(CONTRIB_COLS).eq('user_id', userId).is('deleted_at', null),
+    supabase.from('life_assets').select(ASSET_COLS).eq('user_id', userId).is('deleted_at', null).order('created_at'),
+    supabase.from('life_asset_valuations').select(VAL_COLS).eq('user_id', userId).is('deleted_at', null).order('valued_on', { ascending: false }),
+    supabase.from('life_debts').select('id, direction, principal_minor, start_date, deleted_at').eq('user_id', userId).is('deleted_at', null),
+    supabase.from('life_debt_payments').select('debt_id, amount_minor, principal_minor, paid_on, transaction_id, deleted_at').eq('user_id', userId).is('deleted_at', null),
+  ]);
+
+  if (budgetsRes.error) throw budgetsRes.error;
+  if (fundsRes.error) throw fundsRes.error;
+  if (contribsRes.error) throw contribsRes.error;
+  if (assetsRes.error) throw assetsRes.error;
+  if (valsRes.error) throw valsRes.error;
+  if (debtsRes.error) throw debtsRes.error;
+  if (debtPaysRes.error) throw debtPaysRes.error;
+
+  const balances = computeAccountBalances(accounts, allTxs, params.today);
+  const accountsWithBalances = accounts.map((acc) => ({
+    ...acc,
+    balance_minor: balances[acc.id] ?? acc.opening_balance_minor,
+  }));
+
+  const { actual, future } = partitionLedgerByDate(allTxs, params.today);
+  const withRunning = withRunningBalances(accounts, actual);
+  const txLimit = params.txLimit ?? 200;
+  const transactions = txLimit > 0 ? withRunning.slice(0, txLimit) : withRunning;
+
+  const budgets = ((budgetsRes.data ?? []) as LifeBudgetRow[]).map((r) => toInt(r, ['planned_minor']));
+  const budget = {
+    month: start.slice(0, 7),
+    ...computeBudgetLines(categories, budgets, allTxs, start, params.today),
+  };
+
+  let incomeMinor = 0;
+  let expenseMinor = 0;
+  for (const tx of allTxs) {
+    if (tx.occurred_on < start || tx.occurred_on > effectiveEnd) continue;
+    if (tx.kind === 'income') incomeMinor += tx.amount_minor;
+    else if (tx.kind === 'expense') expenseMinor += tx.amount_minor;
+  }
+  const liquidMinor = Object.values(balances).reduce((a, b) => a + b, 0);
+  const summary = {
+    month: start.slice(0, 7),
+    liquid_minor: liquidMinor,
+    income_minor: incomeMinor,
+    expense_minor: expenseMinor,
+    net_cashflow_minor: incomeMinor - expenseMinor,
+    budget_planned_minor: budget.total_planned_minor,
+    budget_spent_minor: budget.total_spent_minor,
+    budget_remaining_minor: budget.total_remaining_minor,
+  };
+
+  const forecast = computeCashForecast(accounts, allTxs, recurring, params.month, params.today);
+  const analyticsByCategory = computeAnalyticsByCategory(categories, allTxs, start, effectiveEnd);
+  const analyticsByMonth = computeAnalyticsByMonth(allTxs, analyticsFrom, effectiveEnd);
+
+  const fundRows = ((fundsRes.data ?? []) as LifeSinkingFundRow[]).map((r) => toInt(r, ['target_minor']));
+  const contribRows = ((contribsRes.data ?? []) as LifeFundContributionRow[]).map((r) => toInt(r, ['amount_minor']));
+  const funds = fundRows.map((f) => {
+    const saved = computeFundProgressMinor(f.id, contribRows);
+    return {
+      ...f,
+      saved_minor: saved,
+      percent: f.target_minor > 0 ? Math.round((saved / f.target_minor) * 1000) / 10 : 0,
+    };
+  });
+
+  const assetRows = (assetsRes.data ?? []) as LifeAssetRow[];
+  const valRows = ((valsRes.data ?? []) as LifeAssetValuationRow[]).map((r) => toInt(r, ['value_minor']));
+  const assets = assetRows.map((a) => ({
+    ...a,
+    current_value_minor: computeAssetValueAsOf(a.id, valRows, params.today),
+    valuations: valRows.filter((v) => v.asset_id === a.id),
+  }));
+
+  const debtRows = ((debtsRes.data ?? []) as LifeDebtRow[]).map((d) => toInt(d, ['principal_minor']));
+  const debtPayRows = ((debtPaysRes.data ?? []) as LifeDebtPaymentRow[]).map((p) => toInt(p, ['amount_minor']));
+
+  const netWorth = computeNetWorthSeries(
+    {
+      accounts,
+      transactions: allTxs,
+      assets: assetRows,
+      valuations: valRows,
+      debts: debtRows,
+      debtPayments: debtPayRows,
+    },
+    params.today,
+    6,
+  );
+
+  const paymentIds = debtPayRows
+    .map((row) => row.transaction_id)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+  return {
+    summary,
+    accounts: accountsWithBalances,
+    categories,
+    transactions,
+    futureTransactions: future,
+    paymentIds,
+    budget,
+    recurring,
+    forecast,
+    funds,
+    assets,
+    netWorth,
+    analyticsByCategory,
+    analyticsByMonth,
+  };
 }
 
 export { addMonthsToMonthStart };

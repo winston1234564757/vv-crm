@@ -87,10 +87,8 @@ export default async function LifeTodayPage() {
   const greeting = resolveKyivGreeting(kyivHour, day.body.name);
   const initialMode = resolveInitialDayMode(day.body, today);
 
-  // Unified Finance truth strictly up to today (matches /life/finance 1:1)
-  const liquidTotalMinor = ledger.accounts
-    .filter((a) => !a.archived_at)
-    .reduce((sum, a) => sum + a.balance_minor, 0);
+  // Unified Finance truth strictly up to today (matches /life/finance 1:1, including archived accounts with balance)
+  const liquidTotalMinor = ledger.accounts.reduce((sum, a) => sum + a.balance_minor, 0);
   const expenseWeekSeries = computeSevenDayExpenses(ledger.transactions, today);
   const spentTodayMinor = expenseWeekSeries[6] ?? 0;
 

@@ -17,6 +17,7 @@ import {
   updateTaskAction,
 } from '@/app/life/(app)/tasks/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { PostponementReview } from './PostponementReview';
 import {
   PRIORITY_LABELS,
@@ -62,30 +63,6 @@ export function TaskDetailDrawer({
   timezone,
   onClose,
 }: Props) {
-  const [subtaskTitle, setSubtaskTitle] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showStuck, setShowStuck] = useState(false);
-  const [quickBusy, startQuick] = useTransition();
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const [saveState, saveAction, savePending] = useActionState(
-    async (prev: ActionResult, fd: FormData) => {
-      const res = await updateTaskAction(prev, fd);
-      if (res.ok) setFeedback('Зміни збережено');
-      return res;
-    },
-    INITIAL,
-  );
-
-  const [, deleteAction, deletePending] = useActionState(
-    async (prev: ActionResult, fd: FormData) => {
-      const res = await deleteTaskAction(prev, fd);
-      if (res.ok) onClose();
-      return res;
-    },
-    INITIAL,
-  );
-
   if (!task) {
     return (
       <DrawerSheet open={false} onClose={onClose} title="">
@@ -94,14 +71,88 @@ export function TaskDetailDrawer({
     );
   }
 
+  return (
+    <DrawerSheet
+      open
+      onClose={onClose}
+      title={task.status === 'done' ? 'Виконана задача' : 'Деталі задачі'}
+      subtitle={
+        task.due_date
+          ? `Строк: ${task.due_date.split('-').reverse().join('.')}`
+          : 'Без фіксованої дати'
+      }
+    >
+      <TaskDetailDrawerBody
+        key={task.id}
+        task={task}
+        allTasks={allTasks}
+        projects={projects}
+        today={today}
+        timezone={timezone}
+        onClose={onClose}
+      />
+    </DrawerSheet>
+  );
+}
+
+function TaskDetailDrawerBody({
+  task,
+  allTasks,
+  projects,
+  today,
+  timezone,
+  onClose,
+}: Omit<Props, 'task'> & { task: LifeTaskRow }) {
+  const [subtaskTitle, setSubtaskTitle] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(
+    Boolean(
+      task.recurrence_rule ||
+        task.scheduled_start ||
+        task.scheduled_end ||
+        task.depends_on_task_id,
+    ),
+  );
+  const [showStuck, setShowStuck] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [quickBusy, startQuick] = useTransition();
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const [saveState, saveAction, savePending] = useActionState(
+    async (prev: ActionResult, fd: FormData) => {
+      const res = await updateTaskAction(prev, fd);
+      if (res.ok) {
+        setFeedback('Збережено');
+        emitLifeToast({ message: 'Зміни задачі збережено', tone: 'ok' });
+      }
+      return res;
+    },
+    INITIAL,
+  );
+
+  const [, deleteAction, deletePending] = useActionState(
+    async (prev: ActionResult, fd: FormData) => {
+      const res = await deleteTaskAction(prev, fd);
+      if (res.ok) {
+        emitLifeToast({ message: `Задачу «${task.title}» видалено`, tone: 'ok' });
+        onClose();
+      }
+      return res;
+    },
+    INITIAL,
+  );
+
   const subtasks = allTasks.filter((t) => !t.deleted_at && t.parent_task_id === task.id);
   const blockerCandidates = allTasks.filter(
-    (t) => !t.deleted_at && !t.parent_task_id && t.id !== task.id && t.status === 'todo',
+    (t) =>
+      !t.deleted_at &&
+      t.id !== task.id &&
+      ((!t.parent_task_id && t.status === 'todo') || t.id === task.depends_on_task_id),
   );
-  const activeProjects = projects.filter((p) => !p.deleted_at && !p.archived_at);
+  const selectableProjects = projects.filter(
+    (p) => !p.deleted_at && (!p.archived_at || p.id === task.project_id),
+  );
 
   function handleQuickPatch(patch: Parameters<typeof patchTaskInlineAction>[1]) {
-    if (!task) return;
     setFeedback(null);
     startQuick(async () => {
       const res = await patchTaskInlineAction(task.id, patch);
@@ -112,7 +163,7 @@ export function TaskDetailDrawer({
   function handleSubtaskKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (!task || !subtaskTitle.trim() || quickBusy) return;
+    if (!subtaskTitle.trim() || quickBusy) return;
     const nextTitle = subtaskTitle.trim();
     startQuick(async () => {
       const res = await quickCreateTaskInlineAction({
@@ -126,17 +177,7 @@ export function TaskDetailDrawer({
   }
 
   return (
-    <DrawerSheet
-      open={Boolean(task)}
-      onClose={onClose}
-      title={task.status === 'done' ? 'Виконана задача' : 'Деталі задачі'}
-      subtitle={
-        task.due_date
-          ? `Строк: ${task.due_date.split('-').reverse().join('.')}`
-          : 'Без фіксованої дати'
-      }
-    >
-      <div key={task.id} className="space-y-5">
+    <div className="space-y-5">
         {/* Top quick action bar: complete + quick dates + full-screen link */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -262,8 +303,8 @@ export function TaskDetailDrawer({
                           });
                         })
                       }
-                      aria-label={sub.status === 'done' ? 'Повернути підзадачу' : 'Завершити підзадачу'}
-                      className="shrink-0 text-[#141518]"
+                      aria-label={sub.status === 'done' ? `Повернути підзадачу ${sub.title}` : `Завершити підзадачу ${sub.title}`}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#141518] hover:bg-black/[0.04]"
                     >
                       {sub.status === 'done' ? (
                         <CheckCircle2 className="h-[18px] w-[18px] text-[#0A7A53]" aria-hidden="true" />
@@ -271,15 +312,32 @@ export function TaskDetailDrawer({
                         <Circle className="h-[18px] w-[18px] text-[var(--life-text-subtle)]" aria-hidden="true" />
                       )}
                     </button>
-                    <span
-                      className={`min-w-0 flex-1 text-[13.5px] ${
+                    <Link
+                      href={`/life/tasks/${sub.id}`}
+                      className={`min-w-0 flex-1 text-[13.5px] hover:underline ${
                         sub.status === 'done'
                           ? 'text-[var(--life-text-subtle)] line-through'
                           : 'text-[#141518]'
                       }`}
                     >
                       {sub.title}
-                    </span>
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={quickBusy}
+                      aria-label={`Видалити підзадачу ${sub.title}`}
+                      onClick={() =>
+                        startQuick(async () => {
+                          const fd = new FormData();
+                          fd.set('id', sub.id);
+                          const res = await deleteTaskAction(INITIAL, fd);
+                          if (res.ok) emitLifeToast({ message: 'Підзадачу видалено', tone: 'ok' });
+                        })
+                      }
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--life-text-subtle)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -301,7 +359,11 @@ export function TaskDetailDrawer({
         )}
 
         {/* Full editable form (including all 6 V2 columns) */}
-        <form action={saveAction} className="space-y-3.5 border-t border-[var(--life-separator)] pt-4">
+        <form
+          key={`${task.id}-${task.updated_at}`}
+          action={saveAction}
+          className="space-y-3.5 border-t border-[var(--life-separator)] pt-4"
+        >
           <input type="hidden" name="id" value={task.id} />
           <input type="hidden" name="interruptible" value={task.interruptible ? 'true' : 'false'} />
 
@@ -332,12 +394,14 @@ export function TaskDetailDrawer({
               <select
                 name="project_id"
                 defaultValue={task.project_id ?? ''}
-                className="min-h-10 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[13.5px] text-[#141518]"
+                disabled={Boolean(task.parent_task_id)}
+                className="min-h-10 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[13.5px] text-[#141518] disabled:opacity-60"
               >
                 <option value="">Без проєкту</option>
-                {activeProjects.map((p) => (
+                {selectableProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
+                    {p.archived_at ? ' (архів)' : ''}
                   </option>
                 ))}
               </select>
@@ -489,6 +553,7 @@ export function TaskDetailDrawer({
                   {blockerCandidates.map((cand) => (
                     <option key={cand.id} value={cand.id}>
                       {cand.title}
+                      {cand.status === 'done' ? ' (виконано)' : ''}
                     </option>
                   ))}
                 </select>
@@ -537,24 +602,39 @@ export function TaskDetailDrawer({
           />
         )}
 
-        <form
-          action={deleteAction}
-          onSubmit={(e) => {
-            if (!window.confirm(`Видалити задачу «${task.title}»?`)) e.preventDefault();
-          }}
-          className="border-t border-[var(--life-separator)] pt-3"
-        >
-          <input type="hidden" name="id" value={task.id} />
-          <button
-            type="submit"
-            disabled={deletePending}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-3.5 text-[12.5px] font-medium text-[var(--life-error)] hover:brightness-95"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {deletePending ? 'Видаляю…' : 'Видалити задачу'}
-          </button>
-        </form>
+        <div className="border-t border-[var(--life-separator)] pt-3">
+          {confirmDelete ? (
+            <form action={deleteAction} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={task.id} />
+              <span className="text-[12.5px] font-medium text-[var(--life-error)]">
+                Видалити задачу «{task.title}»?
+              </span>
+              <button
+                type="submit"
+                disabled={deletePending}
+                className="inline-flex min-h-9 items-center rounded-full bg-[var(--life-error)] px-3.5 text-[12.5px] font-semibold text-white"
+              >
+                {deletePending ? 'Видаляю…' : 'Так, видалити'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="inline-flex min-h-9 items-center rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12.5px] font-medium text-[#141518]"
+              >
+                Скасувати
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-3.5 text-[12.5px] font-medium text-[var(--life-error)] hover:brightness-95"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Видалити задачу
+            </button>
+          )}
+        </div>
       </div>
-    </DrawerSheet>
   );
 }

@@ -84,23 +84,27 @@ export function computeHabitsTodaySummary(
   const doneDaysByHabit = new Map<string, Set<string>>();
 
   for (const log of logs) {
-    if (log.status !== 'done') continue;
-    if (log.day < weekStart || log.day > today) continue;
+    if (!(Number(log.value) > 0)) continue;
+    if (log.logged_on < weekStart || log.logged_on > today) continue;
     let set = doneDaysByHabit.get(log.habit_id);
     if (!set) {
       set = new Set<string>();
       doneDaysByHabit.set(log.habit_id, set);
     }
-    set.add(log.day);
+    set.add(log.logged_on);
   }
 
   const items: TodayHabitItem[] = habits.map((habit) => {
     const days = doneDaysByHabit.get(habit.id);
+    const target =
+      habit.target_value !== null && habit.target_value > 0
+        ? Math.round(habit.target_value)
+        : 7;
     return {
       id: habit.id,
       title: habit.title,
       area: habit.area,
-      targetPerWeek: habit.target_per_week,
+      targetPerWeek: Math.min(7, Math.max(1, target)),
       doneToday: days?.has(today) ?? false,
       weekCount: days?.size ?? 0,
     };

@@ -20,6 +20,7 @@ type DrawerSheetProps = {
  */
 export function DrawerSheet({ open, onClose, title, subtitle, children }: DrawerSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const closingProgrammaticallyRef = useRef(false);
   const headingId = useId();
 
   useEffect(() => {
@@ -27,11 +28,19 @@ export function DrawerSheet({ open, onClose, title, subtitle, children }: Drawer
     if (!dialog) return;
 
     if (open && !dialog.open) {
+      closingProgrammaticallyRef.current = false;
       dialog.showModal();
     } else if (!open && dialog.open) {
+      closingProgrammaticallyRef.current = true;
       dialog.close();
     }
   }, [open]);
+
+  function requestClose() {
+    if (closingProgrammaticallyRef.current) return;
+    closingProgrammaticallyRef.current = true;
+    onClose();
+  }
 
   function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
     const dialog = ref.current;
@@ -43,7 +52,7 @@ export function DrawerSheet({ open, onClose, title, subtitle, children }: Drawer
       rect.left <= event.clientX &&
       event.clientX <= rect.left + rect.width;
     if (!inside) {
-      onClose();
+      requestClose();
     }
   }
 
@@ -51,10 +60,16 @@ export function DrawerSheet({ open, onClose, title, subtitle, children }: Drawer
     <dialog
       ref={ref}
       aria-labelledby={headingId}
-      onClose={onClose}
+      onClose={() => {
+        if (closingProgrammaticallyRef.current) {
+          closingProgrammaticallyRef.current = false;
+          return;
+        }
+        onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        requestClose();
       }}
       onClick={handleBackdropClick}
       className={ui.sheetDialog}
@@ -73,7 +88,7 @@ export function DrawerSheet({ open, onClose, title, subtitle, children }: Drawer
           type="button"
           aria-label="Закрити панель"
           className={ui.sheetClose}
-          onClick={onClose}
+          onClick={requestClose}
         >
           <X className="h-5 w-5" aria-hidden="true" />
         </button>

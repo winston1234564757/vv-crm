@@ -17,6 +17,7 @@ import {
 } from '@/app/life/(app)/finance/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import ui from '@/components/life/ui/ui.module.css';
 import { formatMinor } from '@/lib/life/domain/money';
 import { groupTransactionsByDay } from '@/lib/life/domain/finance-view';
@@ -68,6 +69,8 @@ export function BankingFeed({
   const [categoryFilter, setCategoryFilter] = useState(initialCategoryFilter);
   const [query, setQuery] = useState('');
   const [selectedTx, setSelectedTx] = useState<TransactionWithRunningBalance<LifeTransactionRow> | null>(null);
+  const [confirmDeleteTxId, setConfirmDeleteTxId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, startDelete] = useTransition();
 
   const paymentIdSet = useMemo(() => new Set(paymentIds), [paymentIds]);
@@ -99,19 +102,28 @@ export function BankingFeed({
   const [editState, editAction, editPending] = useActionState(
     async (prev: FinanceActionState, fd: FormData) => {
       const res = await updateTransactionAction(prev, fd);
-      if (res.ok) setSelectedTx(null);
+      if (res.ok) {
+        setSelectedTx(null);
+        emitLifeToast({ message: 'Операцію оновлено', tone: 'ok' });
+      }
       return res;
     },
     INITIAL_STATE,
   );
 
   function handleDeleteTx(id: string) {
-    if (!window.confirm('Видалити цю операцію? Залишок рахунку перерахується автоматично.')) return;
+    setDeleteError(null);
     startDelete(async () => {
       const fd = new FormData();
       fd.set('id', id);
-      await deleteTransactionAction(fd);
-      setSelectedTx(null);
+      const res = await deleteTransactionAction(fd);
+      if (res.ok) {
+        setConfirmDeleteTxId(null);
+        setSelectedTx(null);
+        emitLifeToast({ message: 'Операцію видалено · баланс перераховано', tone: 'ok' });
+      } else {
+        setDeleteError(res.error ?? 'Не вдалося видалити операцію');
+      }
     });
   }
 
@@ -336,7 +348,11 @@ export function BankingFeed({
       {/* Transaction Detail & Edit DrawerSheet */}
       <DrawerSheet
         open={Boolean(selectedTx)}
-        onClose={() => setSelectedTx(null)}
+        onClose={() => {
+          setSelectedTx(null);
+          setConfirmDeleteTxId(null);
+          setDeleteError(null);
+        }}
         title="Деталі операції"
         subtitle={
           selectedTx
@@ -349,24 +365,24 @@ export function BankingFeed({
             {paymentIdSet.has(selectedTx.id) ? (
               <div className="space-y-4">
                 <div className={`${ui.entityTile}`} style={{ '--tile-bg': '#DFD4FF' } as React.CSSProperties}>
-                  <p className="text-[13px] font-medium text-[#392D5C]">Платіж за боргом</p>
+                  <p className="text-[13px] font-medium text-[#392D5C]">Оплата по боргу</p>
                   <p className="mt-1 text-[1.5rem] font-bold tracking-[-0.03em] text-[#141518] tabular-nums">
                     {selectedTx.kind === 'income' ? '+' : '−'}
                     {formatMinor(selectedTx.amount_minor)}
                   </p>
                   <p className="mt-2 text-[13px] text-[#392D5C]">
-                    Ця операція зв’язана з боргом через `life_settle_v1`. Щоб змінити чи скасувати її, відкрий договір у розділі «Борги».
+                    Ця операція зв’язана з договором боргу. Щоб змінити чи скасувати її, відкрий договір у розділі «Борги».
                   </p>
                 </div>
                 <Link
                   href="/life/debts"
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#141518] px-5 text-sm font-medium text-[#FCFCFA]"
                 >
-                  Перейти до боргів
+                  Відкрити договір у «Боргах» →
                 </Link>
               </div>
             ) : (
-              <form action={editAction} className="space-y-4">
+              <form key={selectedTx.id} action={editAction} className="space-y-4">
                 <input type="hidden" name="id" value={selectedTx.id} />
                 <input type="hidden" name="kind" value={selectedTx.kind} />
 
@@ -434,10 +450,15 @@ export function BankingFeed({
                       className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3.5 text-[14px] text-[#141518]"
                     >
                       {categories
-                        .filter((c) => c.kind === selectedTx.kind && !c.archived_at)
+                        .filter(
+                          (c) =>
+                            c.kind === selectedTx.kind &&
+                            (!c.archived_at || c.id === selectedTx.category_id),
+                        )
                         .map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}
+                            {c.archived_at ? ' (архів)' : ''}
                           </option>
                         ))}
                     </select>
@@ -454,9 +475,9 @@ export function BankingFeed({
                   />
                 </label>
 
-                {editState.error && (
+                {(editState.error || deleteError) && (
                   <p role="alert" className="rounded-[12px] bg-[var(--life-error-tint)] px-3.5 py-2.5 text-[13px] text-[var(--life-error)]">
-                    {editState.error}
+                    {editState.error ?? deleteError}
                   </p>
                 )}
 
@@ -468,15 +489,35 @@ export function BankingFeed({
                   >
                     {editPending ? 'Зберігаю…' : 'Підтвердити зміни'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={deletePending}
-                    onClick={() => handleDeleteTx(selectedTx.id)}
-                    aria-label="Видалити операцію"
-                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--life-error-tint)] text-[var(--life-error)] hover:brightness-95"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  {confirmDeleteTxId === selectedTx.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={deletePending}
+                        onClick={() => handleDeleteTx(selectedTx.id)}
+                        className="min-h-11 rounded-full bg-[var(--life-error)] px-3.5 text-[12.5px] font-semibold text-white"
+                      >
+                        {deletePending ? '…' : 'Видалити'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTxId(null)}
+                        className="min-h-11 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12.5px] font-medium text-[#141518]"
+                      >
+                        Ні
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletePending}
+                      onClick={() => setConfirmDeleteTxId(selectedTx.id)}
+                      aria-label="Видалити операцію"
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--life-error-tint)] text-[var(--life-error)] hover:brightness-95"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </form>
             )}

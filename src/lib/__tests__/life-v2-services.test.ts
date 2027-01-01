@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { taskCreateSchema, taskUpdateSchema } from '@/lib/life/validation/tasks';
-import { mapLegacyPlanItemsToAims } from '@/lib/life/services/aims';
+import { aimCreateSchema, mapLegacyPlanItemsToAims } from '@/lib/life/services/aims';
+import { habitCreateSchema } from '@/lib/life/services/habits';
+import { taskCollectionCreateSchema } from '@/lib/life/services/task-collections';
 
 describe('V2 task validation fields', () => {
   const validId = '11111111-1111-4111-8111-111111111111';
@@ -77,16 +79,44 @@ describe('mapLegacyPlanItemsToAims fallback', () => {
     ]);
   });
 
-  it('infers distinct sphere themes and gradient presets from Ukrainian titles when legacy items lack area', () => {
+  it('infers distinct sphere themes and gradient presets from synthetic Ukrainian titles when legacy items lack area', () => {
     const { aims } = mapLegacyPlanItemsToAims('u-1', [
-      { id: 'd-debt', kind: 'dream', title: 'Закрити всі борги' },
-      { id: 'd-car', kind: 'dream', title: 'Honda' },
-      { id: 'g-income', kind: 'goal', title: '30k UAH 3 місяці поспіль' },
-      { id: 'g-body', kind: 'goal', title: 'Набрати м’язову масу й покращити тонус' },
+      { id: 'd-debt', kind: 'dream', title: 'Сформувати фінансову подушку' },
+      { id: 'd-car', kind: 'dream', title: 'Оновити авто в гаражі' },
+      { id: 'g-income', kind: 'goal', title: 'Стабільний щомісячний дохід у грн' },
+      { id: 'g-body', kind: 'goal', title: 'Повернути фізичну форму і спорт' },
     ]);
 
     expect(aims.map((a) => a.area)).toEqual(['finance', 'car', 'finance', 'health']);
     expect(aims[0].cover_preset).toBe('cobalt-depth');
     expect(aims[1].cover_preset).toBe('ocean-slate');
+  });
+
+  it('enforces live SQL CHECK constraints on aims, habits, and task collections', () => {
+    expect(aimCreateSchema.safeParse({ kind: 'goal', title: 'a'.repeat(151) }).success).toBe(false);
+    expect(aimCreateSchema.safeParse({ kind: 'goal', title: 'Тест', area: 'unknown' }).success).toBe(false);
+    expect(
+      aimCreateSchema.safeParse({ kind: 'goal', title: 'Тест', cover_url: 'javascript:alert(1)' }).success,
+    ).toBe(false);
+    expect(
+      aimCreateSchema.safeParse({
+        kind: 'goal',
+        title: 'Ціль року',
+        area: 'finance',
+        cover_url: 'https://example.com/cover.png',
+      }).success,
+    ).toBe(true);
+
+    expect(taskCollectionCreateSchema.safeParse({ name: 'a'.repeat(61), filters: {} }).success).toBe(false);
+    expect(
+      taskCollectionCreateSchema.safeParse({
+        name: 'Швидкі',
+        filters: { interruptible: true, query: 'вітрина' },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      habitCreateSchema.safeParse({ title: 'Вода 2 л', kind: 'boolean', area: 'health', target_value: 7 }).success,
+    ).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -20,11 +20,15 @@ import {
   Settings,
   SlidersHorizontal,
   Trophy,
-  UserRound,
   Wallet,
 } from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
+import type { LifeAccountRow, LifeCategoryRow } from '@/lib/life/domain/finance';
+import type { LifeProjectRow } from '@/lib/life/domain/tasks';
+import { QuickCaptureSheet } from './QuickCaptureSheet';
 import { DrawerSheet } from './ui/DrawerSheet';
+import { GlobalFocusTimer } from './ui/GlobalFocusTimer';
+import { LifeToastHost } from './ui/LifeToast';
 import rhythm from './rhythm.module.css';
 
 const PRIMARY_NAV = [
@@ -32,17 +36,16 @@ const PRIMARY_NAV = [
   { href: '/life/tasks', label: 'Задачі', short: 'Задачі', icon: ListTodo, area: 'tasks', dot: '#f97316' },
   { href: '/life/plans', label: 'Цілі й проєкти', short: 'Плани', icon: Flag, area: 'plans', dot: '#f43f5e' },
   { href: '/life/finance', label: 'Фінанси', short: 'Фінанси', icon: Wallet, area: 'finance', dot: '#2563eb' },
+  { href: '/life/debts', label: 'Борги', short: 'Борги', icon: CircleDollarSign, area: 'debts', dot: '#7c3aed' },
   { href: '/life/areas', label: 'Сфери', short: 'Сфери', icon: LayoutGrid, area: 'areas', dot: '#10b981' },
   { href: '/life/progress', label: 'Прогрес і Я', short: 'Прогрес', icon: Trophy, area: 'progress', dot: '#8b5cf6' },
 ] as const;
 
 const SECONDARY_NAV = [
-  { href: '/life/debts', label: 'Борги', icon: CircleDollarSign, area: 'debts' },
   { href: '/life/habits', label: 'Звички', icon: CalendarCheck, area: 'habits' },
   { href: '/life/inbox', label: 'Вхідні', icon: Inbox, area: 'inbox' },
   { href: '/life/notes', label: 'Нотатки', icon: NotebookPen, area: 'notes' },
   { href: '/life/analytics', label: 'Аналітика', icon: ChartNoAxesCombined, area: 'analytics' },
-  { href: '/life/me', label: 'Профіль Я', icon: UserRound, area: 'me' },
 ] as const;
 
 const ALL_NAV = [...PRIMARY_NAV, ...SECONDARY_NAV];
@@ -70,16 +73,46 @@ function subscribeShortcut(fn: () => void) {
 }
 
 type Props = {
+  ownerId: string;
+  today: string;
   email: string;
   timezone: string;
   children: React.ReactNode;
   purchases?: { href: string; label: string }[];
+  quickAccounts?: LifeAccountRow[];
+  quickCategories?: LifeCategoryRow[];
+  quickProjects?: LifeProjectRow[];
 };
 
-export function LifeShell({ email, timezone, children, purchases = [] }: Props) {
+export function LifeShell({
+  ownerId,
+  today,
+  email,
+  timezone,
+  children,
+  purchases = [],
+  quickAccounts = [],
+  quickCategories = [],
+  quickProjects = [],
+}: Props) {
   const pathname = usePathname();
-  const [sheetMode, setSheetMode] = useState<'closed' | 'quick' | 'menu'>('closed');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editingBar, setEditingBar] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickOpen(true);
+      } else if (e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setQuickOpen(true);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const stored = useSyncExternalStore(
     subscribeShortcut,
@@ -92,6 +125,7 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
   const slots =
     rawSlots.length === 5 &&
     new Set(rawSlots).size === 5 &&
+    rawSlots.includes('more') &&
     rawSlots.every((id) => MOBILE_CHOICES.some((choice) => choice.area === id))
       ? rawSlots
       : DEFAULT_MOBILE_SLOTS;
@@ -111,25 +145,18 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
   }
 
   function assignSlot(index: number, areaId: string) {
+    // Keep 'more' ("Меню") always present so the user can never lock themselves out of sections
+    if (slots[index] === 'more' && areaId !== 'more') return;
     const next = [...slots];
     const existingIdx = next.indexOf(areaId);
     if (existingIdx >= 0) next[existingIdx] = next[index];
     next[index] = areaId;
+    if (!next.includes('more')) return;
     saveSlots(next);
   }
 
   const isActive = (href: string) =>
     href === '/life' ? pathname === '/life' : pathname === href || pathname.startsWith(`${href}/`);
-
-  const quickActions: { href: string; label: string; hint: string }[] = [
-    { href: '/life/finance#expense', label: 'Витрата', hint: 'Записати чек або покупку' },
-    { href: '/life/finance#income', label: 'Дохід', hint: 'Зарахування на рахунок' },
-    { href: '/life/tasks#task-composer-title', label: 'Задача', hint: 'Додати справу з чипами' },
-    { href: '/life/plans#new-aim', label: 'Ціль або мрія', hint: 'Додати у план року' },
-    { href: '/life/inbox?add=thought', label: 'Швидка думка', hint: 'Зафіксувати у Вхідні' },
-    { href: '/life/areas?area=personal&add=diary', label: 'Запис у щоденник', hint: 'Коротка нотатка дня' },
-    ...purchases.map((p) => ({ href: p.href, label: p.label, hint: 'Швидка покупка' })),
-  ];
 
   return (
     <div className="min-h-screen bg-[var(--life-canvas-v2)] md:flex">
@@ -156,11 +183,16 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
 
         <button
           type="button"
-          onClick={() => setSheetMode('quick')}
-          className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-white px-4 text-sm font-medium text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.06),0_2px_4px_rgba(20,21,24,0.04)] transition-colors hover:bg-[var(--life-surface-hover)]"
+          onClick={() => setQuickOpen(true)}
+          className="mt-5 inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-white px-4 text-sm font-medium text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.06),0_2px_4px_rgba(20,21,24,0.04)] transition-colors hover:bg-[var(--life-surface-hover)]"
         >
-          <Plus className="h-4 w-4 text-[var(--life-text-muted)]" aria-hidden="true" />
-          Швидка дія
+          <span className="inline-flex items-center gap-2">
+            <Plus className="h-4 w-4 text-[var(--life-text-muted)]" aria-hidden="true" />
+            Швидкий запис
+          </span>
+          <kbd className="rounded-md bg-[var(--life-surface-subtle)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--life-text-muted)]">
+            ⌘K
+          </kbd>
         </button>
 
         {/* 6 Primary Sections — Obsidian Active Pill + Subtle Color Dot */}
@@ -302,7 +334,10 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
                   type="button"
                   key={item.area}
                   aria-label={item.fullLabel}
-                  onClick={() => setSheetMode(isAdd ? 'quick' : 'menu')}
+                  onClick={() => {
+                    if (isAdd) setQuickOpen(true);
+                    else setMenuOpen(true);
+                  }}
                   className="grid min-h-11 place-items-center rounded-full transition-colors"
                 >
                   {isAdd ? (
@@ -333,76 +368,73 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
           })}
         </nav>
 
-        {/* Native Top-Layer DrawerSheet for Quick Actions & Menu */}
+        {/* Instant Quick Capture Sheet (Expense / Income / Task / Thought without page teleport) */}
+        <QuickCaptureSheet
+          key={quickOpen ? 'quick-open' : 'quick-closed'}
+          open={quickOpen}
+          onClose={() => setQuickOpen(false)}
+          ownerId={ownerId}
+          today={today}
+          accounts={quickAccounts}
+          categories={quickCategories}
+          projects={quickProjects}
+          purchases={purchases}
+        />
+
+        {/* Native Top-Layer DrawerSheet for Full Menu */}
         <DrawerSheet
-          open={sheetMode !== 'closed'}
+          open={menuOpen}
           onClose={() => {
-            setSheetMode('closed');
+            setMenuOpen(false);
             setEditingBar(false);
           }}
-          title={sheetMode === 'quick' ? 'Швидка дія' : 'Усі розділи Life OS'}
-          subtitle={sheetMode === 'quick' ? 'Створити запис за секунду' : email}
+          title="Усі розділи Life OS"
+          subtitle={email}
         >
-          {sheetMode === 'quick' ? (
-            <div className="space-y-2">
-              {quickActions.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setSheetMode('closed')}
-                  className="flex min-h-[54px] items-center justify-between gap-3 rounded-2xl bg-[var(--life-surface-subtle)] px-4 py-2.5 transition-colors hover:bg-[var(--life-surface-hover)]"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#141518]">{item.label}</div>
-                    <div className="text-xs text-[var(--life-text-muted)]">{item.hint}</div>
-                  </div>
-                  <Plus className="h-4 w-4 shrink-0 text-[var(--life-text-muted)]" aria-hidden="true" />
-                </Link>
-              ))}
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-2">
+              {ALL_NAV.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    data-life-area={item.area}
+                    onClick={() => setMenuOpen(false)}
+                    className={`flex min-h-12 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                      active
+                        ? 'bg-[#141518] text-white'
+                        : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-[var(--life-surface-hover)]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
             </div>
-          ) : (
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-2">
-                {ALL_NAV.map((item) => {
-                  const Icon = item.icon;
-                  const active = isActive(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      data-life-area={item.area}
-                      onClick={() => setSheetMode('closed')}
-                      className={`flex min-h-12 items-center gap-2.5 rounded-2xl px-3.5 py-2 text-sm font-medium transition-colors ${
-                        active
-                          ? 'bg-[#141518] text-white'
-                          : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-[var(--life-surface-hover)]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </div>
 
-              <div className="border-t border-[var(--life-separator)] pt-4">
-                <button
-                  type="button"
-                  onClick={() => setEditingBar((prev) => !prev)}
-                  className="flex min-h-11 w-full items-center justify-between rounded-2xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
-                >
-                  <span className="flex items-center gap-2">
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                    Налаштувати нижню панель
-                  </span>
-                  <span className="text-xs text-[var(--life-text-muted)]">
-                    {editingBar ? 'Сховати' : 'Змінити'}
-                  </span>
-                </button>
+            <div className="border-t border-[var(--life-separator)] pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingBar((prev) => !prev)}
+                className="flex min-h-11 w-full items-center justify-between rounded-2xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
+              >
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  Налаштувати нижню панель
+                </span>
+                <span className="text-xs text-[var(--life-text-muted)]">
+                  {editingBar ? 'Сховати' : 'Змінити'}
+                </span>
+              </button>
 
-                {editingBar && (
-                  <div className="mt-3 space-y-2.5 rounded-2xl bg-[var(--life-surface-subtle)] p-3">
-                    {slots.map((slotId, index) => (
+              {editingBar && (
+                <div className="mt-3 space-y-2.5 rounded-2xl bg-[var(--life-surface-subtle)] p-3">
+                  {slots.map((slotId, index) => {
+                    const lockedMenu = slotId === 'more';
+                    return (
                       <label
                         key={index}
                         className="grid grid-cols-[5.5rem_1fr] items-center gap-2 text-xs font-medium text-[var(--life-text-muted)]"
@@ -411,50 +443,55 @@ export function LifeShell({ email, timezone, children, purchases = [] }: Props) 
                         <select
                           className={rhythm.field}
                           value={slotId}
+                          disabled={lockedMenu}
+                          title={lockedMenu ? 'Кнопка «Меню» закріплена для доступу до всіх розділів' : undefined}
                           onChange={(e) => assignSlot(index, e.target.value)}
                         >
-                          {MOBILE_CHOICES.map((choice) => (
+                          {MOBILE_CHOICES.filter((c) => lockedMenu || c.area !== 'more').map((choice) => (
                             <option key={choice.area} value={choice.area}>
                               {choice.fullLabel}
                             </option>
                           ))}
                         </select>
                       </label>
-                    ))}
-                    <button
-                      type="button"
-                      className={`${rhythm.action} w-full text-sm`}
-                      data-variant="quiet"
-                      onClick={() => saveSlots(DEFAULT_MOBILE_SLOTS)}
-                    >
-                      Скинути до стандартних
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--life-separator)] pt-3">
-                <Link
-                  href="/life/settings"
-                  onClick={() => setSheetMode('closed')}
-                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
-                >
-                  <Settings className="h-4 w-4" aria-hidden="true" />
-                  Налаштування
-                </Link>
-                <form action={logoutLifeAction}>
+                    );
+                  })}
                   <button
-                    type="submit"
-                    className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--life-error)] hover:bg-[var(--life-error-tint)]"
+                    type="button"
+                    className={`${rhythm.action} w-full text-sm`}
+                    data-variant="quiet"
+                    onClick={() => saveSlots(DEFAULT_MOBILE_SLOTS)}
                   >
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    Вийти
+                    Скинути до стандартних
                   </button>
-                </form>
-              </div>
+                </div>
+              )}
             </div>
-          )}
+
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--life-separator)] pt-3">
+              <Link
+                href="/life/settings"
+                onClick={() => setMenuOpen(false)}
+                className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[#141518] hover:bg-[var(--life-surface-subtle)]"
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                Налаштування
+              </Link>
+              <form action={logoutLifeAction}>
+                <button
+                  type="submit"
+                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--life-error)] hover:bg-[var(--life-error-tint)]"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  Вийти
+                </button>
+              </form>
+            </div>
+          </div>
         </DrawerSheet>
+
+        <GlobalFocusTimer />
+        <LifeToastHost />
       </div>
     </div>
   );

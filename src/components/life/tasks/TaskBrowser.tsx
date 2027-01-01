@@ -28,6 +28,8 @@ import {
 } from '@/app/life/(app)/tasks/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
+import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
 import { selectDayFocus } from '@/lib/life/domain/day-focus';
@@ -315,10 +317,21 @@ export function TaskBrowser({
   }
 
   function handleToggleDone(task: LifeTaskRow) {
+    const nextStatus = task.status === 'done' ? 'todo' : 'done';
     startTransition(async () => {
-      await patchTaskInlineAction(task.id, {
-        status: task.status === 'done' ? 'todo' : 'done',
+      const res = await patchTaskInlineAction(task.id, {
+        status: nextStatus,
       });
+      if (res.ok && nextStatus === 'done') {
+        emitLifeToast({
+          message: `Готово: «${task.title}»`,
+          tone: 'ok',
+          undoLabel: 'Повернути',
+          onUndo: async () => {
+            await patchTaskInlineAction(task.id, { status: 'todo' });
+          },
+        });
+      }
     });
   }
 
@@ -338,6 +351,7 @@ export function TaskBrowser({
         filters: {
           status: collectionKey === 'done' ? 'done' : 'todo',
           ...(projectFilter ? { projectId: projectFilter } : {}),
+          ...(query.trim() ? { query: query.trim() } : {}),
           ...(activeCollection?.filters ?? {}),
         },
       });
@@ -347,7 +361,7 @@ export function TaskBrowser({
       }
       setNewCollectionName('');
       setNewCollectionOpen(false);
-      setFeedback({ tone: 'positive', text: `Добірку «${name}» збережено` });
+      emitLifeToast({ message: `Добірку «${name}» збережено`, tone: 'ok' });
     });
   }
 
@@ -952,13 +966,23 @@ export function TaskBrowser({
                           {task.estimated_minutes ? `${task.estimated_minutes} хв` : ''}
                           {task.waiting_on ? ` · ${task.waiting_on}` : ''}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleInlinePatch(task.id, col.quickMove.patch)}
-                          className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-[#141518] hover:bg-[#141518] hover:text-white"
-                        >
-                          {col.quickMove.label}
-                        </button>
+                        {col.key === 'waitingBlocked' && task.depends_on_task_id && !task.waiting_on ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTaskId(task.depends_on_task_id ?? null)}
+                            className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#141518] hover:bg-[#141518] hover:text-white"
+                          >
+                            Відкрити блокер →
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleInlinePatch(task.id, col.quickMove.patch)}
+                            className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#141518] hover:bg-[#141518] hover:text-white"
+                          >
+                            {col.quickMove.label}
+                          </button>
+                        )}
                       </div>
                     </article>
                   ))}
@@ -1193,6 +1217,12 @@ export function TaskBrowser({
                         onClick={() => {
                           setFocusRemaining(mins * 60);
                           setFocusTimerEnd(Date.now() + mins * 60 * 1000);
+                          emitStartFocusTimer({
+                            title: focusResult.primary!.task.title,
+                            minutes: mins,
+                            today,
+                            taskId: focusResult.primary!.task.id,
+                          });
                         }}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/12 px-3.5 text-[13px] font-medium text-white hover:bg-white/22"
                       >

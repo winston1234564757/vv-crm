@@ -17,6 +17,7 @@ import {
   KeyRound,
   Plus,
   Repeat,
+  RotateCcw,
   Search,
   Settings2,
   Shirt,
@@ -31,11 +32,18 @@ import {
 } from 'lucide-react';
 import { categoryKey, expenseCatalog, type ExpenseOption } from '@/lib/life/domain/expense-options';
 
+type ArchivedCategoryChip = {
+  id: string;
+  name: string;
+};
+
 type Props = {
   owner: string;
   items: ExpenseOption[];
   selected: string;
   onSelect: (key: string) => void;
+  archivedCategories?: ArchivedCategoryChip[];
+  onRestoreCategory?: (id: string) => Promise<boolean>;
 };
 
 const COLLAPSED_LIMIT = 9;
@@ -81,11 +89,20 @@ function subscribe(listener: () => void) {
   return () => window.removeEventListener('storage', listener);
 }
 
-export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
+export function ExpensePicker({
+  owner,
+  items,
+  selected,
+  onSelect,
+  archivedCategories = [],
+  onRestoreCategory,
+}: Props) {
   const key = 'life.expense.options.' + owner;
   const [query, setQuery] = useState('');
   const [manage, setManage] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [local, setLocal] = useState<string>();
   const saved = useSyncExternalStore(
     subscribe,
@@ -136,6 +153,29 @@ export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
   const hasExactMatch =
     trimmedQuery.length > 0 &&
     items.some((item) => categoryKey(item.name) === categoryKey(trimmedQuery));
+  const archivedMatches = trimmedQuery.length > 0
+    ? archivedCategories.filter((cat) => categoryKey(cat.name).includes(categoryKey(trimmedQuery)))
+    : [];
+  const exactArchivedMatch = trimmedQuery.length > 0
+    ? archivedCategories.find((cat) => categoryKey(cat.name) === categoryKey(trimmedQuery))
+    : undefined;
+
+  async function handleRestore(cat: ArchivedCategoryChip) {
+    if (!onRestoreCategory || restoringId) return;
+    setRestoreError(null);
+    setRestoringId(cat.id);
+    try {
+      const ok = await onRestoreCategory(cat.id);
+      if (ok) {
+        onSelect(cat.id);
+        setQuery('');
+      } else {
+        setRestoreError('Не вдалося відновити категорію. Спробуй ще раз.');
+      }
+    } finally {
+      setRestoringId(null);
+    }
+  }
 
   // Keep the selected category visible even when collapsed to Top 9
   const showAllNow = expanded || trimmedQuery.length > 0;
@@ -266,7 +306,24 @@ export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
               );
             })}
 
-            {trimmedQuery.length > 0 && !hasExactMatch ? (
+            {archivedMatches.length > 0 && onRestoreCategory
+              ? archivedMatches.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    disabled={restoringId === cat.id}
+                    onClick={() => handleRestore(cat)}
+                    className="col-span-2 flex min-h-10 items-center justify-center gap-1.5 rounded-[12px] bg-[#C9F0C4] px-3 text-[12.5px] font-semibold text-[#141518] transition-all hover:brightness-95 disabled:opacity-60 sm:col-span-3"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {restoringId === cat.id
+                      ? `Відновлюю «${cat.name}»…`
+                      : `Відновити з архіву «${cat.name}»`}
+                  </button>
+                ))
+              : null}
+
+            {trimmedQuery.length > 0 && !hasExactMatch && !exactArchivedMatch ? (
               <button
                 type="button"
                 onClick={() => {
@@ -280,6 +337,12 @@ export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
               </button>
             ) : null}
           </div>
+
+          {restoreError ? (
+            <p role="alert" className="text-[12px] text-[var(--life-error)]">
+              {restoreError}
+            </p>
+          ) : null}
 
           {!trimmedQuery && (hiddenCount > 0 || expanded) ? (
             <button

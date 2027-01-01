@@ -1,5 +1,41 @@
 # Передача контексту · 30.12.2026
 
+## 01.01.2027 · 107 · Повний AAA-реліз Wave 1 (11 P0) + Wave 2 (AAA Polish 9.5/10) — верифікація 100% і прод-деплой
+
+За командою власника («Давай 2. Але впевнись що ти все все перевірив») повністю реалізовано, перевірено й підготовлено до викатки об’єднаний реліз **Wave 1 (усі 11 P0-блокерів аудиту)** + **Wave 2 (AAA Polish Sprint)** по всьому ядру Life OS V2 (`Сьогодні`, `Плани`, `Задачі 2.0`, `Фінанси`, `Борги`, `LifeShell`):
+
+- **Wave 1A (контракт live БД, Zod, приватність):**
+  - `habits.ts`, `task-collections.ts`, `aims.ts`, `today-view.ts` вирівняно 1:1 під реальні live SQL-колонки (`information_schema.columns` на `oihiryfvnsxdchwymbge` підтверджено); неруйнівний diff `setAimProjects`; видалено приватні ключові слова (`GPT.MD §6`).
+  - `actions.ts`, `tasks/actions.ts`, `plans/actions.ts`: `requireLifePageUser()` до `try` + `unstable_rethrow`, сувора Zod-валідація, очищення видалених `projectId` у `plan.items` перед `savePlan`, додано `undoWeeklyRhythmBlockAction` і `createQuickThoughtAction`.
+- **Wave 1B (гроші, >1000 tx, регулярні й архів категорій — TDD RED → GREEN):**
+  - `finance.ts`: пагінація >1000 рядків у `listAllTransactionsRaw`, реактивація soft-deleted регулярної транзакції без `409 CONFLICT`, дострокове проведення в межах 7 днів (`paid_on <= today`), захист від дублікатів + `409 CATEGORY_ARCHIVED` у `createCategory`, підказка «Капітал → Категорії».
+  - Виправлено подвійну кому `,,` у `MoneySplit`, вирівняно `liquidTotalMinor` на `/life` (з урахуванням архівних рахунків) і `asOfDate: today` на `/life/debts`.
+- **Wave 1C (auth-редіректи, помилки й захист форм):**
+  - Усі 10 `Promise<void>` екшенів фінансів і боргів переведено на `FinanceActionState`/`DebtActionState` з `unstable_rethrow`.
+  - `ExpensePicker` + `QuickTransactionDrawer` + `RecurringCreateForm`: 1-клік **`↺ Відновити з архіву «…»`** прямо з пошуку й банерів помилок; «Показати всі» для 7+ регулярних і «Провести сьогодні» в межах 7 днів.
+  - `key` на всіх формах (`TaskDetailDrawer`, `TaskDetailForm`, `BankingFeed`, `FinanceWorkspace`), збереження архівних FK `(архів)`, видимі мобільні `+ Позика` / `+ Додати`, закріплений слот `more`.
+- **Wave 2A (`QuickCaptureSheet`, `LifeToast`, `GlobalFocusTimer`, навігація):**
+  - Миттєвий `QuickCaptureSheet` (`Витрата | Дохід | Задача | Думка`) на `+` і `⌘K` / `Alt+N` без телепорту; наскрізний `GlobalFocusTimer` на `useSyncExternalStore`; глобальні тости `LifeToastHost` із Undo; «Борги» піднято в головну навігацію, прибрано дубль «Профіль Я».
+- **Wave 2B (Фінанси й Борги AAA + оптимізація БД):**
+  - `loadFinancePageData` (1 читання транзакцій замість 9× / 40+ запитів), `listDebtsWithPayments` (0 N+1 `getDebtDetail`), ліміт кешу погоди (50 міст) + cookie auth у `/api/life/weather`.
+  - Edit-потоки для рахунків, категорій і регулярних шаблонів; живий клієнтський слайдер + SVG-порівняння в «Мотиваторі боргів» без reload; живий `−N днів до свободи` у формі погашення; фікс «Закрити повністю» з урахуванням комісії/ручних відсотків; 0 dev-жаргону (`life_settle_v1`, `ACT/365`, `Avalanche`, `Snowball`) і 0 `window.confirm`.
+- **Wave 2C (Сьогодні 5с, Плани, Задачі, A11y й WCAG):**
+  - `TodayWorkspace`: `clamp()` сум, Вечірній підсумок угорі з 18:00, чітка мітка `Виторг CRM · 7 дн.`, `+N ще` на звичках, `−1` Undo ритму, rollback режиму, `GlobalFocusTimer` + Toast Undo.
+  - `PlansV2Workspace`: фікс 12 градієнтів мрій (`preset.gradient || theme.gradient`), «Обкладинка» замість `12 OKLCH`, свіжий lookup проєкту по ID, клік по задачі відкриває `TaskDetailDrawer`, кнопка «Додати» для мобільного inline-композера.
+  - `TaskBrowser` / `DrawerSheet` / `SegmentedControl` / `life-theme.module.css`: збереження `query` в добірках, «Відкрити блокер» vs «Зняти очікування» в Канбані, фікс подвійного `onClose`, клавіатурні стрілки `SegmentedControl`, WCAG AA `--life-text-subtle: #636872`.
+- **Підтверджена свіжа верифікація:** `vitest` (`47/47`, `269/269` PASS), `tsc --noEmit` (`exit 0`), `eslint` (`0` помилок, `0` попереджень), `impeccable --json` (`[]`), `WINDOW_CONFIRM_COUNT=0`, live Supabase schema 1:1, `npm run build` (`BUILD=0`, `72/72` маршрутів).
+- **Наступний крок:** Коміт і пуш Life OS файлів → прод-деплой на `https://mobimarket-ua.vercel.app` → перевірка логів і живих маршрутів → готовність до старту **F5 (9 AAA-сфер життя)**.
+
+## 01.01.2027 · 105 · Проведено незалежний `/multi-agent-brainstorming` аудит Life OS V2 Core (вердикт `REVISE`: 6.9/10 → план Wave 1 P0 + Wave 2 AAA)
+
+За запитом власника проведено повний послідовний аудит 4-ма реально викликаними ізольованими субагентами (`Skeptic Challenger`, `Constraint Guardian`, `User Advocate`, `Integrator Arbiter`) по всіх 5 модулях ядра V2 (`Сьогодні`, `Плани`, `Задачі 2.0`, `Фінанси`, `Борги`, `LifeShell`).
+
+- **Вердикт Арбітра:** **`REVISE`**; чесна оцінка відповідності головній AAA-ідеї (`PRODUCT.md`) — **6.9 / 10** (вітрина 1-го екрана 8/10, щоденна безшовність і Рівень 2 — 6/10).
+- **Виявлено 11 критичних P0-блокерів (Хвиля 1 — фікс негайно):** SQL↔TS розсинхрон `life_habits`/`life_habit_logs`/`life_task_collections` (500 на `/life/tasks` і приховані звички на `/life`), вічний `409` після відкату регулярного платежу, пастка архівних категорій (`Продукти` + дублі в `createCategory`), PostgREST 1000-row краш, подвійна кома `,,` у `MoneySplit` і розбіжність балансу на `/life` й `/life/debts`, `requireLifePageUser()` у `try/catch`, відсутня Zod-валідація V2 actions, приватні маркери в `aims.ts`/тесті, мобільні тупики (`+ Позика`, `+ Мрія`, видалення `more`), uncontrolled `defaultValue` затирання, uncaught `Promise<void>` actions.
+- **Сформовано Хвилю 2 (P1 AAA Polish Sprint до 9.5/10 перед F5):** `QuickCaptureSheet` на `+`, sticky CTA, зачистка дев-жаргону (`life_settle_v1`, `ACT/365`, `Avalanche/Snowball`, `12 OKLCH`), підняття «Боргів» у головну навігацію, глобальний таймер, Toast Undo замість `window.confirm()`, оптимізація 40+ запитів на `/life/finance` і N+1 на `/life/debts`, Edit-потоки й autosave, WCAG контраст `#636872`.
+- **Повний звіт і Decision Log:** збережено в артефакті `multi-agent-audit-v2.md`.
+- **Наступний крок:** За підтвердженням власника негайно виконуємо **Хвилю 1 (усі P0-блокери + TDD + викатка на прод)**, а далі **Хвилю 2 (доводка ядра до 9.5/10)** перед стартом F5.
+
 ## 01.01.2027 · 104 · Редизайн вибору категорій (`ExpensePicker`: 3-кол. сітка з іконками без скролу, DrawerSheet 560px) + відновлення архівних категорій
 
 За фідбеком власника з прода прибрано незручний вкладений скрол у виборі категорій витрат і розширено бічну панель `DrawerSheet`:

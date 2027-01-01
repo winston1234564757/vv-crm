@@ -1,7 +1,12 @@
 'use client';
 
 import { useActionState, useMemo, useRef, useState } from 'react';
-import { createTransactionAction, type FinanceActionState } from '@/app/life/(app)/finance/actions';
+import Link from 'next/link';
+import {
+  archiveCategoryAction,
+  createTransactionAction,
+  type FinanceActionState,
+} from '@/app/life/(app)/finance/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import { ExpensePicker, expenseId } from './ExpensePicker';
@@ -56,7 +61,22 @@ export function QuickTransactionDrawer({
     () => expenseOptions(categories, transactions.map((t) => t.category_id)),
     [categories, transactions],
   );
+  const archivedExpCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.kind === 'expense' && Boolean(c.archived_at) && !c.is_system)
+        .map((c) => ({ id: c.id, name: c.name })),
+    [categories],
+  );
   const incItems = useMemo(() => incomeOptions(categories), [categories]);
+
+  async function restoreCategory(id: string): Promise<boolean> {
+    const fd = new FormData();
+    fd.set('id', id);
+    fd.set('archived', 'false');
+    const res = await archiveCategoryAction(fd);
+    return Boolean(res.ok);
+  }
 
   const [selectedExp, setSelectedExp] = useState(() => (expItems[0] ? expenseId(expItems[0]) : ''));
   const [selectedInc, setSelectedInc] = useState(() => (incItems[0] ? expenseId(incItems[0]) : ''));
@@ -259,6 +279,8 @@ export function QuickTransactionDrawer({
               owner={ownerId}
               items={expItems}
               selected={selectedExp}
+              archivedCategories={archivedExpCategories}
+              onRestoreCategory={restoreCategory}
               onSelect={(k) => {
                 setSelectedExp(k);
                 newCategoryIdRef.current = '';
@@ -353,24 +375,51 @@ export function QuickTransactionDrawer({
           )}
 
           {state.error && (
-            <p role="alert" className="rounded-[12px] bg-[var(--life-error-tint)] px-3.5 py-2.5 text-[13px] text-[var(--life-error)]">
-              {state.error}
-            </p>
+            <div role="alert" className="space-y-2 rounded-[12px] bg-[var(--life-error-tint)] px-3.5 py-2.5 text-[13px] text-[var(--life-error)]">
+              <p>{state.error}</p>
+              {state.archivedCategoryId ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await restoreCategory(state.archivedCategoryId!);
+                    if (ok && kind === 'expense') {
+                      setSelectedExp(state.archivedCategoryId!);
+                    } else if (ok && kind === 'income') {
+                      setSelectedInc(state.archivedCategoryId!);
+                    }
+                  }}
+                  className="inline-flex min-h-8 items-center rounded-full bg-white px-3 text-[12px] font-semibold text-[#141518]"
+                >
+                  ↺ Відновити категорію зараз
+                </button>
+              ) : null}
+            </div>
           )}
 
-          <button
-            type="submit"
-            disabled={pending || !amountMinor || amountMinor <= 0 || Boolean(transferSameAccount)}
-            className="min-h-12 w-full rounded-full bg-[#141518] px-5 text-[14.5px] font-semibold text-[#FCFCFA] shadow-[0_8px_20px_-8px_rgba(20,21,24,0.45)] transition-colors hover:bg-[#23252a] disabled:opacity-45"
-          >
-            {pending
-              ? 'Записую…'
-              : kind === 'expense'
-                ? `Підтвердити витрату${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`
-                : kind === 'income'
-                  ? `Підтвердити дохід${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`
-                  : `Підтвердити переказ${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`}
-          </button>
+          <div className="sticky bottom-0 -mx-1 space-y-2 bg-white/95 px-1 pt-2.5 pb-1 backdrop-blur-sm">
+            <button
+              type="submit"
+              disabled={pending || !amountMinor || amountMinor <= 0 || Boolean(transferSameAccount)}
+              className="min-h-12 w-full rounded-full bg-[#141518] px-5 text-[14.5px] font-semibold text-[#FCFCFA] shadow-[0_8px_20px_-8px_rgba(20,21,24,0.45)] transition-colors hover:bg-[#23252a] disabled:opacity-45"
+            >
+              {pending
+                ? 'Записую…'
+                : kind === 'expense'
+                  ? `Підтвердити витрату${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`
+                  : kind === 'income'
+                    ? `Підтвердити дохід${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`
+                    : `Підтвердити переказ${amountMinor ? ` · ${formatMinor(amountMinor)}` : ''}`}
+            </button>
+            <div className="flex justify-center">
+              <Link
+                href="/life/debts"
+                onClick={onClose}
+                className="text-[12px] font-medium text-[var(--life-text-muted)] transition-colors hover:text-[#141518]"
+              >
+                Потрібно погасити борг? Відкрити «Борги» →
+              </Link>
+            </div>
+          </div>
         </form>
       )}
     </DrawerSheet>

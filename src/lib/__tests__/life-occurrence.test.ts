@@ -1,6 +1,9 @@
 import {it,expect} from 'vitest';
 import {occurrenceId} from '../life/services/occurrence';
-import {confirmRecurringOccurrence} from '../life/services/finance';
+import {
+  confirmRecurringOccurrence,
+  revertPrematureRecurringTransaction,
+} from '../life/services/finance';
 import type {LifeSupabase} from '../life/supabase/server';
 
 const owner=crypto.randomUUID();
@@ -40,10 +43,27 @@ function setup(){
         }
         return {data:row?{...row}:null,error:null};
       },
+      then(resolve:(val:{data:Row[]|null;error:unknown})=>void){
+        const list=rows[table];
+        const matched=list.filter(r=>Object.keys(where).every(key=>r[key]===where[key]));
+        if(edit){
+          for(const row of matched) Object.assign(row,edit);
+        }
+        resolve({data:matched,error:null});
+      },
     };
     return builder;
   }} as unknown as LifeSupabase;
-  return {rows,interrupt:()=>{fail=true;},confirm:(date=due,uid=owner)=>confirmRecurringOccurrence(db,uid,id,{occurrence_date:date})};
+  return {
+    db,
+    rows,
+    interrupt:()=>{fail=true;},
+    confirm:(
+      date=due,
+      uid=owner,
+      extra?:{paid_on?:string;today?:string},
+    )=>confirmRecurringOccurrence(db,uid,id,{occurrence_date:date,...extra}),
+  };
 }
 
 it('gives both clients one key per schedule date',()=>{
@@ -75,4 +95,41 @@ it('blocks another owner and an invalid occurrence',async()=>{
   await expect(confirm(due,crypto.randomUUID())).rejects.toMatchObject({status:404});
   await expect(confirm('2027-01-30')).rejects.toMatchObject({status:409});
   expect(rows.life_transactions).toHaveLength(0);
+});
+
+it('reactivates a reverted premature occurrence on later confirmation without 409 conflict',async()=>{
+  const {db,rows,confirm}=setup();
+  await confirm(due);
+  expect(rows.life_recurring[0].next_occurrence).toBe('2027-02-28');
+  const txId=String(rows.life_transactions[0].id);
+
+  await revertPrematureRecurringTransaction(db,owner,txId,'2027-01-10');
+  expect(rows.life_transactions[0].deleted_at).not.toBeNull();
+  expect(rows.life_recurring[0].next_occurrence).toBe(due);
+
+  const reconfirmed=await confirm(due);
+  expect(reconfirmed.already_confirmed).toBe(false);
+  expect(rows.life_transactions).toHaveLength(1);
+  expect(rows.life_transactions[0].deleted_at).toBeNull();
+  expect(rows.life_recurring[0].next_occurrence).toBe('2027-02-28');
+});
+
+it('allows early confirmation within 7 days posted on paid_on <= today and blocks >7 days or future paid_on',async()=>{
+  const {rows,confirm}=setup();
+  // > 7 days ahead -> blocked
+  await expect(confirm(due,owner,{paid_on:'2027-01-20',today:'2027-01-20'})).rejects.toMatchObject({status:400});
+  // paid_on > today -> blocked
+  await expect(confirm(due,owner,{paid_on:'2027-01-31',today:'2027-01-26'})).rejects.toMatchObject({status:400});
+  expect(rows.life_transactions).toHaveLength(0);
+
+  // Within 7 days, posted on today -> succeeds with occurred_on = today and advances next_occurrence
+  const early=await confirm(due,owner,{paid_on:'2027-01-26',today:'2027-01-26'});
+  expect(early.already_confirmed).toBe(false);
+  expect(early.transaction.occurred_on).toBe('2027-01-26');
+  expect(rows.life_recurring[0].next_occurrence).toBe('2027-02-28');
+
+  // Idempotent retry on same occurrence returns already_confirmed
+  const retry=await confirm(due,owner,{paid_on:'2027-01-26',today:'2027-01-26'});
+  expect(retry.already_confirmed).toBe(true);
+  expect(rows.life_transactions).toHaveLength(1);
 });

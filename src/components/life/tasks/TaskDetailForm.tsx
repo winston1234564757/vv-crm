@@ -25,6 +25,7 @@ import {
   RECURRENCE_LABELS,
   type ActionResult,
 } from '@/components/life/tasks/types';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import ui from '@/components/life/ui/ui.module.css';
 import { utcIsoToZonedLocalInput } from '@/lib/life/domain/dates';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
@@ -65,6 +66,7 @@ export function TaskDetailForm({
   const router = useRouter();
   const [quickBusy, startQuick] = useTransition();
   const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(
     Boolean(
@@ -89,6 +91,7 @@ export function TaskDetailForm({
     async (prev: ActionResult, formData: FormData) => {
       const res = await deleteTaskAction(prev, formData);
       if (res.ok) {
+        emitLifeToast({ message: `Задачу «${task.title}» видалено`, tone: 'ok' });
         router.push('/life/tasks');
       }
       return res;
@@ -167,24 +170,34 @@ export function TaskDetailForm({
             </button>
           </div>
 
-          <form
-            action={deleteAction}
-            onSubmit={(e) => {
-              if (!window.confirm(`Видалити задачу «${task.title}» та її підзадачі?`)) {
-                e.preventDefault();
-              }
-            }}
-          >
-            <input type="hidden" name="id" value={task.id} />
+          {confirmDelete ? (
+            <form action={deleteAction} className="flex items-center gap-1.5">
+              <input type="hidden" name="id" value={task.id} />
+              <button
+                type="submit"
+                disabled={deletePending}
+                className="inline-flex min-h-9 items-center rounded-full bg-[var(--life-error)] px-3.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+              >
+                {deletePending ? 'Видаляю…' : 'Так, видалити'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="inline-flex min-h-9 items-center rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12.5px] font-medium text-[#141518]"
+              >
+                Ні
+              </button>
+            </form>
+          ) : (
             <button
-              type="submit"
-              disabled={deletePending}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-3.5 text-[12.5px] font-medium text-[var(--life-error)] hover:brightness-95 disabled:opacity-50"
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-3.5 text-[12.5px] font-medium text-[var(--life-error)] hover:brightness-95"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              {deletePending ? 'Видаляю…' : 'Видалити'}
+              Видалити
             </button>
-          </form>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--life-separator)] pt-3">
@@ -263,6 +276,7 @@ export function TaskDetailForm({
 
       {/* Main Craft edit form */}
       <form
+        key={`${task.id}-${task.updated_at}`}
         action={async (formData) => {
           setSavedFlag(false);
           await formAction(formData);

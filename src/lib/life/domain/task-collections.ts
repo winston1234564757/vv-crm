@@ -14,6 +14,7 @@ export type TaskCollectionFilter = {
   maxEnergy?: 1 | 2 | 3;
   minPriority?: 0 | 1 | 2 | 3;
   dueBucket?: DueBucketFilter;
+  query?: string;
 };
 
 export type SmartTaskCollection = {
@@ -159,6 +160,12 @@ export function filterTasksByCollection(
 
     if (filter.dueBucket !== undefined && !matchesDueBucket(task, filter.dueBucket, context.today)) {
       return false;
+    }
+
+    const normalizedQuery = filter.query?.trim().toLowerCase();
+    if (normalizedQuery) {
+      const haystack = `${task.title} ${task.notes ?? ''}`.toLowerCase();
+      if (!haystack.includes(normalizedQuery)) return false;
     }
 
     return true;

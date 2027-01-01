@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
 import { ZodError } from 'zod';
 import type { ActionResult } from '@/components/life/tasks/types';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
@@ -29,7 +30,12 @@ import {
   deleteTaskCollection,
 } from '@/lib/life/services/task-collections';
 import type { TaskCollectionFilter } from '@/lib/life/domain/task-collections';
-import { idSchema, taskStatusSchema } from '@/lib/life/validation/tasks';
+import {
+  idSchema,
+  taskCreateSchema,
+  taskStatusSchema,
+  taskUpdateSchema,
+} from '@/lib/life/validation/tasks';
 import { projectTemplate, projectPassportSchema } from '@/lib/life/domain/project-passport';
 
 const VALIDATION_ERROR_MESSAGE = 'Перевірте заповнені поля';
@@ -69,6 +75,7 @@ function mapFieldErrors(fieldErrors: Record<string, string>): Record<string, str
 }
 
 function toActionResult(error: unknown): ActionResult {
+  unstable_rethrow(error);
   if (error instanceof LifeApiError) {
     return {
       ok: false,
@@ -443,13 +450,11 @@ export async function quickCreateTaskInlineAction(input: {
   interruptible?: boolean;
   area?: string | null;
 }): Promise<{ ok: boolean; taskId?: string; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
-    const title = input.title.trim();
-    if (!title) return { ok: false, error: 'Вкажіть назву задачі' };
-    const { task } = await createTask(supabase, user.id, {
+    const validated = taskCreateSchema.parse({
       id: crypto.randomUUID(),
-      title,
+      title: input.title,
       due_date: input.dueDate ?? null,
       project_id: input.projectId ?? null,
       parent_task_id: input.parentTaskId ?? null,
@@ -458,6 +463,7 @@ export async function quickCreateTaskInlineAction(input: {
       interruptible: Boolean(input.interruptible),
       area: input.area ?? null,
     });
+    const { task } = await createTask(supabase, user.id, validated);
     revalidateTaskPaths(task.id);
     return { ok: true, taskId: task.id };
   } catch (error) {
@@ -471,11 +477,12 @@ export async function patchTaskInlineAction(
   id: string,
   patch: Partial<TaskUpdateInput>,
 ): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const validId = parseUuid(id);
     if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
-    await updateTask(supabase, user.id, validId, patch);
+    const validatedPatch = taskUpdateSchema.parse(patch);
+    await updateTask(supabase, user.id, validId, validatedPatch);
     revalidateTaskPaths(validId);
     return { ok: true };
   } catch (error) {
@@ -489,8 +496,8 @@ export async function saveTaskCollectionAction(input: {
   name: string;
   filters: TaskCollectionFilter;
 }): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     await createTaskCollection(supabase, user.id, {
       name: input.name,
       filters: input.filters,
@@ -504,8 +511,8 @@ export async function saveTaskCollectionAction(input: {
 }
 
 export async function deleteTaskCollectionAction(id: string): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const validId = parseUuid(id);
     if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
     await deleteTaskCollection(supabase, user.id, validId);

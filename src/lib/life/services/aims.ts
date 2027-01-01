@@ -17,17 +17,36 @@ const AIM_COLUMNS =
 const uuidSchema = z.uuid({ error: 'Некоректний ідентифікатор' });
 const isoDateSchema = z.string().refine(isValidIsoDate, 'Очікується дата YYYY-MM-DD');
 
+const AIM_AREA_ENUM = z.enum([
+  'personal',
+  'money',
+  'finance',
+  'shop',
+  'health',
+  'kitchen',
+  'car',
+  'home',
+  'people',
+  'growth',
+]);
+
 export const aimCreateSchema = z.object({
   id: uuidSchema.optional(),
   kind: z.enum(['dream', 'goal']),
   parent_id: uuidSchema.nullable().optional(),
-  title: z.string().trim().min(1, 'Вкажіть назву').max(180, 'Назва задовга'),
+  title: z.string().trim().min(1, 'Вкажіть назву').max(150, 'Назва до 150 символів'),
   description: z.string().max(2000).optional(),
   motivation: z.string().max(2000).optional(),
-  area: z.string().trim().min(1).max(32).optional(),
+  area: AIM_AREA_ENUM.optional(),
   horizon_years: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(10)]).nullable().optional(),
   cover_preset: z.string().trim().min(1).max(40).optional(),
-  cover_url: z.string().max(500).nullable().optional(),
+  cover_url: z
+    .string()
+    .trim()
+    .max(800)
+    .refine((val) => /^https?:\/\//i.test(val), 'Посилання має починатися з http:// або https://')
+    .nullable()
+    .optional(),
   target_date: isoDateSchema.nullable().optional(),
   target_value: z.number().nonnegative().nullable().optional(),
   current_value: z.number().nonnegative().optional(),
@@ -275,31 +294,42 @@ export async function setAimProjects(
   aimId: string,
   projectIds: readonly string[],
 ): Promise<AimProjectLink[]> {
+  const validAimId = uuidSchema.parse(aimId);
   const uniqueIds = [...new Set(projectIds.map((pid) => uuidSchema.parse(pid)))];
+  const desiredSet = new Set(uniqueIds);
 
-  const delRes = await supabase
+  const curRes = await supabase
     .from('life_aim_projects')
-    .delete()
+    .select('aim_id, project_id')
     .eq('user_id', userId)
-    .eq('aim_id', aimId);
+    .eq('aim_id', validAimId);
 
-  if (isMissingTableError(delRes.error)) {
+  if (isMissingTableError(curRes.error)) {
     throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію Life OS V2 для звʼязків цілей', 503);
   }
-  if (delRes.error) throw delRes.error;
+  if (curRes.error) throw curRes.error;
 
-  if (uniqueIds.length === 0) return [];
+  const existingIds = new Set(((curRes.data ?? []) as AimProjectLink[]).map((r) => r.project_id));
+  const toInsert = uniqueIds.filter((pid) => !existingIds.has(pid));
+  const toDelete = [...existingIds].filter((pid) => !desiredSet.has(pid));
 
-  const rows = uniqueIds.map((project_id) => ({
-    user_id: userId,
-    aim_id: aimId,
-    project_id,
-  }));
-  const insRes = await supabase
-    .from('life_aim_projects')
-    .insert(rows)
-    .select('aim_id, project_id');
+  // Insert missing links first so a failed FK insert never wipes existing links.
+  if (toInsert.length > 0) {
+    const insRes = await supabase
+      .from('life_aim_projects')
+      .insert(toInsert.map((project_id) => ({ user_id: userId, aim_id: validAimId, project_id })));
+    if (insRes.error) throw insRes.error;
+  }
 
-  if (insRes.error) throw insRes.error;
-  return (insRes.data ?? []) as AimProjectLink[];
+  if (toDelete.length > 0) {
+    const delRes = await supabase
+      .from('life_aim_projects')
+      .delete()
+      .eq('user_id', userId)
+      .eq('aim_id', validAimId)
+      .in('project_id', toDelete);
+    if (delRes.error) throw delRes.error;
+  }
+
+  return uniqueIds.map((project_id) => ({ aim_id: validAimId, project_id }));
 }

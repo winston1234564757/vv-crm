@@ -33,22 +33,22 @@ describe('today-view domain helpers', () => {
     ]);
   });
 
-  it('summarizes V2 habits for today and last 7 days without duplicates', () => {
+  it('summarizes V2 habits for today and last 7 days using live SQL logged_on/value columns', () => {
     const habits = [
-      { id: 'h1', title: 'Зарядка', area: 'health', target_per_week: 5, type: 'build' },
-      { id: 'h2', title: 'Читання', area: 'growth', target_per_week: 7, type: 'build' },
+      { id: 'h1', title: 'Зарядка', area: 'health', kind: 'boolean', target_value: 5 },
+      { id: 'h2', title: 'Читання', area: 'growth', kind: 'boolean', target_value: null },
     ] as unknown as LifeHabitRow[];
     const logs = [
-      { habit_id: 'h1', day: '2027-01-01', status: 'done' },
-      { habit_id: 'h1', day: '2026-12-31', status: 'done' },
-      { habit_id: 'h2', day: '2027-01-01', status: 'skipped' },
+      { id: 'l1', habit_id: 'h1', logged_on: '2027-01-01', value: 1 },
+      { id: 'l2', habit_id: 'h1', logged_on: '2026-12-31', value: 1 },
+      { id: 'l3', habit_id: 'h2', logged_on: '2027-01-01', value: 0 },
     ] as unknown as LifeHabitLogRow[];
 
     const summary = computeHabitsTodaySummary(habits, logs, '2027-01-01');
     expect(summary.total).toBe(2);
     expect(summary.doneToday).toBe(1);
-    expect(summary.items[0]).toMatchObject({ id: 'h1', doneToday: true, weekCount: 2 });
-    expect(summary.items[1]).toMatchObject({ id: 'h2', doneToday: false, weekCount: 0 });
+    expect(summary.items[0]).toMatchObject({ id: 'h1', doneToday: true, weekCount: 2, targetPerWeek: 5 });
+    expect(summary.items[1]).toMatchObject({ id: 'h2', doneToday: false, weekCount: 0, targetPerWeek: 7 });
   });
 
   it('summarizes open owe debts accurately in integer minor units', () => {

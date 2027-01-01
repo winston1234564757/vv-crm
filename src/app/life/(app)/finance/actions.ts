@@ -1,11 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
 import { ZodError } from 'zod';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import { parseMoneyToMinor } from '@/lib/life/domain/money';
+import { addDaysIso } from '@/lib/life/domain/recurrence';
 import { reconcileCash } from '@/lib/life/services/reconciliation';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import {
@@ -27,24 +29,34 @@ import {
   revertPrematureRecurringTransaction,
   updateAccount,
   updateCategory,
+  updateRecurring,
   updateTransaction,
   upsertBudget,
 } from '@/lib/life/services/finance';
 import {
   accountCreateSchema,
+  accountUpdateSchema,
   assetCreateSchema,
   assetValuationCreateSchema,
   budgetUpsertSchema,
   categoryCreateSchema,
+  categoryUpdateSchema,
   fundContributionCreateSchema,
   recurringCreateSchema,
+  recurringUpdateSchema,
   sinkingFundCreateSchema,
   transactionCreateSchema,
   transactionUpdateSchema,
   uuidSchema,
 } from '@/lib/life/validation/finance';
 
-export type FinanceActionState = { ok?: boolean; error?: string; message?: string; code?: string };
+export type FinanceActionState = {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+  code?: string;
+  archivedCategoryId?: string;
+};
 
 function str(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -52,8 +64,16 @@ function str(fd: FormData, key: string): string {
 }
 
 function handleError(error: unknown): FinanceActionState {
+  unstable_rethrow(error);
   if (error instanceof LifeApiError) {
-    return { ok: false, error: error.message, code: error.code };
+    return {
+      ok: false,
+      error: error.message,
+      code: error.code,
+      ...(error.fieldErrors?.category_id
+        ? { archivedCategoryId: error.fieldErrors.category_id }
+        : {}),
+    };
   }
   if (error instanceof ZodError) {
     const first = Object.values(zodFieldErrors(error))[0];
@@ -74,8 +94,8 @@ function revalidateFinance() {
 }
 
 export async function createAccountAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const rawOpening = str(fd, 'opening_balance') || '0';
     const isNeg = rawOpening.startsWith('-');
     const parsedAbs = parseMoneyToMinor(isNeg ? rawOpening.slice(1) : rawOpening);
@@ -94,28 +114,33 @@ export async function createAccountAction(_prev: FinanceActionState, fd: FormDat
   }
 }
 
-export async function archiveAccountAction(fd: FormData): Promise<void> {
+export async function archiveAccountAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  const id = uuidSchema.parse(str(fd, 'id'));
-  const archived = str(fd, 'archived') === 'true';
-  await updateAccount(supabase, user.id, id, { archived });
-  revalidateFinance();
+  try {
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const archived = str(fd, 'archived') === 'true';
+    await updateAccount(supabase, user.id, id, { archived });
+    revalidateFinance();
+    return { ok: true, message: archived ? 'Рахунок перенесено в архів' : 'Рахунок відновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function deleteAccountAction(fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     await deleteAccount(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
     revalidateFinance();
-    return { ok: true };
+    return { ok: true, message: 'Рахунок видалено' };
   } catch (e) {
     return handleError(e);
   }
 }
 
 export async function createCategoryAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const input = categoryCreateSchema.parse({
       id: str(fd, 'id') || crypto.randomUUID(),
       name: str(fd, 'name'),
@@ -129,28 +154,33 @@ export async function createCategoryAction(_prev: FinanceActionState, fd: FormDa
   }
 }
 
-export async function archiveCategoryAction(fd: FormData): Promise<void> {
+export async function archiveCategoryAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  const id = uuidSchema.parse(str(fd, 'id'));
-  const archived = str(fd, 'archived') === 'true';
-  await updateCategory(supabase, user.id, id, { archived });
-  revalidateFinance();
+  try {
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const archived = str(fd, 'archived') === 'true';
+    await updateCategory(supabase, user.id, id, { archived });
+    revalidateFinance();
+    return { ok: true, message: archived ? 'Категорію перенесено в архів' : 'Категорію відновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function deleteCategoryAction(fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     await deleteCategory(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
     revalidateFinance();
-    return { ok: true };
+    return { ok: true, message: 'Категорію видалено' };
   } catch (e) {
     return handleError(e);
   }
 }
 
 export async function createTransactionAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
     if (amountMinor === null || amountMinor <= 0) {
       return { ok: false, error: 'Вкажіть коректну суму (> 0)' };
@@ -169,7 +199,8 @@ export async function createTransactionAction(_prev: FinanceActionState, fd: For
     const categoryName = str(fd, 'new_category');
     if (categoryName && input.kind !== 'transfer') {
       const category = categoryCreateSchema.parse({ id: input.category_id, name: categoryName, kind: input.kind });
-      await createCategory(supabase, user.id, category);
+      const { category: savedCategory } = await createCategory(supabase, user.id, category);
+      input.category_id = savedCategory.id;
     }
     await createTransaction(supabase, user.id, input);
     if (input.kind === 'expense') revalidateExpenseViews();
@@ -180,16 +211,21 @@ export async function createTransactionAction(_prev: FinanceActionState, fd: For
   }
 }
 
-export async function deleteTransactionAction(fd: FormData): Promise<void> {
+export async function deleteTransactionAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteTransaction(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateExpenseViews();
-  revalidateFinance();
+  try {
+    await deleteTransaction(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateExpenseViews();
+    revalidateFinance();
+    return { ok: true, message: 'Операцію видалено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function updateTransactionAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const id = uuidSchema.parse(str(fd, 'id'));
     const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
     if (amountMinor === null || amountMinor <= 0) {
@@ -216,11 +252,11 @@ export async function updateTransactionAction(_prev: FinanceActionState, fd: For
 
 /** Q&A 19.3 and 28.9.11. Server locks and verifies the quoted balance. */
 export async function reconcileAccountBalanceAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { supabase } = await requireLifePageUser();
   try {
-    const {supabase}=await requireLifePageUser();
     const actual=parseMoneyToMinor(str(fd,'actual_balance'));
     const quote=str(fd,'quoted_minor');
-    if(actual===null || !/^-?\d+$/.test(quote)) return {error:'Перевір фактичний і обліковий залишки.'};
+    if(actual===null || !/^-?\d+$/.test(quote)) return {ok:false,error:'Перевір фактичний і обліковий залишки.'};
     const result=await reconcileCash(supabase,{
       id:str(fd,'id'),account_id:str(fd,'account_id'),quoted_minor:Number(quote),
       actual_minor:actual,confirmed:str(fd,'confirmed')==='yes',
@@ -232,8 +268,8 @@ export async function reconcileAccountBalanceAction(_prev: FinanceActionState, f
 }
 
 export async function upsertBudgetAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const plannedMinor = parseMoneyToMinor(str(fd, 'planned') || '0');
     if (plannedMinor === null) return { ok: false, error: 'Некоректна сума плану' };
     const input = budgetUpsertSchema.parse({
@@ -250,8 +286,8 @@ export async function upsertBudgetAction(_prev: FinanceActionState, fd: FormData
 }
 
 export async function createRecurringAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
     if (amountMinor === null || amountMinor <= 0) return { ok: false, error: 'Вкажіть коректну суму' };
     const input = recurringCreateSchema.parse({
@@ -278,44 +314,71 @@ export async function createRecurringAction(_prev: FinanceActionState, fd: FormD
   }
 }
 
-export async function confirmRecurringAction(fd: FormData): Promise<void> {
+export async function confirmRecurringAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  const { settings } = await getOrCreateSettings(supabase, user.id);
-  const today = dateInTimeZone(settings.timezone);
-  const recurringId = uuidSchema.parse(str(fd, 'recurring_id'));
-  const occurrenceDate = str(fd, 'occurrence_date');
-  if (occurrenceDate > today) {
-    throw new LifeApiError(
-      'FUTURE_OCCURRENCE',
-      'Ця дата ще не настала — регулярний платіж проводиться в день оплати або пізніше.',
-      400,
-    );
+  try {
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const today = dateInTimeZone(settings.timezone);
+    const recurringId = uuidSchema.parse(str(fd, 'recurring_id'));
+    const occurrenceDate = str(fd, 'occurrence_date');
+    const earlyToday = str(fd, 'early_today') === 'true';
+
+    if (occurrenceDate > today) {
+      if (!earlyToday || occurrenceDate > addDaysIso(today, 7)) {
+        return {
+          ok: false,
+          code: 'FUTURE_OCCURRENCE',
+          error: 'Достроково можна провести платіж не раніше ніж за 7 днів до дати (з датою сьогодні).',
+        };
+      }
+      await confirmRecurringOccurrence(supabase, user.id, recurringId, {
+        occurrence_date: occurrenceDate,
+        paid_on: today,
+        today,
+      });
+      revalidateFinance();
+      return { ok: true, message: 'Платіж проведено сьогодні' };
+    }
+
+    await confirmRecurringOccurrence(supabase, user.id, recurringId, {
+      occurrence_date: occurrenceDate,
+    });
+    revalidateFinance();
+    return { ok: true, message: 'Регулярний платіж проведено' };
+  } catch (e) {
+    return handleError(e);
   }
-  await confirmRecurringOccurrence(supabase, user.id, recurringId, {
-    occurrence_date: occurrenceDate,
-  });
-  revalidateFinance();
 }
 
-export async function revertPrematureTxAction(fd: FormData): Promise<void> {
+export async function revertPrematureTxAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  const { settings } = await getOrCreateSettings(supabase, user.id);
-  const today = dateInTimeZone(settings.timezone);
-  const txId = uuidSchema.parse(str(fd, 'id'));
-  await revertPrematureRecurringTransaction(supabase, user.id, txId, today);
-  revalidateExpenseViews();
-  revalidateFinance();
+  try {
+    const { settings } = await getOrCreateSettings(supabase, user.id);
+    const today = dateInTimeZone(settings.timezone);
+    const txId = uuidSchema.parse(str(fd, 'id'));
+    await revertPrematureRecurringTransaction(supabase, user.id, txId, today);
+    revalidateExpenseViews();
+    revalidateFinance();
+    return { ok: true, message: 'Операцію повернуто в заплановані' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
-export async function deleteRecurringAction(fd: FormData): Promise<void> {
+export async function deleteRecurringAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteRecurring(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateFinance();
+  try {
+    await deleteRecurring(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateFinance();
+    return { ok: true, message: 'Регулярний шаблон видалено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function createSinkingFundAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const targetMinor = parseMoneyToMinor(str(fd, 'target'));
     if (targetMinor === null || targetMinor <= 0) return { ok: false, error: 'Вкажіть цільову суму' };
     const input = sinkingFundCreateSchema.parse({
@@ -326,15 +389,15 @@ export async function createSinkingFundAction(_prev: FinanceActionState, fd: For
     });
     await createSinkingFund(supabase, user.id, input);
     revalidateFinance();
-    return { ok: true, message: 'Ціль створено' };
+    return { ok: true, message: 'Скарбничку створено' };
   } catch (e) {
     return handleError(e);
   }
 }
 
 export async function addFundContributionAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const raw = str(fd, 'amount');
     const isNeg = raw.startsWith('-');
     const abs = parseMoneyToMinor(isNeg ? raw.slice(1) : raw);
@@ -353,15 +416,20 @@ export async function addFundContributionAction(_prev: FinanceActionState, fd: F
   }
 }
 
-export async function deleteSinkingFundAction(fd: FormData): Promise<void> {
+export async function deleteSinkingFundAction(fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteSinkingFund(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateFinance();
+  try {
+    await deleteSinkingFund(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateFinance();
+    return { ok: true, message: 'Скарбничку видалено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function createAssetAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const valueMinor = parseMoneyToMinor(str(fd, 'value'));
     if (valueMinor === null) return { ok: false, error: 'Вкажіть початкову оцінку' };
     const input = assetCreateSchema.parse({
@@ -381,8 +449,8 @@ export async function createAssetAction(_prev: FinanceActionState, fd: FormData)
 }
 
 export async function addAssetValuationAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const valueMinor = parseMoneyToMinor(str(fd, 'value'));
     if (valueMinor === null) return { ok: false, error: 'Некоректна оцінка' };
     const input = assetValuationCreateSchema.parse({
@@ -398,8 +466,75 @@ export async function addAssetValuationAction(_prev: FinanceActionState, fd: For
   }
 }
 
-export async function deleteAssetAction(fd: FormData): Promise<void> {
+export async function updateAccountAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteAsset(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateFinance();
+  try {
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const rawOpening = str(fd, 'opening_balance');
+    let openingMinor: number | undefined;
+    if (rawOpening !== '') {
+      const isNeg = rawOpening.startsWith('-');
+      const parsedAbs = parseMoneyToMinor(isNeg ? rawOpening.slice(1) : rawOpening);
+      if (parsedAbs === null) return { ok: false, error: 'Некоректний початковий баланс' };
+      openingMinor = isNeg ? -parsedAbs : parsedAbs;
+    }
+    const input = accountUpdateSchema.parse({
+      name: str(fd, 'name') || undefined,
+      type: (str(fd, 'type') || undefined) as 'cash' | 'card' | 'bank' | 'savings' | undefined,
+      ...(openingMinor !== undefined ? { opening_balance_minor: openingMinor } : {}),
+    });
+    await updateAccount(supabase, user.id, id, input);
+    revalidateFinance();
+    return { ok: true, message: 'Рахунок оновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
+}
+
+export async function updateCategoryAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const input = categoryUpdateSchema.parse({
+      name: str(fd, 'name'),
+    });
+    await updateCategory(supabase, user.id, id, input);
+    revalidateFinance();
+    return { ok: true, message: 'Категорію оновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
+}
+
+export async function updateRecurringAction(_prev: FinanceActionState, fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = uuidSchema.parse(str(fd, 'id'));
+    const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
+    if (amountMinor === null || amountMinor <= 0) return { ok: false, error: 'Вкажіть коректну суму' };
+    const input = recurringUpdateSchema.parse({
+      amount_minor: amountMinor,
+      account_id: str(fd, 'account_id'),
+      category_id: str(fd, 'category_id'),
+      note: str(fd, 'note') || null,
+      freq: str(fd, 'freq') as 'weekly' | 'monthly' | 'yearly',
+      next_occurrence: str(fd, 'next_occurrence') || undefined,
+    });
+    await updateRecurring(supabase, user.id, id, input);
+    revalidateFinance();
+    return { ok: true, message: 'Регулярний платіж оновлено' };
+  } catch (e) {
+    return handleError(e);
+  }
+}
+
+export async function deleteAssetAction(fd: FormData): Promise<FinanceActionState> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await deleteAsset(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateFinance();
+    return { ok: true, message: 'Актив видалено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }

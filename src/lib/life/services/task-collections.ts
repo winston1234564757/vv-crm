@@ -19,13 +19,13 @@ const filterSchema = z.object({
   maxEnergy: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   minPriority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
   dueBucket: z.enum(['today', 'overdue', 'today_or_overdue', 'upcoming', 'no_date']).optional(),
+  query: z.string().trim().max(120).optional(),
 });
 
 export const taskCollectionCreateSchema = z.object({
   id: z.uuid().optional(),
-  name: z.string().trim().min(1, 'Вкажіть назву списку').max(64),
-  icon: z.string().trim().max(32).optional(),
-  color: z.string().trim().max(32).optional(),
+  name: z.string().trim().min(1, 'Вкажіть назву списку').max(60, 'Назва до 60 символів'),
+  icon: z.string().trim().min(1).max(32).optional(),
   filters: filterSchema,
   sort_order: z.number().int().optional(),
 });
@@ -38,9 +38,15 @@ type DbCollectionRow = {
   id: string;
   name: string;
   icon: string;
-  color: string;
   filters: unknown;
 };
+
+function colorForIcon(icon: string): string {
+  if (icon === 'zap') return 'amber';
+  if (icon === 'flame') return 'coral';
+  if (icon === 'check') return 'emerald';
+  return 'slate';
+}
 
 export async function listTaskCollections(
   supabase: LifeSupabase,
@@ -48,7 +54,7 @@ export async function listTaskCollections(
 ): Promise<SmartTaskCollection[]> {
   const { data, error } = await supabase
     .from('life_task_collections')
-    .select('id, name, icon, color, filters')
+    .select('id, name, icon, filters')
     .eq('user_id', userId)
     .is('deleted_at', null)
     .order('sort_order', { ascending: true })
@@ -61,11 +67,12 @@ export async function listTaskCollections(
 
   const custom: SmartTaskCollection[] = ((data ?? []) as DbCollectionRow[]).map((row) => {
     const parsed = filterSchema.safeParse(row.filters);
+    const icon = row.icon || 'filter';
     return {
       id: row.id,
       name: row.name,
-      icon: row.icon || 'list',
-      color: row.color || 'slate',
+      icon,
+      color: colorForIcon(icon),
       builtin: false,
       filters: (parsed.success ? parsed.data : {}) as TaskCollectionFilter,
     };
@@ -81,20 +88,20 @@ export async function createTaskCollection(
 ): Promise<SmartTaskCollection> {
   const input = taskCollectionCreateSchema.parse(raw);
   const now = new Date().toISOString();
+  const icon = input.icon ?? 'filter';
   const { data, error } = await supabase
     .from('life_task_collections')
     .insert({
       id: input.id ?? crypto.randomUUID(),
       user_id: userId,
       name: input.name,
-      icon: input.icon ?? 'list',
-      color: input.color ?? 'cobalt',
+      icon,
       filters: input.filters,
       sort_order: input.sort_order ?? 0,
       created_at: now,
       updated_at: now,
     })
-    .select('id, name, icon, color, filters')
+    .select('id, name, icon, filters')
     .single();
 
   if (isMissingTableError(error)) {
@@ -107,7 +114,7 @@ export async function createTaskCollection(
     id: row.id,
     name: row.name,
     icon: row.icon,
-    color: row.color,
+    color: colorForIcon(row.icon),
     builtin: false,
     filters: input.filters,
   };

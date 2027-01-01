@@ -7,6 +7,7 @@ import {
   deleteProjectAction,
   updateProjectAction,
 } from '@/app/life/(app)/tasks/actions';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import { generateClientUuid, type ActionResult } from './types';
 
@@ -115,8 +116,16 @@ function ProjectCreateForm() {
 }
 
 function ProjectRow({ project }: { project: LifeProjectRow }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [archiveState, archiveAction, archivePending] = useActionState(updateProjectAction, INITIAL_STATE);
-  const [deleteState, deleteAction, deletePending] = useActionState(deleteProjectAction, INITIAL_STATE);
+  const [deleteState, deleteAction, deletePending] = useActionState(
+    async (prev: ActionResult, fd: FormData) => {
+      const res = await deleteProjectAction(prev, fd);
+      if (res.ok) emitLifeToast({ message: `Проєкт «${project.name}» видалено`, tone: 'ok' });
+      return res;
+    },
+    INITIAL_STATE,
+  );
 
   const archived = project.archived_at !== null;
   const error = archiveState.error ?? deleteState.error;
@@ -159,21 +168,35 @@ function ProjectRow({ project }: { project: LifeProjectRow }) {
             </button>
           </form>
 
-          <form action={deleteAction}>
-            <input type="hidden" name="id" value={project.id} />
+          {confirmDelete ? (
+            <form action={deleteAction} className="flex items-center gap-1">
+              <input type="hidden" name="id" value={project.id} />
+              <button
+                type="submit"
+                disabled={deletePending}
+                aria-busy={deletePending || undefined}
+                className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+              >
+                {deletePending ? '…' : 'Видалити'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="min-h-8 rounded-full bg-[var(--life-surface-v2)] px-2.5 text-[11.5px] font-medium text-[#141518]"
+              >
+                Ні
+              </button>
+            </form>
+          ) : (
             <button
-              type="submit"
-              disabled={deletePending}
-              aria-busy={deletePending || undefined}
+              type="button"
+              onClick={() => setConfirmDelete(true)}
               aria-label={`Видалити проєкт ${project.name}`}
-              onClick={(event) => {
-                if (!window.confirm(`Видалити проєкт «${project.name}»?`)) event.preventDefault();
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--life-error-tint)] text-[var(--life-error)] transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--life-error-tint)] text-[var(--life-error)] transition-opacity hover:opacity-85"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          </form>
+          )}
         </div>
       </div>
 

@@ -33,6 +33,7 @@ import {
   rescheduleTasksDateAction,
   setTodayModeAction,
   toggleTodayHabitAction,
+  undoWeeklyRhythmBlockAction,
 } from '@/app/life/(app)/actions';
 import {
   patchTaskInlineAction,
@@ -41,6 +42,8 @@ import {
 import { QuickTransactionDrawer } from '@/components/life/finance/QuickTransactionDrawer';
 import { TaskDetailDrawer } from '@/components/life/tasks/TaskDetailDrawer';
 import { formatTimeBlockRange } from '@/components/life/tasks/types';
+import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
 import { AREA_BENTO_THEMES } from '@/lib/life/domain/aims';
@@ -138,12 +141,18 @@ function MoneySplit({ minor, size = 'card' }: { minor: number; size?: 'card' | '
   const { sign, whole, frac } = splitMinorParts(minor);
   return (
     <span className="whitespace-nowrap font-bold tracking-[-0.03em] tabular-nums leading-none">
-      <span className={size === 'card' ? 'text-[22px] sm:text-[24px]' : 'text-[18px]'}>
+      <span
+        className={
+          size === 'card'
+            ? 'text-[clamp(1.25rem,4.8vw,1.5rem)]'
+            : 'text-[clamp(1.0625rem,4.1vw,1.25rem)]'
+        }
+      >
         {sign}
         {whole}
       </span>
-      <span className={size === 'card' ? 'text-[13px] font-semibold opacity-55' : 'text-[11.5px] font-semibold opacity-55'}>
-        ,{frac} ₴
+      <span className={size === 'card' ? 'text-[13px] font-semibold opacity-55' : 'text-[11px] font-semibold opacity-55'}>
+        {frac} ₴
       </span>
     </span>
   );
@@ -368,9 +377,16 @@ export function TodayWorkspace({
       endMs: nowMs + totalSec * 1000,
       remaining: totalSec,
     });
+    emitStartFocusTimer({
+      title: activeFocusTask?.title ?? label,
+      minutes,
+      today,
+      taskId: activeFocusTask?.id ?? null,
+    });
   }
 
   function handleModeChange(nextMode: DayFocusMode) {
+    const previousMode = mode;
     setMode(nextMode);
     setShowQuietQueue(false);
     setForcedFocusId(null);
@@ -382,7 +398,12 @@ export function TodayWorkspace({
     }
     startTransition(async () => {
       const res = await setTodayModeAction(nextMode, today);
-      if (!res.ok && res.error) setFeedback({ tone: 'err', text: res.error });
+      if (!res.ok) {
+        setMode(previousMode);
+        const msg = res.error ?? 'Не вдалося перемкнути режим дня';
+        setFeedback({ tone: 'err', text: msg });
+        emitLifeToast({ message: msg, tone: 'error' });
+      }
     });
   }
 
@@ -402,12 +423,24 @@ export function TodayWorkspace({
 
   function handleCompleteTask(task: LifeTaskRow) {
     setFeedback(null);
+    const nextStatus = task.status === 'done' ? 'todo' : 'done';
     startTransition(async () => {
       const res = await patchTaskInlineAction(task.id, {
-        status: task.status === 'done' ? 'todo' : 'done',
+        status: nextStatus,
       });
       if (res.ok) {
         if (forcedFocusId === task.id) setForcedFocusId(null);
+        if (nextStatus === 'done') {
+          emitLifeToast({
+            message: `Готово: «${task.title}»`,
+            tone: 'ok',
+            undoLabel: 'Повернути',
+            onUndo: async () => {
+              await patchTaskInlineAction(task.id, { status: 'todo' });
+              router.refresh();
+            },
+          });
+        }
         router.refresh();
       } else if (res.error) {
         setFeedback({ tone: 'err', text: res.error });
@@ -469,7 +502,27 @@ export function TodayWorkspace({
     startTransition(async () => {
       const res = await logWeeklyRhythmBlockAction(today);
       if (res.ok) {
-        setFeedback({ tone: 'ok', text: `Зараховано блок ${rhythmMinutes} хв у тижневий мінімум` });
+        emitLifeToast({
+          message: `Зараховано блок ${rhythmMinutes} хв у тижневий мінімум`,
+          tone: 'ok',
+          undoLabel: '−1',
+          onUndo: async () => {
+            await undoWeeklyRhythmBlockAction(today);
+            router.refresh();
+          },
+        });
+        router.refresh();
+      } else if (res.error) {
+        setFeedback({ tone: 'err', text: res.error });
+      }
+    });
+  }
+
+  function handleUndoBlock() {
+    startTransition(async () => {
+      const res = await undoWeeklyRhythmBlockAction(today);
+      if (res.ok) {
+        emitLifeToast({ message: 'Останній блок за сьогодні скасовано', tone: 'ok' });
         router.refresh();
       } else if (res.error) {
         setFeedback({ tone: 'err', text: res.error });
@@ -552,6 +605,49 @@ export function TodayWorkspace({
           />
         </div>
       </header>
+
+      {/* EVENING CONSOLIDATED SUMMARY (elevated above the fold from 18:00) */}
+      {kyivHour >= 18 && eveningOpen ? (
+        <section aria-label="Вечірній підсумок дня" className={`${ui.studioTile} space-y-3`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[#141518]">
+                Вечірній підсумок
+              </h2>
+              <p className="text-[12.5px] text-[var(--life-text-muted)] tabular-nums">
+                Закрито {completedTodayCount} задач · витрачено{' '}
+                {spentTodayMinor > 0 ? formatMinor(spentTodayMinor) : '0 ₴'} · звички{' '}
+                {habits.doneToday}/{habits.total}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {todayTasks.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    handleBulkMove(
+                      todayTasks.map((t) => t.id),
+                      tomorrow,
+                      `Перенесено ${todayTasks.length} справ на завтра. Можна відпочивати!`,
+                    )
+                  }
+                  className="min-h-9 rounded-full bg-[#141518] px-4 text-[12.5px] font-medium text-[#FCFCFA] hover:bg-[#23252a] disabled:opacity-45"
+                >
+                  Перенести решту ({todayTasks.length}) на завтра
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setEveningOpen(false)}
+                className="min-h-9 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12px] font-medium text-[var(--life-text-muted)] hover:text-[#141518]"
+              >
+                Згорнути
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       {/* 2. 2-SECOND QUICK ACTIONS BAR (DIRECT LIVE DRAWERS, ZERO PAGE JUMP) */}
       <nav
@@ -907,7 +1003,7 @@ export function TodayWorkspace({
                 <>
                   <MoneySplit minor={shopPulse.totalMinor} size="small" />
                   <p className="truncate text-[11.5px] font-medium text-[#141518]/65 tabular-nums">
-                    Чеків сьогодні · {shopPulse.todayCount}
+                    Виторг CRM · 7 дн. · чеків: {shopPulse.todayCount}
                   </p>
                 </>
               ) : (
@@ -972,6 +1068,16 @@ export function TodayWorkspace({
                     </button>
                   </li>
                 ))}
+                {habits.items.length > 3 ? (
+                  <li>
+                    <Link
+                      href="/life/habits"
+                      className="block pt-0.5 text-center text-[11.5px] font-semibold text-[#141518]/75 hover:text-[#141518]"
+                    >
+                      +{habits.items.length - 3} ще у «Звичках» →
+                    </Link>
+                  </li>
+                ) : null}
               </ul>
             ) : habitAddOpen ? (
               <div className="space-y-1.5">
@@ -1065,7 +1171,7 @@ export function TodayWorkspace({
               href="/life/tasks"
               className="inline-flex items-center gap-1 text-[13px] font-medium text-[#1646CB] hover:underline"
             >
-              Усі задачі (5 видів)
+              Усі задачі
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
@@ -1331,15 +1437,28 @@ export function TodayWorkspace({
                   {rhythmSessionsWeek} з {rhythmBlocksTarget} блоків по {rhythmMinutes} хв
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleLogBlock}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#C9F0C4] px-3.5 text-[12.5px] font-semibold text-[#141518] transition-all hover:brightness-95 disabled:opacity-50"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                +1 блок
-              </button>
+              <div className="flex items-center gap-1.5">
+                {rhythmSessionsWeek > 0 ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleUndoBlock}
+                    aria-label="Скасувати останній блок за сьогодні"
+                    className="inline-flex min-h-9 items-center rounded-full bg-[var(--life-surface-subtle)] px-2.5 text-[12px] font-semibold text-[var(--life-text-muted)] hover:text-[#141518] disabled:opacity-50"
+                  >
+                    −1
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleLogBlock}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#C9F0C4] px-3.5 text-[12.5px] font-semibold text-[#141518] transition-all hover:brightness-95 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  +1 блок
+                </button>
+              </div>
             </div>
 
             {/* Tally-style pill bar for weekly blocks */}

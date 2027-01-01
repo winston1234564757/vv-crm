@@ -12,9 +12,20 @@ type CacheEntry<T> = {
 const GEO_TTL_MS = 24 * 60 * 60 * 1000;
 const FORECAST_TTL_MS = 30 * 60 * 1000;
 const TIMEOUT_MS = 1200;
+const MAX_CACHE_ENTRIES = 50;
 
 const geoCache = new Map<string, CacheEntry<{ name: string; latitude: number; longitude: number } | null>>();
 const forecastCache = new Map<string, CacheEntry<WeatherSnapshot | null>>();
+
+function setBoundedCache<T>(cache: Map<string, CacheEntry<T>>, key: string, entry: CacheEntry<T>): void {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 export function clearWeatherCache(): void {
   geoCache.clear();
@@ -75,7 +86,7 @@ export async function fetchUkraineWeather(city: string): Promise<WeatherSnapshot
           longitude: Number(first.longitude),
         };
       }
-      geoCache.set(normalized, { value: place, expiresAt: now + GEO_TTL_MS });
+      setBoundedCache(geoCache, normalized, { value: place, expiresAt: now + GEO_TTL_MS });
     }
 
     if (!place) return null;
@@ -96,7 +107,7 @@ export async function fetchUkraineWeather(city: string): Promise<WeatherSnapshot
       degrees: Math.round(temp),
       sky: classifySky(Number.isFinite(code) ? code : 0),
     };
-    forecastCache.set(normalized, { value: snapshot, expiresAt: now + FORECAST_TTL_MS });
+    setBoundedCache(forecastCache, normalized, { value: snapshot, expiresAt: now + FORECAST_TTL_MS });
     return snapshot;
   } catch {
     return null;

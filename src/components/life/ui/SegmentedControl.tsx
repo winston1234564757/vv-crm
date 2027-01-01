@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import ui from './ui.module.css';
 
 export type SegmentedOption<T extends string> = {
@@ -25,18 +25,38 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   className = '',
 }: SegmentedControlProps<T>) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (options.length === 0) return;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % options.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + options.length) % options.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = options.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    onChange(options[nextIndex].value);
+    refs.current[nextIndex]?.focus();
+  }
+
   return (
     <div role="tablist" aria-label={ariaLabel} className={`${ui.segmented} ${className}`}>
-      {options.map((option) => {
+      {options.map((option, index) => {
         const selected = option.value === value;
         return (
           <button
             key={option.value}
+            ref={(el) => {
+              refs.current[index] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
             className={ui.segmentedBtn}
             onClick={() => onChange(option.value)}
+            onKeyDown={(e) => handleKeyDown(e, index)}
           >
             {option.icon}
             <span>{option.label}</span>

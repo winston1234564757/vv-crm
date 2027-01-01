@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useMemo, useRef, useState } from 'react';
+import { useActionState, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -23,21 +23,25 @@ import {
 } from '@/app/life/(app)/debts/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
 import { DebtPayoffChart, MoneyDisplay } from '@/components/life/finance/FinanceCharts';
 import { generateClientUuid } from '../tasks/types';
 import { isValidIsoDate } from '@/lib/life/domain/dates';
+import {
+  computeDebtSavings,
+  computeDebtSchedule,
+  computeDebtStrategy,
+  type DebtScheduleResult,
+  type DebtStrategyResult,
+  type DebtTermsRevision,
+  type DebtWithBalance,
+  type LifeDebtPaymentRow,
+} from '@/lib/life/domain/debts';
 import { interestQuote, splitPayment } from '@/lib/life/domain/settlement';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import type { DebtMotivatorPreset } from '@/lib/life/domain/finance-view';
-import type {
-  DebtScheduleResult,
-  DebtStrategyResult,
-  DebtTermsRevision,
-  DebtWithBalance,
-  LifeDebtPaymentRow,
-} from '@/lib/life/domain/debts';
 import type { LifeAccountRow } from '@/lib/life/domain/finance';
 
 type Props = {
@@ -58,9 +62,9 @@ type DebtsView = 'active' | 'strategy' | 'closed';
 type DrawerState =
   | null
   | { type: 'create' }
-  | { type: 'pay'; debt: DebtWithBalance }
-  | { type: 'terms'; debt: DebtWithBalance }
-  | { type: 'details'; debt: DebtWithBalance };
+  | { type: 'pay'; debtId: string }
+  | { type: 'terms'; debtId: string }
+  | { type: 'details'; debtId: string };
 
 const INITIAL: DebtActionState = {};
 
@@ -92,7 +96,7 @@ function DotRail({ percent, onDark = false }: { percent: number; onDark?: boolea
   );
 }
 
-/* Explicit-confirmation settlement form using life_settle_v1 (ACT/365 + idempotent draftId) */
+/* Explicit-confirmation settlement form with idempotent draftId */
 function SettlementForm({
   d,
   accounts,
@@ -111,6 +115,7 @@ function SettlementForm({
   );
   const [fee, setFee] = useState('');
   const [manual, setManual] = useState('');
+  const [showAdvancedSplit, setShowAdvancedSplit] = useState(false);
   const [account, setAccount] = useState(accounts[0]?.id ?? '');
   const [date, setDate] = useState(today);
   const draftId = useRef('');
@@ -130,6 +135,7 @@ function SettlementForm({
           setAmount('');
           setFee('');
           setManual('');
+          emitLifeToast({ message: 'Платіж по боргу проведено', tone: 'ok' });
           onSuccess();
         }
         return response;
@@ -170,6 +176,43 @@ function SettlementForm({
       : null;
   const acc = accounts.find((a) => a.id === account);
   const out = d.direction === 'owe';
+  const fullCloseMinor = d.remaining_minor + (due ?? 0) + (charge ?? 0);
+
+  // Live motivation: estimate days saved by this payment when minimum payment is set
+  let liveDaysSaved = 0;
+  let liveInterestSavedMinor = 0;
+  if (out && split && split.principal > 0 && d.minimum_payment_minor && d.minimum_payment_minor > 0) {
+    const before = computeDebtSchedule({
+      remaining_minor: d.remaining_minor,
+      interest_rate_bps: d.interest_rate_bps,
+      minimum_payment_minor: d.minimum_payment_minor,
+      payment_day: d.payment_day,
+      due_date: d.due_date,
+      today,
+      mode: 'minimum',
+    });
+    const afterRemaining = Math.max(0, d.remaining_minor - split.principal);
+    if (before.ok) {
+      if (afterRemaining === 0) {
+        liveDaysSaved = before.months * 30;
+        liveInterestSavedMinor = before.total_interest_minor;
+      } else {
+        const after = computeDebtSchedule({
+          remaining_minor: afterRemaining,
+          interest_rate_bps: d.interest_rate_bps,
+          minimum_payment_minor: d.minimum_payment_minor,
+          payment_day: d.payment_day,
+          due_date: d.due_date,
+          today,
+          mode: 'minimum',
+        });
+        if (after.ok) {
+          liveDaysSaved = Math.max(0, (before.months - after.months) * 30);
+          liveInterestSavedMinor = Math.max(0, before.total_interest_minor - after.total_interest_minor);
+        }
+      }
+    }
+  }
 
   return (
     <form
@@ -213,11 +256,11 @@ function SettlementForm({
           <button
             type="button"
             onClick={() =>
-              setAmount(((d.remaining_minor + (quote?.interest ?? 0)) / 100).toFixed(2).replace('.', ','))
+              setAmount((fullCloseMinor / 100).toFixed(2).replace('.', ','))
             }
             className="min-h-8 rounded-full bg-[#DFD4FF] px-3 text-[12px] font-semibold text-[#141518]"
           >
-            Закрити повністю
+            Закрити повністю · {formatMinor(fullCloseMinor)}
           </button>
         </div>
       </div>
@@ -253,37 +296,55 @@ function SettlementForm({
             className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[13.5px] text-[#141518]"
           />
         </label>
-
-        <label className="block space-y-1 text-[12.5px] font-medium text-[var(--life-text-muted)]">
-          <span>Комісія в сумі, ₴</span>
-          <input
-            inputMode="decimal"
-            name="fee"
-            value={fee}
-            placeholder="0,00"
-            onChange={(e) => setFee(e.target.value)}
-            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[13.5px] text-[#141518] tabular-nums"
-          />
-        </label>
-
-        <label className="block space-y-1 text-[12.5px] font-medium text-[var(--life-text-muted)]">
-          <span>Відсотки за випискою, ₴</span>
-          <input
-            inputMode="decimal"
-            name="interest"
-            placeholder="Авто ACT/365"
-            value={manual}
-            onChange={(e) => setManual(e.target.value)}
-            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[13.5px] text-[#141518] tabular-nums"
-          />
-        </label>
       </div>
 
-      {quote && (
-        <p className="text-[12.5px] text-[var(--life-text-muted)]">
-          Оцінка ACT/365 за {quote.days} дн. —{' '}
-          <strong className="text-[#141518] tabular-nums">{formatMinor(quote.interest)}</strong>.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {quote ? (
+          <p className="text-[12.5px] text-[var(--life-text-muted)] tabular-nums">
+            Нараховано відсотків за {quote.days} дн.:{' '}
+            <strong className="text-[#141518]">{formatMinor(quote.interest)}</strong>
+          </p>
+        ) : <span />}
+        <button
+          type="button"
+          onClick={() => setShowAdvancedSplit((v) => !v)}
+          className="min-h-8 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12px] font-medium text-[var(--life-text-muted)] hover:text-[#141518]"
+        >
+          {showAdvancedSplit ? 'Сховати уточнення' : 'Уточнити відсотки та комісію'}
+        </button>
+      </div>
+
+      {showAdvancedSplit ? (
+        <div className="grid gap-3 rounded-[16px] bg-[var(--life-surface-subtle)] p-3 sm:grid-cols-2">
+          <label className="block space-y-1 text-[12px] font-medium text-[var(--life-text-muted)]">
+            <span>Комісія в сумі, ₴</span>
+            <input
+              inputMode="decimal"
+              name="fee"
+              value={fee}
+              placeholder="0,00"
+              onChange={(e) => setFee(e.target.value)}
+              className="min-h-10 w-full rounded-[10px] bg-white px-3 text-[13.5px] text-[#141518] tabular-nums"
+            />
+          </label>
+
+          <label className="block space-y-1 text-[12px] font-medium text-[var(--life-text-muted)]">
+            <span>Відсотки за випискою, ₴</span>
+            <input
+              inputMode="decimal"
+              name="interest"
+              placeholder="Розрахунок автоматично"
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              className="min-h-10 w-full rounded-[10px] bg-white px-3 text-[13.5px] text-[#141518] tabular-nums"
+            />
+          </label>
+        </div>
+      ) : (
+        <>
+          <input type="hidden" name="fee" value={fee} />
+          <input type="hidden" name="interest" value={manual} />
+        </>
       )}
 
       {split && total != null && acc ? (
@@ -302,6 +363,15 @@ function SettlementForm({
             <span className="text-[#392D5C]">Залишок боргу після платежу</span>
             <strong>{formatMinor(d.remaining_minor - split.principal)}</strong>
           </div>
+          {liveDaysSaved > 0 && (
+            <div className="flex justify-between gap-2 text-[#0A7A53]">
+              <span>Наближає до свободи</span>
+              <strong>
+                −{liveDaysSaved} дн.
+                {liveInterestSavedMinor > 0 ? ` · −${formatMinor(liveInterestSavedMinor)} %` : ''}
+              </strong>
+            </div>
+          )}
           {split.carry > 0 && (
             <div className="flex justify-between gap-2 text-[#9A5508]">
               <span>Перенесені відсотки</span>
@@ -327,15 +397,17 @@ function SettlementForm({
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={pending || !split || !acc}
-        className="min-h-12 w-full rounded-full bg-[#141518] px-5 text-[14.5px] font-semibold text-[#FCFCFA] hover:bg-[#23252a] disabled:opacity-45"
-      >
-        {pending
-          ? 'Проводжу платіж…'
-          : `${out ? 'Підтвердити погашення' : 'Підтвердити повернення'}${total ? ` · ${formatMinor(total)}` : ''}`}
-      </button>
+      <div className="sticky bottom-0 -mx-1 bg-white/95 px-1 pt-2 pb-1 backdrop-blur-sm">
+        <button
+          type="submit"
+          disabled={pending || !split || !acc}
+          className="min-h-12 w-full rounded-full bg-[#141518] px-5 text-[14.5px] font-semibold text-[#FCFCFA] hover:bg-[#23252a] disabled:opacity-45"
+        >
+          {pending
+            ? 'Проводжу платіж…'
+            : `${out ? 'Підтвердити погашення' : 'Підтвердити повернення'}${total ? ` · ${formatMinor(total)}` : ''}`}
+        </button>
+      </div>
     </form>
   );
 }
@@ -421,25 +493,59 @@ export function DebtsWorkspace({
   paymentsByDebt,
   schedulesByDebt,
   snowball,
-  avalanche,
   motivatorPresets = [],
 }: Props) {
   const [view, setView] = useState<DebtsView>(
     invalidExtra || snowball.extra_minor > 0 ? 'strategy' : 'active',
   );
+  const [simExtraMinor, setSimExtraMinor] = useState<number>(snowball.extra_minor);
   const [drawer, setDrawer] = useState<DrawerState>(null);
+  const [confirmDeleteDebtId, setConfirmDeleteDebtId] = useState<string | null>(null);
+  const [confirmCancelPayId, setConfirmCancelPayId] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
+  const [actionBusy, startDebtAction] = useTransition();
+
+  const debtById = useMemo(() => new Map(debts.map((d) => [d.id, d])), [debts]);
+  const activeDrawerDebt =
+    drawer && drawer.type !== 'create' ? debtById.get(drawer.debtId) ?? null : null;
+
+  const openDebts = useMemo(() => debts.filter((d) => d.status === 'open'), [debts]);
+  const openOweDebts = useMemo(
+    () => openDebts.filter((d) => d.direction === 'owe'),
+    [openDebts],
+  );
+  const closedDebts = useMemo(() => debts.filter((d) => d.status === 'closed'), [debts]);
+
+  const simStrategies = useMemo(() => {
+    const baseSnow = computeDebtStrategy(openOweDebts, 'snowball', 0);
+    const baseAv = computeDebtStrategy(openOweDebts, 'avalanche', 0);
+    if (simExtraMinor <= 0) {
+      return {
+        baseAv,
+        snowball: { ...baseSnow, savings: null },
+        avalanche: { ...baseAv, savings: null },
+      };
+    }
+    const nextSnow = computeDebtStrategy(openOweDebts, 'snowball', simExtraMinor);
+    const nextAv = computeDebtStrategy(openOweDebts, 'avalanche', simExtraMinor);
+    return {
+      baseAv,
+      snowball: { ...nextSnow, savings: computeDebtSavings(baseSnow, nextSnow) },
+      avalanche: { ...nextAv, savings: computeDebtSavings(baseAv, nextAv) },
+    };
+  }, [openOweDebts, simExtraMinor]);
 
   const [createState, createAction, createPending] = useActionState(
     async (prev: DebtActionState, fd: FormData) => {
       const res = await createDebtAction(prev, fd);
-      if (res.ok) setDrawer(null);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: 'Позику додано', tone: 'ok' });
+      }
       return res;
     },
     INITIAL,
   );
-
-  const openDebts = useMemo(() => debts.filter((d) => d.status === 'open'), [debts]);
-  const closedDebts = useMemo(() => debts.filter((d) => d.status === 'closed'), [debts]);
 
   const totalOweRemaining = openDebts
     .filter((d) => d.direction === 'owe')
@@ -459,8 +565,8 @@ export function DebtsWorkspace({
 
   const nextDebt = openDebts.find((d) => d.direction === 'owe');
   const nextDeadline = nextDebt?.deadline;
-  const bestStrategy = avalanche.feasible ? avalanche : snowball;
-  const activeSavings = avalanche.savings ?? snowball.savings;
+  const bestStrategy = simStrategies.avalanche.feasible ? simStrategies.avalanche : simStrategies.snowball;
+  const activeSavings = simStrategies.avalanche.savings ?? simStrategies.snowball.savings;
 
   const formattedDateTime = useMemo(
     () => new Intl.DateTimeFormat('uk-UA', { timeZone: timezone, dateStyle: 'short', timeStyle: 'short' }),
@@ -506,13 +612,34 @@ export function DebtsWorkspace({
           <button
             type="button"
             onClick={() => setDrawer({ type: 'create' })}
-            className="hidden min-h-[42px] items-center gap-1.5 rounded-full bg-[#141518] px-5 text-sm font-medium text-[#FCFCFA] shadow-[0_6px_16px_-8px_rgba(20,21,24,0.45)] hover:bg-[#23252a] sm:inline-flex"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#141518] px-4 text-sm font-medium text-[#FCFCFA] shadow-[0_6px_16px_-8px_rgba(20,21,24,0.45)] hover:bg-[#23252a] sm:px-5"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Позика
           </button>
         </div>
       </header>
+
+      {actionBanner ? (
+        <div
+          role={actionBanner.tone === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-[16px] px-4 py-2.5 text-[13px] font-medium ${
+            actionBanner.tone === 'error'
+              ? 'bg-[var(--life-error-tint)] text-[var(--life-error)]'
+              : 'bg-[#C9F0C4] text-[#141518]'
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            aria-label="Закрити повідомлення"
+            className="text-xs opacity-70 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
 
       {/* VIEW 1: ACTIVE DEBTS & PATH TO FREEDOM */}
       {view === 'active' && (
@@ -579,7 +706,7 @@ export function DebtsWorkspace({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setDrawer({ type: 'pay', debt: nextDebt })}
+                      onClick={() => setDrawer({ type: 'pay', debtId: nextDebt.id })}
                       className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-semibold text-[#141518] hover:bg-white/90"
                     >
                       Погасити
@@ -617,14 +744,18 @@ export function DebtsWorkspace({
                 {motivatorPresets.some((p) => p.feasible && (p.monthsSaved > 0 || p.interestSavedMinor > 0)) ? (
                   <div className="space-y-2">
                     <p className="text-[13px] font-medium text-[#392D5C]">
-                      Щомісячне прискорення (Avalanche):
+                      Щомісячне прискорення (Лавина · мінімум переплати):
                     </p>
                     <div className="space-y-1.5">
                       {motivatorPresets.map((preset) => (
-                        <Link
+                        <button
                           key={preset.extraMinor}
-                          href={`/life/debts?extra=${preset.extraMinor / 100}`}
-                          className="flex items-center justify-between gap-2 rounded-[12px] bg-white/65 px-3 py-2 text-[12.5px] text-[#141518] transition-colors hover:bg-white/90 tabular-nums"
+                          type="button"
+                          onClick={() => {
+                            setSimExtraMinor(preset.extraMinor);
+                            setView('strategy');
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-[12px] bg-white/65 px-3 py-2 text-left text-[12.5px] text-[#141518] transition-colors hover:bg-white/90 tabular-nums"
                         >
                           <strong className="whitespace-nowrap">+{formatMinor(preset.extraMinor)}/міс</strong>
                           <span className="text-right font-medium text-[#392D5C]">
@@ -632,7 +763,7 @@ export function DebtsWorkspace({
                               ? `−${preset.monthsSaved} міс. (~${preset.daysSavedApprox} дн.) · −${formatMinor(preset.interestSavedMinor)}`
                               : 'Потрібно більше'}
                           </span>
-                        </Link>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -712,16 +843,46 @@ export function DebtsWorkspace({
                         </div>
 
                         {payments.length === 0 && (
-                          <form action={deleteDebtAction}>
-                            <input type="hidden" name="id" value={d.id} />
+                          confirmDeleteDebtId === d.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => {
+                                  startDebtAction(async () => {
+                                    const fd = new FormData();
+                                    fd.set('id', d.id);
+                                    const res = await deleteDebtAction(fd);
+                                    setConfirmDeleteDebtId(null);
+                                    if (!res.ok) {
+                                      setActionBanner({ tone: 'error', text: res.error ?? 'Не вдалося видалити борг' });
+                                    } else {
+                                      setActionBanner({ tone: 'ok', text: res.message ?? 'Борг видалено' });
+                                    }
+                                  });
+                                }}
+                                className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+                              >
+                                Видалити
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDebtId(null)}
+                                className="min-h-8 rounded-full bg-[var(--life-surface-subtle)] px-2.5 text-[11.5px] font-medium text-[#141518]"
+                              >
+                                Ні
+                              </button>
+                            </div>
+                          ) : (
                             <button
-                              type="submit"
+                              type="button"
+                              onClick={() => setConfirmDeleteDebtId(d.id)}
                               aria-label={`Видалити борг ${d.counterparty}`}
-                              className="grid h-8 w-8 place-items-center rounded-full text-[var(--life-text-subtle)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
+                              className="grid h-9 w-9 place-items-center rounded-full text-[var(--life-text-subtle)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
-                          </form>
+                          )
                         )}
                       </div>
 
@@ -751,21 +912,21 @@ export function DebtsWorkspace({
                     <div className="flex flex-wrap items-center gap-2 border-t border-[var(--life-separator)]/70 pt-3">
                       <button
                         type="button"
-                        onClick={() => setDrawer({ type: 'pay', debt: d })}
+                        onClick={() => setDrawer({ type: 'pay', debtId: d.id })}
                         className="min-h-9 rounded-full bg-[#DFD4FF] px-4 text-[13px] font-semibold text-[#141518] transition-colors hover:bg-[#CDBDFF]"
                       >
                         {isOwe ? 'Погасити' : 'Отримати'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDrawer({ type: 'details', debt: d })}
+                        onClick={() => setDrawer({ type: 'details', debtId: d.id })}
                         className="min-h-9 rounded-full bg-[var(--life-surface-subtle)] px-3.5 text-[13px] font-medium text-[#141518] hover:bg-[var(--life-surface-muted)]"
                       >
                         Графік і платежі ({payments.length})
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDrawer({ type: 'terms', debt: d })}
+                        onClick={() => setDrawer({ type: 'terms', debtId: d.id })}
                         aria-label={`Змінити умови ${d.counterparty}`}
                         className="ml-auto grid h-9 w-9 place-items-center rounded-full bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]"
                       >
@@ -780,46 +941,60 @@ export function DebtsWorkspace({
         </div>
       )}
 
-      {/* VIEW 2: STRATEGY COMPARISON & FREEDOM MOTIVATOR */}
+      {/* VIEW 2: STRATEGY COMPARISON & LIVE CLIENT FREEDOM MOTIVATOR */}
       {view === 'strategy' && (
         <div className="space-y-6">
-          <section className={ui.studioTile}>
-            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <section className={`${ui.studioTile} space-y-4`}>
+            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
               <div>
                 <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[#141518]">
                   Симулятор прискореного погашення
                 </h2>
                 <p className="mt-0.5 text-[13px] text-[var(--life-text-muted)] tabular-nums">
-                  Щомісячний бюджет зараз: <strong className="text-[#141518]">{formatMinor(snowball.budget_minor)}</strong> ·
-                  відсотки за 1-й місяць: <strong className="text-[#141518]">{formatMinor(snowball.first_interest_minor)}</strong>
+                  Щомісячний бюджет зараз:{' '}
+                  <strong className="text-[#141518]">{formatMinor(simStrategies.avalanche.budget_minor)}</strong> ·
+                  відсотки за 1-й місяць:{' '}
+                  <strong className="text-[#141518]">{formatMinor(simStrategies.avalanche.first_interest_minor)}</strong>
                 </p>
               </div>
-
-              <form className="flex flex-wrap items-center gap-2">
-                <input
-                  name="extra"
-                  aria-label="Додатково щомісяця, ₴"
-                  inputMode="decimal"
-                  defaultValue={snowball.extra_minor > 0 ? snowball.extra_minor / 100 : ''}
-                  placeholder="Додатково, ₴/міс"
-                  className="min-h-10 w-44 rounded-full bg-[var(--life-surface-subtle)] px-4 text-[14px] font-semibold text-[#141518] tabular-nums"
-                />
-                <button
-                  type="submit"
-                  className="min-h-10 rounded-full bg-[#141518] px-5 text-[13.5px] font-medium text-[#FCFCFA]"
-                >
-                  Перерахувати
-                </button>
-              </form>
+              <div className="text-left md:text-right">
+                <div className="text-[11.5px] font-medium text-[var(--life-text-muted)]">
+                  Додатково щомісяця
+                </div>
+                <div className="text-[1.375rem] font-bold tracking-[-0.03em] text-[#5B3CC4] tabular-nums">
+                  +{formatMinor(simExtraMinor)}/міс
+                </div>
+              </div>
             </div>
 
-            <div className="mt-3.5 flex flex-wrap gap-1.5">
+            <div className="space-y-2">
+              <input
+                type="range"
+                aria-label="Додаткова сума щомісяця, грн"
+                min={0}
+                max={20000}
+                step={500}
+                value={Math.min(20000, Math.round(simExtraMinor / 100))}
+                onChange={(e) => setSimExtraMinor(Number(e.target.value) * 100)}
+                className="h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--life-surface-muted)] accent-[#141518]"
+              />
+              <div className="flex justify-between text-[11px] text-[var(--life-text-subtle)] tabular-nums">
+                <span>0 ₴</span>
+                <span>5 000 ₴</span>
+                <span>10 000 ₴</span>
+                <span>15 000 ₴</span>
+                <span>20 000 ₴</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
               {[0, 1000, 3000, 5000, 10000].map((val) => {
-                const isCurrent = snowball.extra_minor === val * 100;
+                const isCurrent = simExtraMinor === val * 100;
                 return (
-                  <Link
+                  <button
                     key={val}
-                    href={val === 0 ? '/life/debts' : `/life/debts?extra=${val}`}
+                    type="button"
+                    onClick={() => setSimExtraMinor(val * 100)}
                     className={`inline-flex min-h-8 items-center rounded-full px-3 text-[12.5px] font-medium tabular-nums transition-colors ${
                       isCurrent
                         ? 'bg-[#141518] text-[#FCFCFA]'
@@ -827,48 +1002,80 @@ export function DebtsWorkspace({
                     }`}
                   >
                     {val === 0 ? 'Базовий план' : `+${val.toLocaleString('uk-UA')} ₴/міс`}
-                  </Link>
+                  </button>
                 );
               })}
             </div>
 
             {invalidExtra && (
-              <p role="alert" className="mt-3 text-[13px] text-[var(--life-error)]">
+              <p role="alert" className="text-[13px] text-[var(--life-error)]">
                 Введи невід’ємну суму до копійок. Показано базовий план.
               </p>
             )}
           </section>
 
-          {activeSavings && snowball.extra_minor > 0 && (
+          {activeSavings && simExtraMinor > 0 && (
             <section
               className={ui.entityTile}
               style={{ '--tile-bg': '#C9F0C4' } as React.CSSProperties}
             >
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-3">
                 <div>
                   <span className="inline-flex rounded-full bg-white/65 px-3 py-0.5 text-[12px] font-medium text-[#141518]">
-                    Ефект прискорення · +{formatMinor(snowball.extra_minor)}/міс
+                    Ефект прискорення · +{formatMinor(simExtraMinor)}/міс
                   </span>
                   <h3 className="mt-2 text-[1.375rem] font-bold tracking-[-0.03em] text-[#141518] tabular-nums">
                     −{activeSavings.months_saved ?? 0} міс. (~{activeSavings.days_saved_approx ?? 0} днів) до свободи · економія{' '}
                     {formatMinor(activeSavings.interest_saved_minor ?? 0)}
                   </h3>
                 </div>
+                {simStrategies.baseAv.feasible &&
+                simStrategies.avalanche.feasible &&
+                simStrategies.baseAv.months &&
+                simStrategies.avalanche.months ? (
+                  <svg
+                    viewBox="0 0 420 56"
+                    className="h-14 w-full max-w-[460px]"
+                    role="img"
+                    aria-label="Порівняння строку погашення до і після прискорення"
+                  >
+                    <text x="0" y="13" fontSize="11" fill="#2B4A2D" fontWeight="600">
+                      Базовий · {simStrategies.baseAv.months} міс.
+                    </text>
+                    <rect x="0" y="18" width="420" height="8" rx="4" fill="rgba(20,21,24,0.14)" />
+                    <text x="0" y="42" fontSize="11" fill="#141518" fontWeight="700">
+                      Із прискоренням · {simStrategies.avalanche.months} міс.
+                    </text>
+                    <rect
+                      x="0"
+                      y="47"
+                      width={Math.max(
+                        24,
+                        Math.round(
+                          (simStrategies.avalanche.months / Math.max(1, simStrategies.baseAv.months)) * 420,
+                        ),
+                      )}
+                      height="8"
+                      rx="4"
+                      fill="#141518"
+                    />
+                  </svg>
+                ) : null}
               </div>
             </section>
           )}
 
           <div className="grid gap-4 md:grid-cols-2">
             <StrategyPanel
-              title="Avalanche · Найвища ставка першою"
+              title="Лавина · Найвища ставка першою"
               subtitle="Мінімальна переплата на відсотках"
-              data={avalanche}
+              data={simStrategies.avalanche}
               accentBg="#DFD4FF"
             />
             <StrategyPanel
-              title="Snowball · Найменший борг першим"
-              subtitle="Найшвидше закриття першого договору"
-              data={snowball}
+              title="Снігова куля · Найменший борг першим"
+              subtitle="Швидкі перемоги — перший договір закривається раніше"
+              data={simStrategies.snowball}
               accentBg="#C8DFFE"
             />
           </div>
@@ -901,7 +1108,7 @@ export function DebtsWorkspace({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setDrawer({ type: 'details', debt: d })}
+                      onClick={() => setDrawer({ type: 'details', debtId: d.id })}
                       className="rounded-full bg-white/65 px-3 py-1 text-[12px] font-semibold text-[#141518]"
                     >
                       Історія
@@ -921,17 +1128,17 @@ export function DebtsWorkspace({
         title={
           drawer?.type === 'create'
             ? 'Нова позика'
-            : drawer?.type === 'pay'
-              ? `${drawer.debt.direction === 'owe' ? 'Погасити' : 'Отримати'} · ${drawer.debt.counterparty}`
-              : drawer?.type === 'terms'
-                ? `Умови · ${drawer.debt.counterparty}`
-                : drawer?.type === 'details'
-                  ? `Графік та історія · ${drawer.debt.counterparty}`
+            : drawer?.type === 'pay' && activeDrawerDebt
+              ? `${activeDrawerDebt.direction === 'owe' ? 'Погасити' : 'Отримати'} · ${activeDrawerDebt.counterparty}`
+              : drawer?.type === 'terms' && activeDrawerDebt
+                ? `Умови · ${activeDrawerDebt.counterparty}`
+                : drawer?.type === 'details' && activeDrawerDebt
+                  ? `Графік та історія · ${activeDrawerDebt.counterparty}`
                   : ''
         }
         subtitle={
-          drawer && drawer.type !== 'create'
-            ? `Залишок тіла: ${formatMinor(drawer.debt.remaining_minor)}`
+          activeDrawerDebt
+            ? `Залишок тіла: ${formatMinor(activeDrawerDebt.remaining_minor)}`
             : undefined
         }
       >
@@ -991,23 +1198,23 @@ export function DebtsWorkspace({
           </form>
         )}
 
-        {drawer?.type === 'pay' && (
+        {drawer?.type === 'pay' && activeDrawerDebt && (
           <SettlementForm
-            key={drawer.debt.id}
-            d={drawer.debt}
+            key={activeDrawerDebt.id}
+            d={activeDrawerDebt}
             accounts={accounts}
-            payments={paymentsByDebt[drawer.debt.id] ?? []}
+            payments={paymentsByDebt[activeDrawerDebt.id] ?? []}
             today={today}
             onSuccess={() => setDrawer(null)}
           />
         )}
 
-        {drawer?.type === 'terms' && (
-          <TermsEditForm key={drawer.debt.updated_at} d={drawer.debt} onSuccess={() => setDrawer(null)} />
+        {drawer?.type === 'terms' && activeDrawerDebt && (
+          <TermsEditForm key={activeDrawerDebt.updated_at} d={activeDrawerDebt} onSuccess={() => setDrawer(null)} />
         )}
 
-        {drawer?.type === 'details' && (() => {
-          const d = drawer.debt;
+        {drawer?.type === 'details' && activeDrawerDebt && (() => {
+          const d = activeDrawerDebt;
           const payments = paymentsByDebt[d.id] ?? [];
           const schedule = schedulesByDebt[d.id];
           const debtTerms = terms?.filter((row) => row.debt_id === d.id) ?? [];
@@ -1059,19 +1266,46 @@ export function DebtsWorkspace({
                         <div className="flex items-center gap-2.5 tabular-nums">
                           <strong className="text-[#141518] whitespace-nowrap">{formatMinor(p.amount_minor)}</strong>
                           {p.id === payments[0].id && (
-                            <form
-                              action={deleteDebtPaymentAction}
-                              onSubmit={(e) => {
-                                if (!window.confirm('Скасувати останній платіж і пов’язаний рух на рахунку?')) {
-                                  e.preventDefault();
-                                }
-                              }}
-                            >
-                              <input type="hidden" name="id" value={p.id} />
-                              <button type="submit" className="text-[12px] font-medium text-[#B62539] hover:underline">
+                            confirmCancelPayId === p.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => {
+                                    startDebtAction(async () => {
+                                      const fd = new FormData();
+                                      fd.set('id', p.id);
+                                      const res = await deleteDebtPaymentAction(fd);
+                                      setConfirmCancelPayId(null);
+                                      if (!res.ok) {
+                                        setActionBanner({ tone: 'error', text: res.error ?? 'Не вдалося скасувати платіж' });
+                                      } else {
+                                        emitLifeToast({ message: 'Платіж скасовано · баланс рахунку відновлено', tone: 'ok' });
+                                      }
+                                    });
+                                  }}
+                                  className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+                                >
+                                  Скасувати
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelPayId(null)}
+                                  className="min-h-8 rounded-full bg-[var(--life-surface-subtle)] px-2.5 text-[11.5px] font-medium text-[#141518]"
+                                >
+                                  Ні
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => setConfirmCancelPayId(p.id)}
+                                className="min-h-8 rounded-full px-2 text-[12px] font-medium text-[#B62539] hover:bg-[var(--life-error-tint)] disabled:opacity-50"
+                              >
                                 Скасувати
                               </button>
-                            </form>
+                            )
                           )}
                         </div>
                       </div>

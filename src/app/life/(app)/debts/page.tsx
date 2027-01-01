@@ -2,12 +2,14 @@ import { parseMoneyToMinor } from '@/lib/life/domain/money';
 import { DebtsWorkspace } from '@/components/life/debts/DebtsWorkspace';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
-import { computeDebtSchedule } from '@/lib/life/domain/debts';
+import {
+  computeDebtSavings,
+  computeDebtSchedule,
+  computeDebtStrategy,
+} from '@/lib/life/domain/debts';
 import { computeDebtMotivatorPresets } from '@/lib/life/domain/finance-view';
 import {
-  getDebtDetail,
-  getDebtsStrategyPair,
-  listDebts,
+  listDebtsWithPayments,
   listDebtTerms,
 } from '@/lib/life/services/debts';
 import { listAccountsWithBalances } from '@/lib/life/services/finance';
@@ -22,20 +24,31 @@ export default async function LifeDebtsPage({
 }) {
   const raw = (await searchParams).extra;
   const extra = typeof raw === 'string' ? parseMoneyToMinor(raw) : 0;
+  const extraMinor = extra ?? 0;
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
   const today = dateInTimeZone(settings.timezone);
 
-  const [debts, accounts, strategies, terms] = await Promise.all([
-    listDebts(supabase, user.id, { asOf: today }),
-    listAccountsWithBalances(supabase, user.id),
-    getDebtsStrategyPair(supabase, user.id, extra ?? 0),
+  // Single deduplicated batch: 0 N+1 getDebtDetail calls!
+  const [{ debts, paymentsByDebt }, accounts, terms] = await Promise.all([
+    listDebtsWithPayments(supabase, user.id, { asOf: today }),
+    listAccountsWithBalances(supabase, user.id, today),
     listDebtTerms(supabase, user.id),
   ]);
-  const { snowball, avalanche } = strategies;
 
-  const details = await Promise.all(debts.map((d) => getDebtDetail(supabase, user.id, d.id)));
-  const paymentsByDebt = Object.fromEntries(details.map((d) => [d.debt.id, d.payments]));
+  const openOwe = debts.filter((d) => d.direction === 'owe' && d.status === 'open');
+  const snowBase = computeDebtStrategy(openOwe, 'snowball', 0);
+  const avBase = computeDebtStrategy(openOwe, 'avalanche', 0);
+  const snowScenario = extraMinor > 0 ? computeDebtStrategy(openOwe, 'snowball', extraMinor) : snowBase;
+  const avScenario = extraMinor > 0 ? computeDebtStrategy(openOwe, 'avalanche', extraMinor) : avBase;
+  const snowball = {
+    ...snowScenario,
+    savings: extraMinor > 0 ? computeDebtSavings(snowBase, snowScenario) : null,
+  };
+  const avalanche = {
+    ...avScenario,
+    savings: extraMinor > 0 ? computeDebtSavings(avBase, avScenario) : null,
+  };
 
   const schedulesByDebt = Object.fromEntries(
     debts
@@ -55,7 +68,6 @@ export default async function LifeDebtsPage({
       }),
   );
 
-  const openOwe = debts.filter((d) => d.direction === 'owe' && d.status === 'open');
   const motivatorPresets = computeDebtMotivatorPresets(
     openOwe,
     'avalanche',

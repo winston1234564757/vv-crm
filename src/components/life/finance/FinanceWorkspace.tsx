@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useMemo, useState, useTransition } from 'react';
+import { useActionState, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import {
   ArrowDownLeft,
@@ -14,6 +14,7 @@ import {
   CreditCard,
   Landmark,
   LayoutGrid,
+  Pencil,
   PiggyBank,
   Plus,
   ReceiptText,
@@ -36,10 +37,14 @@ import {
   deleteRecurringAction,
   deleteSinkingFundAction,
   revertPrematureTxAction,
+  updateAccountAction,
+  updateCategoryAction,
+  updateRecurringAction,
   upsertBudgetAction,
   type FinanceActionState,
 } from '@/app/life/(app)/finance/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
 import {
@@ -141,8 +146,11 @@ type FinanceView = 'overview' | 'feed' | 'budget' | 'analytics' | 'capital';
 type DrawerMode =
   | null
   | { type: 'account' }
+  | { type: 'edit_account'; account: AccountWithBalance }
   | { type: 'category' }
+  | { type: 'edit_category'; category: LifeCategoryRow }
   | { type: 'recurring' }
+  | { type: 'edit_recurring'; recurring: LifeRecurringRow }
   | { type: 'fund' }
   | { type: 'fund_add'; fund: FundWithProgress }
   | { type: 'asset' }
@@ -174,10 +182,25 @@ function RecurringCreateForm({
     () => expenseOptions(categories, transactions.map((t) => t.category_id)),
     [categories, transactions],
   );
+  const archivedExpCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.kind === 'expense' && Boolean(c.archived_at) && !c.is_system)
+        .map((c) => ({ id: c.id, name: c.name })),
+    [categories],
+  );
   const incItems = useMemo(() => incomeOptions(categories), [categories]);
 
   const [selectedExp, setSelectedExp] = useState(() => (expItems[0] ? expenseId(expItems[0]) : ''));
   const [selectedInc, setSelectedInc] = useState(() => (incItems[0] ? expenseId(incItems[0]) : ''));
+
+  async function restoreCategory(id: string): Promise<boolean> {
+    const fd = new FormData();
+    fd.set('id', id);
+    fd.set('archived', 'false');
+    const res = await archiveCategoryAction(fd);
+    return Boolean(res.ok);
+  }
 
   const [state, formAction, pending] = useActionState(
     async (prev: FinanceActionState, fd: FormData) => {
@@ -259,6 +282,8 @@ function RecurringCreateForm({
           owner={ownerId}
           items={expItems}
           selected={selectedExp}
+          archivedCategories={archivedExpCategories}
+          onRestoreCategory={restoreCategory}
           onSelect={(nextKey) => {
             setSelectedExp(nextKey);
             setNewCategoryId(generateClientUuid());
@@ -332,9 +357,22 @@ function RecurringCreateForm({
       </div>
 
       {state.error ? (
-        <p role="alert" className="rounded-[12px] bg-[var(--life-error-tint)] px-3 py-2 text-[13px] font-medium text-[var(--life-error)]">
-          {state.error}
-        </p>
+        <div role="alert" className="space-y-2 rounded-[12px] bg-[var(--life-error-tint)] px-3 py-2 text-[13px] font-medium text-[var(--life-error)]">
+          <p>{state.error}</p>
+          {state.archivedCategoryId ? (
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await restoreCategory(state.archivedCategoryId!);
+                if (ok && kind === 'expense') setSelectedExp(state.archivedCategoryId!);
+                else if (ok && kind === 'income') setSelectedInc(state.archivedCategoryId!);
+              }}
+              className="inline-flex min-h-8 items-center rounded-full bg-white px-3 text-[12px] font-semibold text-[#141518]"
+            >
+              ↺ Відновити категорію зараз
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       <button
@@ -422,7 +460,38 @@ export function FinanceWorkspace({
   const [feedAccountFilter, setFeedAccountFilter] = useState('');
   const [feedCategoryFilter, setFeedCategoryFilter] = useState('');
   const [drawer, setDrawer] = useState<DrawerMode>(null);
+  const [showAllRecurring, setShowAllRecurring] = useState(false);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{ tone: 'error' | 'ok'; text: string } | null>(null);
   const [pendingAction, startPendingAction] = useTransition();
+
+  useEffect(() => {
+    function syncFromHash() {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'expense' || hash === 'income' || hash === 'transfer') {
+        setTxInitialKind(hash);
+        setTxDrawerOpen(true);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  function runFinanceAction(task: () => Promise<FinanceActionState>) {
+    setActionBanner(null);
+    startPendingAction(async () => {
+      const res = await task();
+      setConfirmDeleteKey(null);
+      if (!res.ok && res.error) {
+        setActionBanner({ tone: 'error', text: res.error });
+        emitLifeToast({ message: res.error, tone: 'error' });
+      } else if (res.ok && res.message) {
+        emitLifeToast({ message: res.message, tone: 'ok' });
+      }
+    });
+  }
 
   const activeAccounts = useMemo(() => accounts.filter((a) => !a.archived_at), [accounts]);
   const archivedAccounts = useMemo(() => accounts.filter((a) => Boolean(a.archived_at)), [accounts]);
@@ -450,7 +519,21 @@ export function FinanceWorkspace({
   const [accountState, accountFormAction, accountPending] = useActionState(
     async (prev: FinanceActionState, fd: FormData) => {
       const res = await createAccountAction(prev, fd);
-      if (res.ok) setDrawer(null);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: res.message ?? 'Рахунок додано', tone: 'ok' });
+      }
+      return res;
+    },
+    INITIAL,
+  );
+  const [editAccountState, editAccountFormAction, editAccountPending] = useActionState(
+    async (prev: FinanceActionState, fd: FormData) => {
+      const res = await updateAccountAction(prev, fd);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: res.message ?? 'Рахунок оновлено', tone: 'ok' });
+      }
       return res;
     },
     INITIAL,
@@ -458,7 +541,32 @@ export function FinanceWorkspace({
   const [categoryState, categoryFormAction, categoryPending] = useActionState(
     async (prev: FinanceActionState, fd: FormData) => {
       const res = await createCategoryAction(prev, fd);
-      if (res.ok) setDrawer(null);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: res.message ?? 'Категорію додано', tone: 'ok' });
+      }
+      return res;
+    },
+    INITIAL,
+  );
+  const [editCategoryState, editCategoryFormAction, editCategoryPending] = useActionState(
+    async (prev: FinanceActionState, fd: FormData) => {
+      const res = await updateCategoryAction(prev, fd);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: res.message ?? 'Категорію оновлено', tone: 'ok' });
+      }
+      return res;
+    },
+    INITIAL,
+  );
+  const [editRecurringState, editRecurringFormAction, editRecurringPending] = useActionState(
+    async (prev: FinanceActionState, fd: FormData) => {
+      const res = await updateRecurringAction(prev, fd);
+      if (res.ok) {
+        setDrawer(null);
+        emitLifeToast({ message: res.message ?? 'Регулярний платіж оновлено', tone: 'ok' });
+      }
       return res;
     },
     INITIAL,
@@ -591,6 +699,27 @@ export function FinanceWorkspace({
           </button>
         </div>
       </header>
+
+      {actionBanner ? (
+        <div
+          role={actionBanner.tone === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-[16px] px-4 py-2.5 text-[13px] font-medium ${
+            actionBanner.tone === 'error'
+              ? 'bg-[var(--life-error-tint)] text-[var(--life-error)]'
+              : 'bg-[#C9F0C4] text-[#141518]'
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            aria-label="Закрити повідомлення"
+            className="text-xs opacity-70 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
 
       {/* VIEW 1: BANKING CRAFT OVERVIEW (Monobank + Tally) */}
       {view === 'overview' && (
@@ -830,10 +959,10 @@ export function FinanceWorkspace({
                         type="button"
                         disabled={pendingAction}
                         onClick={() => {
-                          startPendingAction(async () => {
+                          runFinanceAction(async () => {
                             const fd = new FormData();
                             fd.set('id', tx.id);
-                            await revertPrematureTxAction(fd);
+                            return revertPrematureTxAction(fd);
                           });
                         }}
                         className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#141518] px-3.5 text-[12px] font-medium text-[#FCFCFA] hover:bg-[#23252a] disabled:opacity-45"
@@ -916,64 +1045,97 @@ export function FinanceWorkspace({
                     На цей місяць регулярних платежів не заплановано.
                   </p>
                 ) : (
-                  <ul className="divide-y divide-[var(--life-separator)]/70">
-                    {forecast.occurrences.slice(0, 6).map((occ) => {
-                      const catName = categoryById.get(occ.category_id)?.name;
-                      const accName = accountById.get(occ.account_id)?.name;
-                      const tpl = recurringById.get(occ.recurring_id);
-                      const isDueNow = occ.occurrence_date <= today;
-                      const canConfirm = Boolean(isDueNow && tpl && tpl.next_occurrence === occ.occurrence_date);
-                      const daysAhead = daysUntilIso(today, occ.occurrence_date);
-                      const label = occ.note?.trim()
-                        ? catName && occ.note.trim().toLowerCase() !== catName.toLowerCase()
-                          ? `${catName} · ${occ.note.trim()}`
-                          : occ.note.trim()
-                        : catName || 'Регулярний платіж';
+                  <div className="space-y-2">
+                    <ul className="divide-y divide-[var(--life-separator)]/70">
+                      {(showAllRecurring ? forecast.occurrences : forecast.occurrences.slice(0, 6)).map((occ) => {
+                        const catName = categoryById.get(occ.category_id)?.name;
+                        const accName = accountById.get(occ.account_id)?.name;
+                        const tpl = recurringById.get(occ.recurring_id);
+                        const isNextDue = Boolean(tpl && tpl.next_occurrence === occ.occurrence_date);
+                        const isDueNow = occ.occurrence_date <= today;
+                        const daysAhead = daysUntilIso(today, occ.occurrence_date);
+                        const canConfirm = isDueNow && isNextDue;
+                        const canConfirmEarly = !isDueNow && isNextDue && daysAhead > 0 && daysAhead <= 7;
+                        const label = occ.note?.trim()
+                          ? catName && occ.note.trim().toLowerCase() !== catName.toLowerCase()
+                            ? `${catName} · ${occ.note.trim()}`
+                            : occ.note.trim()
+                          : catName || 'Регулярний платіж';
 
-                      return (
-                        <li
-                          key={`${occ.recurring_id}-${occ.occurrence_date}`}
-                          className="flex items-center justify-between gap-3 py-2.5 first:pt-0.5 last:pb-0.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate text-[13.5px] font-medium text-[#141518]">
-                              {label}
+                        return (
+                          <li
+                            key={`${occ.recurring_id}-${occ.occurrence_date}`}
+                            className="flex items-center justify-between gap-3 py-2.5 first:pt-0.5 last:pb-0.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-[13.5px] font-medium text-[#141518]">
+                                {label}
+                              </div>
+                              <div className="text-[12px] text-[var(--life-text-muted)] tabular-nums">
+                                {occ.occurrence_date.split('-').reverse().join('.')}
+                                {accName ? ` · ${accName}` : ''} ·{' '}
+                                <strong className={occ.kind === 'income' ? 'text-[#007650]' : 'text-[#141518]'}>
+                                  {occ.kind === 'income' ? '+' : '−'}
+                                  {formatMinor(occ.amount_minor)}
+                                </strong>
+                              </div>
                             </div>
-                            <div className="text-[12px] text-[var(--life-text-muted)] tabular-nums">
-                              {occ.occurrence_date.split('-').reverse().join('.')}
-                              {accName ? ` · ${accName}` : ''} ·{' '}
-                              <strong className={occ.kind === 'income' ? 'text-[#007650]' : 'text-[#141518]'}>
-                                {occ.kind === 'income' ? '+' : '−'}
-                                {formatMinor(occ.amount_minor)}
-                              </strong>
-                            </div>
-                          </div>
-                          {canConfirm ? (
-                            <button
-                              type="button"
-                              disabled={pendingAction}
-                              onClick={() => {
-                                startPendingAction(async () => {
-                                  const fd = new FormData();
-                                  fd.set('recurring_id', occ.recurring_id);
-                                  fd.set('occurrence_date', occ.occurrence_date);
-                                  await confirmRecurringAction(fd);
-                                });
-                              }}
-                              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-[#141518] px-3 text-[12px] font-medium text-[#FCFCFA] hover:bg-[#23252a] transition-colors"
-                            >
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              Провести
-                            </button>
-                          ) : (
-                            <span className="shrink-0 rounded-full bg-[var(--life-surface-subtle)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--life-text-muted)] tabular-nums">
-                              {daysAhead > 0 ? `через ${daysAhead} дн.` : 'За графіком'}
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
+                            {canConfirm ? (
+                              <button
+                                type="button"
+                                disabled={pendingAction}
+                                onClick={() => {
+                                  runFinanceAction(async () => {
+                                    const fd = new FormData();
+                                    fd.set('recurring_id', occ.recurring_id);
+                                    fd.set('occurrence_date', occ.occurrence_date);
+                                    return confirmRecurringAction(fd);
+                                  });
+                                }}
+                                className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-[#141518] px-3 text-[12px] font-medium text-[#FCFCFA] hover:bg-[#23252a] transition-colors"
+                              >
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                Провести
+                              </button>
+                            ) : canConfirmEarly ? (
+                              <button
+                                type="button"
+                                disabled={pendingAction}
+                                onClick={() => {
+                                  runFinanceAction(async () => {
+                                    const fd = new FormData();
+                                    fd.set('recurring_id', occ.recurring_id);
+                                    fd.set('occurrence_date', occ.occurrence_date);
+                                    fd.set('early_today', 'true');
+                                    return confirmRecurringAction(fd);
+                                  });
+                                }}
+                                title={`Провести сьогодні (${today.split('-').reverse().join('.')}) замість ${occ.occurrence_date.split('-').reverse().join('.')}`}
+                                className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[11.5px] font-medium text-[#141518] hover:bg-[#C8DFFE] transition-colors"
+                              >
+                                Провести сьогодні
+                              </button>
+                            ) : (
+                              <span className="shrink-0 rounded-full bg-[var(--life-surface-subtle)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--life-text-muted)] tabular-nums">
+                                {daysAhead > 0 ? `через ${daysAhead} дн.` : 'За графіком'}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {forecast.occurrences.length > 6 ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRecurring((v) => !v)}
+                        className="w-full rounded-[12px] bg-[var(--life-surface-subtle)] py-2 text-[12.5px] font-medium text-[#141518] hover:bg-[var(--life-surface-muted)]"
+                      >
+                        {showAllRecurring
+                          ? 'Згорнути список'
+                          : `Показати всі (${forecast.occurrences.length})`}
+                      </button>
+                    ) : null}
+                  </div>
                 )}
               </article>
             </div>
@@ -1171,26 +1333,53 @@ export function FinanceWorkspace({
                           {r.next_occurrence.split('-').reverse().join('.')}
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 tabular-nums">
+                      <div className="flex items-center gap-2 tabular-nums">
                         <strong className={r.kind === 'income' ? 'text-[#007650]' : 'text-[#141518]'}>
                           {r.kind === 'income' ? '+' : '−'}
                           {formatMinor(r.amount_minor)}
                         </strong>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!window.confirm('Видалити регулярний шаблон?')) return;
-                            startPendingAction(async () => {
-                              const fd = new FormData();
-                              fd.set('id', r.id);
-                              await deleteRecurringAction(fd);
-                            });
-                          }}
-                          aria-label="Видалити регулярний шаблон"
-                          className="grid h-8 w-8 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
+                          onClick={() => setDrawer({ type: 'edit_recurring', recurring: r })}
+                          aria-label={`Редагувати регулярний шаблон ${title}`}
+                          className="grid h-9 w-9 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-[var(--life-surface-subtle)] hover:text-[#141518]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
+                        {confirmDeleteKey === `rec:${r.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={pendingAction}
+                              onClick={() => {
+                                runFinanceAction(async () => {
+                                  const fd = new FormData();
+                                  fd.set('id', r.id);
+                                  return deleteRecurringAction(fd);
+                                });
+                              }}
+                              className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+                            >
+                              Видалити
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="min-h-8 rounded-full bg-[var(--life-surface-subtle)] px-2.5 text-[11.5px] font-medium text-[#141518]"
+                            >
+                              Ні
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`rec:${r.id}`)}
+                            aria-label="Видалити регулярний шаблон"
+                            className="grid h-9 w-9 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1287,20 +1476,30 @@ export function FinanceWorkspace({
                         {acc.name}
                       </h3>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        startPendingAction(async () => {
-                          const fd = new FormData();
-                          fd.set('id', acc.id);
-                          fd.set('archived', 'true');
-                          await archiveAccountAction(fd);
-                        });
-                      }}
-                      className="text-[12px] text-[var(--life-text-subtle)] hover:text-[#141518]"
-                    >
-                      В архів
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Редагувати рахунок ${acc.name}`}
+                        onClick={() => setDrawer({ type: 'edit_account', account: acc })}
+                        className="grid h-8 w-8 place-items-center rounded-full text-[var(--life-text-subtle)] hover:bg-[var(--life-surface-subtle)] hover:text-[#141518]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          runFinanceAction(async () => {
+                            const fd = new FormData();
+                            fd.set('id', acc.id);
+                            fd.set('archived', 'true');
+                            return archiveAccountAction(fd);
+                          });
+                        }}
+                        className="text-[12px] text-[var(--life-text-subtle)] hover:text-[#141518]"
+                      >
+                        В архів
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3">
                     <MoneyDisplay minor={acc.balance_minor} size="card" className="text-[#141518]" />
@@ -1324,11 +1523,11 @@ export function FinanceWorkspace({
                     key={acc.id}
                     type="button"
                     onClick={() => {
-                      startPendingAction(async () => {
+                      runFinanceAction(async () => {
                         const fd = new FormData();
                         fd.set('id', acc.id);
                         fd.set('archived', 'false');
-                        await archiveAccountAction(fd);
+                        return archiveAccountAction(fd);
                       });
                     }}
                     className="rounded-full bg-[var(--life-surface-subtle)] px-3 py-1 hover:text-[#141518]"
@@ -1383,21 +1582,40 @@ export function FinanceWorkspace({
                           >
                             + Внесок
                           </button>
-                          <button
-                            type="button"
-                            aria-label={`Видалити скарбничку ${fund.name}`}
-                            onClick={() => {
-                              if (!window.confirm(`Видалити скарбничку «${fund.name}»?`)) return;
-                              startPendingAction(async () => {
-                                const fd = new FormData();
-                                fd.set('id', fund.id);
-                                await deleteSinkingFundAction(fd);
-                              });
-                            }}
-                            className="grid h-8 w-8 place-items-center rounded-full text-[#324259] hover:bg-white/60 hover:text-[#B62539]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          {confirmDeleteKey === `fund:${fund.id}` ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={pendingAction}
+                                onClick={() => {
+                                  runFinanceAction(async () => {
+                                    const fd = new FormData();
+                                    fd.set('id', fund.id);
+                                    return deleteSinkingFundAction(fd);
+                                  });
+                                }}
+                                className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+                              >
+                                Видалити
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="min-h-8 rounded-full bg-white/85 px-2.5 text-[11.5px] font-medium text-[#141518]"
+                              >
+                                Ні
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Видалити скарбничку ${fund.name}`}
+                              onClick={() => setConfirmDeleteKey(`fund:${fund.id}`)}
+                              className="grid h-9 w-9 place-items-center rounded-full text-[#324259] hover:bg-white/60 hover:text-[#B62539]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
                       </div>
                       <div className="mt-3">
@@ -1451,21 +1669,40 @@ export function FinanceWorkspace({
                         >
                           Оцінити
                         </button>
-                        <button
-                          type="button"
-                          aria-label={`Видалити актив ${asset.name}`}
-                          onClick={() => {
-                            if (!window.confirm(`Видалити актив «${asset.name}»?`)) return;
-                            startPendingAction(async () => {
-                              const fd = new FormData();
-                              fd.set('id', asset.id);
-                              await deleteAssetAction(fd);
-                            });
-                          }}
-                          className="grid h-8 w-8 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        {confirmDeleteKey === `asset:${asset.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={pendingAction}
+                              onClick={() => {
+                                runFinanceAction(async () => {
+                                  const fd = new FormData();
+                                  fd.set('id', asset.id);
+                                  return deleteAssetAction(fd);
+                                });
+                              }}
+                              className="min-h-8 rounded-full bg-[var(--life-error)] px-2.5 text-[11.5px] font-semibold text-white"
+                            >
+                              Видалити
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="min-h-8 rounded-full bg-[var(--life-surface-subtle)] px-2.5 text-[11.5px] font-medium text-[#141518]"
+                            >
+                              Ні
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Видалити актив ${asset.name}`}
+                            onClick={() => setConfirmDeleteKey(`asset:${asset.id}`)}
+                            className="grid h-9 w-9 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-[var(--life-error-tint)] hover:text-[var(--life-error)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1501,17 +1738,28 @@ export function FinanceWorkspace({
                       className="h-2 w-2 rounded-full"
                       style={{ backgroundColor: cat.kind === 'income' ? '#0A7A53' : '#141518' }}
                     />
-                    {cat.name}
+                    {cat.is_system ? (
+                      <span>{cat.name}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDrawer({ type: 'edit_category', category: cat })}
+                        className="hover:underline"
+                        title="Перейменувати категорію"
+                      >
+                        {cat.name}
+                      </button>
+                    )}
                     {!cat.is_system && (
                       <button
                         type="button"
                         aria-label={`Архівувати ${cat.name}`}
                         onClick={() => {
-                          startPendingAction(async () => {
+                          runFinanceAction(async () => {
                             const fd = new FormData();
                             fd.set('id', cat.id);
                             fd.set('archived', 'true');
-                            await archiveCategoryAction(fd);
+                            return archiveCategoryAction(fd);
                           });
                         }}
                         className="ml-0.5 text-[var(--life-text-subtle)] hover:text-[#B62539]"
@@ -1536,11 +1784,11 @@ export function FinanceWorkspace({
                         type="button"
                         disabled={pendingAction}
                         onClick={() => {
-                          startPendingAction(async () => {
+                          runFinanceAction(async () => {
                             const fd = new FormData();
                             fd.set('id', cat.id);
                             fd.set('archived', 'false');
-                            await archiveCategoryAction(fd);
+                            return archiveCategoryAction(fd);
                           });
                         }}
                         className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)]/65 px-3 text-[12px] font-medium text-[var(--life-text-muted)] transition-colors hover:bg-[#C9F0C4] hover:text-[#141518] disabled:opacity-50"
@@ -1576,23 +1824,202 @@ export function FinanceWorkspace({
         title={
           drawer?.type === 'account'
             ? 'Новий рахунок'
-            : drawer?.type === 'category'
-              ? 'Нова категорія'
-              : drawer?.type === 'recurring'
-                ? 'Новий регулярний платіж'
-                : drawer?.type === 'fund'
-                  ? 'Нова скарбничка'
-                  : drawer?.type === 'fund_add'
-                    ? `Внесок · ${drawer.fund.name}`
-                    : drawer?.type === 'asset'
-                      ? 'Новий актив'
-                      : drawer?.type === 'asset_val'
-                        ? `Оцінка · ${drawer.asset.name}`
-                        : drawer?.type === 'budget_line'
-                          ? `Ліміт · ${drawer.line.category_name}`
-                          : ''
+            : drawer?.type === 'edit_account'
+              ? `Рахунок · ${drawer.account.name}`
+              : drawer?.type === 'category'
+                ? 'Нова категорія'
+                : drawer?.type === 'edit_category'
+                  ? `Категорія · ${drawer.category.name}`
+                  : drawer?.type === 'recurring'
+                    ? 'Новий регулярний платіж'
+                    : drawer?.type === 'edit_recurring'
+                      ? 'Редагувати регулярний платіж'
+                      : drawer?.type === 'fund'
+                        ? 'Нова скарбничка'
+                        : drawer?.type === 'fund_add'
+                          ? `Внесок · ${drawer.fund.name}`
+                          : drawer?.type === 'asset'
+                            ? 'Новий актив'
+                            : drawer?.type === 'asset_val'
+                              ? `Оцінка · ${drawer.asset.name}`
+                              : drawer?.type === 'budget_line'
+                                ? `Ліміт · ${drawer.line.category_name}`
+                                : ''
         }
       >
+        {drawer?.type === 'edit_account' && (
+          <form key={drawer.account.id} action={editAccountFormAction} className="space-y-4">
+            <input type="hidden" name="id" value={drawer.account.id} />
+            <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+              <span>Назва рахунку</span>
+              <input
+                name="name"
+                required
+                defaultValue={drawer.account.name}
+                className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3.5 text-[14px] text-[#141518]"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Тип</span>
+                <select
+                  name="type"
+                  defaultValue={drawer.account.type}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3.5 text-[14px] text-[#141518]"
+                >
+                  <option value="card">Картка</option>
+                  <option value="cash">Готівка</option>
+                  <option value="bank">Банківський рахунок</option>
+                  <option value="savings">Скарбничка</option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Початковий баланс, ₴</span>
+                <input
+                  name="opening_balance"
+                  inputMode="decimal"
+                  defaultValue={(drawer.account.opening_balance_minor / 100).toFixed(2).replace('.', ',')}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3.5 text-[14px] font-semibold text-[#141518] tabular-nums"
+                />
+              </label>
+            </div>
+            {editAccountState.error && (
+              <p role="alert" className="text-[13px] text-[var(--life-error)]">{editAccountState.error}</p>
+            )}
+            <button
+              type="submit"
+              disabled={editAccountPending}
+              className="min-h-11 w-full rounded-full bg-[#141518] text-sm font-medium text-[#FCFCFA]"
+            >
+              {editAccountPending ? 'Зберігаю…' : 'Зберегти рахунок'}
+            </button>
+          </form>
+        )}
+
+        {drawer?.type === 'edit_category' && (
+          <form key={drawer.category.id} action={editCategoryFormAction} className="space-y-4">
+            <input type="hidden" name="id" value={drawer.category.id} />
+            <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+              <span>Назва категорії</span>
+              <input
+                name="name"
+                required
+                defaultValue={drawer.category.name}
+                className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3.5 text-[14px] text-[#141518]"
+              />
+            </label>
+            {editCategoryState.error && (
+              <p role="alert" className="text-[13px] text-[var(--life-error)]">{editCategoryState.error}</p>
+            )}
+            <button
+              type="submit"
+              disabled={editCategoryPending}
+              className="min-h-11 w-full rounded-full bg-[#141518] text-sm font-medium text-[#FCFCFA]"
+            >
+              {editCategoryPending ? 'Зберігаю…' : 'Зберегти назву'}
+            </button>
+          </form>
+        )}
+
+        {drawer?.type === 'edit_recurring' && (
+          <form key={drawer.recurring.id} action={editRecurringFormAction} className="space-y-4">
+            <input type="hidden" name="id" value={drawer.recurring.id} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Сума, ₴</span>
+                <input
+                  name="amount"
+                  required
+                  inputMode="decimal"
+                  defaultValue={(drawer.recurring.amount_minor / 100).toFixed(2).replace('.', ',')}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[15px] font-semibold text-[#141518] tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Рахунок</span>
+                <select
+                  name="account_id"
+                  required
+                  defaultValue={drawer.recurring.account_id}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+                >
+                  {accounts
+                    .filter((a) => !a.archived_at || a.id === drawer.recurring.account_id)
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}{a.archived_at ? ' (архів)' : ''}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+            <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+              <span>Категорія</span>
+              <select
+                name="category_id"
+                required
+                defaultValue={drawer.recurring.category_id}
+                className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+              >
+                {categories
+                  .filter(
+                    (c) =>
+                      c.kind === drawer.recurring.kind &&
+                      !c.is_system &&
+                      (!c.archived_at || c.id === drawer.recurring.category_id),
+                  )
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{c.archived_at ? ' (архів)' : ''}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+              <span>Назва / коментар</span>
+              <input
+                name="note"
+                required
+                defaultValue={drawer.recurring.note ?? ''}
+                className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Періодичність</span>
+                <select
+                  name="freq"
+                  defaultValue={drawer.recurring.freq}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+                >
+                  <option value="monthly">Щомісяця</option>
+                  <option value="weekly">Щотижня</option>
+                  <option value="yearly">Щороку</option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+                <span>Наступна дата</span>
+                <input
+                  name="next_occurrence"
+                  type="date"
+                  required
+                  defaultValue={drawer.recurring.next_occurrence}
+                  className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+                />
+              </label>
+            </div>
+            {editRecurringState.error && (
+              <p role="alert" className="text-[13px] text-[var(--life-error)]">{editRecurringState.error}</p>
+            )}
+            <button
+              type="submit"
+              disabled={editRecurringPending}
+              className="min-h-11 w-full rounded-full bg-[#141518] text-sm font-medium text-[#FCFCFA]"
+            >
+              {editRecurringPending ? 'Зберігаю…' : 'Зберегти шаблон'}
+            </button>
+          </form>
+        )}
         {drawer?.type === 'account' && (
           <form action={accountFormAction} className="space-y-4">
             <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
@@ -1642,7 +2069,7 @@ export function FinanceWorkspace({
         )}
 
         {drawer?.type === 'budget_line' && (
-          <form action={budgetFormAction} className="space-y-4">
+          <form key={drawer.line.category_id} action={budgetFormAction} className="space-y-4">
             <input type="hidden" name="category_id" value={drawer.line.category_id} />
             <input type="hidden" name="month" value={month} />
             <p className="text-[13.5px] text-[var(--life-text-muted)] tabular-nums">
@@ -1701,7 +2128,7 @@ export function FinanceWorkspace({
         )}
 
         {drawer?.type === 'fund_add' && (
-          <form action={contribFormAction} className="space-y-4">
+          <form key={drawer.fund.id} action={contribFormAction} className="space-y-4">
             <input type="hidden" name="fund_id" value={drawer.fund.id} />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
@@ -1757,7 +2184,7 @@ export function FinanceWorkspace({
         )}
 
         {drawer?.type === 'asset_val' && (
-          <form action={valuationFormAction} className="space-y-4">
+          <form key={drawer.asset.id} action={valuationFormAction} className="space-y-4">
             <input type="hidden" name="asset_id" value={drawer.asset.id} />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">

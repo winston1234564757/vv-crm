@@ -27,6 +27,7 @@ export function ProjectHistory({ day, id, projects, busy, save, tasks }: Props) 
   const [step, write] = useState('');
   const [reason, pick] = useState('size');
   const [kind, select] = useState<ProjectEvent['kind']>('work');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [message, report] = useState('');
 
   const h = day.histories?.[id];
@@ -337,19 +338,38 @@ export function ProjectHistory({ day, id, projects, busy, save, tasks }: Props) 
                         {e.day} · {eventNames[e.kind]}
                         {e.minutes ? ` · ${e.minutes} хв` : ''}
                       </span>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label="Видалити запис"
-                        onClick={() => {
-                          if (window.confirm('Видалити запис разом із вкладенням?')) {
-                            save({ ...day.body, projectLog: all.filter((x) => x.id !== e.id) });
-                          }
-                        }}
-                        className="grid h-7 w-7 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-white hover:text-[var(--life-error)]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      {confirmDeleteId === e.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              save({ ...day.body, projectLog: all.filter((x) => x.id !== e.id) });
+                            }}
+                            className="min-h-7 rounded-full bg-[var(--life-error)] px-2.5 text-[11px] font-semibold text-white"
+                          >
+                            Видалити
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-7 rounded-full bg-white px-2 text-[11px] font-medium text-[#141518]"
+                          >
+                            Ні
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label="Видалити запис"
+                          onClick={() => setConfirmDeleteId(e.id)}
+                          className="grid h-7 w-7 place-items-center rounded-full text-[var(--life-text-muted)] hover:bg-white hover:text-[var(--life-error)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                     <p className="whitespace-pre-wrap text-[var(--life-text-muted)]">{e.text}</p>
                     <JournalMedia entry={e.id} />

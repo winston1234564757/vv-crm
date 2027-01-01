@@ -1,5 +1,5 @@
-import { errorResponse, ok } from '@/lib/life/api/response';
-import { requireLifeApiUser } from '@/lib/life/auth';
+import { errorResponse, LifeApiError, ok } from '@/lib/life/api/response';
+import { getLifePageAuth, requireLifeApiUser } from '@/lib/life/auth';
 import { readStoredPlan, emptyPlan } from '@/lib/life/domain/plan';
 import { fetchUkraineWeather } from '@/lib/life/services/weather';
 
@@ -7,7 +7,12 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const { user, supabase } = await requireLifeApiUser(request);
+    const hasBearer = Boolean(request.headers.get('authorization')?.trim());
+    const auth = hasBearer ? await requireLifeApiUser(request) : await getLifePageAuth();
+    if (!auth) {
+      throw new LifeApiError('UNAUTHENTICATED', 'Потрібна авторизація', 401);
+    }
+    const { user, supabase } = auth;
     const url = new URL(request.url);
     let city = url.searchParams.get('city')?.trim() ?? '';
 

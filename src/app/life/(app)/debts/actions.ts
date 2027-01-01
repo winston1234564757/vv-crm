@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { unstable_rethrow } from 'next/navigation';
 import { ZodError } from 'zod';
 import { LifeApiError, zodFieldErrors } from '@/lib/life/api/response';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -23,6 +24,7 @@ function str(fd: FormData, key: string): string {
 }
 
 function handleError(error: unknown): DebtActionState {
+  unstable_rethrow(error);
   if (error instanceof LifeApiError) {
     return { ok: false, error: error.message };
   }
@@ -41,8 +43,8 @@ function revalidateDebts() {
 }
 
 export async function createDebtAction(_prev: DebtActionState, fd: FormData): Promise<DebtActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const principalMinor = parseMoneyToMinor(str(fd, 'principal'));
     if (principalMinor === null || principalMinor <= 0) {
       return { ok: false, error: 'Вкажіть коректну суму боргу' };
@@ -81,8 +83,8 @@ export async function createDebtAction(_prev: DebtActionState, fd: FormData): Pr
 }
 
 export async function createDebtPaymentAction(_prev: DebtActionState, fd: FormData): Promise<DebtActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const { user, supabase } = await requireLifePageUser();
     const amountMinor = parseMoneyToMinor(str(fd, 'amount'));
     if (amountMinor === null || amountMinor <= 0) {
       return { ok: false, error: 'Вкажіть коректну суму платежу' };
@@ -107,21 +109,31 @@ export async function createDebtPaymentAction(_prev: DebtActionState, fd: FormDa
   }
 }
 
-export async function deleteDebtAction(fd: FormData): Promise<void> {
+export async function deleteDebtAction(fd: FormData): Promise<DebtActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteDebt(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateDebts();
+  try {
+    await deleteDebt(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateDebts();
+    return { ok: true, message: 'Борг видалено' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
-export async function deleteDebtPaymentAction(fd: FormData): Promise<void> {
+export async function deleteDebtPaymentAction(fd: FormData): Promise<DebtActionState> {
   const { user, supabase } = await requireLifePageUser();
-  await deleteDebtPayment(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
-  revalidateDebts();
+  try {
+    await deleteDebtPayment(supabase, user.id, uuidSchema.parse(str(fd, 'id')));
+    revalidateDebts();
+    return { ok: true, message: 'Платіж скасовано' };
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 export async function termsAction(_:DebtActionState,fd:FormData):Promise<DebtActionState> {
+  const { user, supabase } = await requireLifePageUser();
   try {
-    const {user,supabase}=await requireLifePageUser();
     const value=(key:string)=>str(fd,key)?parseMoneyToMinor(str(fd,key))??-1:null;
     await saveTerms(supabase,user.id,{id:str(fd,'id'),expected_updated_at:str(fd,'updated_at')||undefined,interest_rate_bps:value('rate'),
       minimum_payment_minor:value('minimum'),payment_day:Number(str(fd,'day'))||null,due_date:str(fd,'due')||null});

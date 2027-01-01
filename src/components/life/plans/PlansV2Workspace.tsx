@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, useTransition, type CSSProperties, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -50,10 +50,12 @@ import {
 import { ProjectIncubator } from '@/components/life/ProjectIncubator';
 import { ProjectHistory } from '@/components/life/ProjectHistory';
 import { ProjectPassportForm, ProjectReadiness } from '@/components/life/ProjectPassportForm';
+import { TaskDetailDrawer } from '@/components/life/tasks/TaskDetailDrawer';
 import { BentoCard } from '@/components/life/ui/BentoCard';
 import { Chip } from '@/components/life/ui/Chip';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
+import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import rhythm from '@/components/life/rhythm.module.css';
 import ui from '@/components/life/ui/ui.module.css';
@@ -215,9 +217,32 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
   const [view, setView] = useState<ViewMode>(initialView);
   const [horizonFilter, setHorizonFilter] = useState<HorizonFilter>('all');
   const [drawerAim, setDrawerAim] = useState<AimDraft | null>(null);
-  const [drawerProject, setDrawerProject] = useState<LifeProjectRow | null>(null);
+  const [confirmDeleteAim, setConfirmDeleteAim] = useState(false);
+  const [drawerProjectId, setDrawerProjectId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [attachingDreamId, setAttachingDreamId] = useState<string | null>(null);
+
+  const drawerProject = useMemo(
+    () => (drawerProjectId ? projects.find((p) => p.id === drawerProjectId) ?? null : null),
+    [drawerProjectId, projects],
+  );
+  const selectedTask = useMemo(
+    () => (selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null),
+    [selectedTaskId, tasks],
+  );
+
+  useEffect(() => {
+    function syncFromHash() {
+      if (window.location.hash === '#new-aim') {
+        setDrawerAim(createEmptyDraft('dream'));
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
 
   // Quiet inline 1-field composers
   const [quickGoalTitle, setQuickGoalTitle] = useState('');
@@ -341,7 +366,8 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
         return;
       }
       setDrawerAim(null);
-      setFeedback({ tone: 'positive', text: 'Видалено.' });
+      setConfirmDeleteAim(false);
+      emitLifeToast({ message: 'Видалено', tone: 'ok' });
     });
   }
 
@@ -551,7 +577,7 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
         className={`${ui.dreamCard} group ${
           options?.featured ? 'min-h-[188px] sm:min-h-[256px]' : 'min-h-[188px] sm:min-h-[208px]'
         }`}
-        style={{ background: theme.gradient || preset.gradient }}
+        style={{ background: preset.gradient || theme.gradient }}
       >
         {/* Top line: quiet sentence-case identity + subtle hover affordance */}
         <div className="relative z-10 flex items-center justify-between gap-3">
@@ -797,7 +823,7 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
           <div className="flex items-start justify-between gap-3">
             <button
               type="button"
-              onClick={() => setDrawerProject(project)}
+              onClick={() => setDrawerProjectId(project.id)}
               className="group flex min-w-0 flex-1 items-center gap-3.5 text-left"
             >
               <span
@@ -836,7 +862,7 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
 
             <button
               type="button"
-              onClick={() => setDrawerProject(project)}
+              onClick={() => setDrawerProjectId(project.id)}
               aria-label={`Паспорт проєкту ${project.name}`}
               className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--life-text-subtle)] transition-colors hover:bg-black/[0.05] hover:text-[#141518]"
             >
@@ -849,33 +875,38 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
             <ul className="divide-y divide-[var(--life-separator)]/70">
               {pTasks.slice(0, 5).map((task) => (
                 <li key={task.id} className="flex items-center justify-between gap-2.5 py-2 first:pt-0.5 last:pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleTask(task)}
-                    className="group/task flex min-w-0 flex-1 items-center gap-2.5 text-left text-[13.5px]"
-                  >
-                    {task.status === 'done' ? (
-                      <CheckCircle2
-                        className="h-[17px] w-[17px] shrink-0"
-                        style={{ color: theme.accent }}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Circle
-                        className="h-[17px] w-[17px] shrink-0 text-[var(--life-border-strong)] transition-colors group-hover/task:text-[var(--life-text)]"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span
-                      className={`truncate ${
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5 text-[13.5px]">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTask(task)}
+                      aria-label={task.status === 'done' ? `Повернути задачу ${task.title}` : `Завершити задачу ${task.title}`}
+                      className="shrink-0"
+                    >
+                      {task.status === 'done' ? (
+                        <CheckCircle2
+                          className="h-[17px] w-[17px]"
+                          style={{ color: theme.accent }}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Circle
+                          className="h-[17px] w-[17px] text-[var(--life-border-strong)] transition-colors hover:text-[var(--life-text)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTaskId(task.id)}
+                      className={`min-w-0 flex-1 truncate text-left hover:underline ${
                         task.status === 'done'
                           ? 'line-through text-[var(--life-text-subtle)]'
                           : 'text-[var(--life-text)]'
                       }`}
                     >
                       {task.title}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                   <div className="flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-[var(--life-text-subtle)]">
                     {task.interruptible && (
                       <Zap className="h-3 w-3 text-[var(--life-warning)]" aria-hidden="true" />
@@ -913,6 +944,16 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
               placeholder="Додати задачу… Enter"
               className="min-h-8 w-full bg-transparent px-1 text-[13px] text-[var(--life-text)] placeholder:text-[var(--life-text-subtle)] focus:outline-none"
             />
+            {isFocusedComposer && quickTaskTitle.trim().length > 0 ? (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleQuickTaskSubmit(project.id)}
+                className="min-h-8 shrink-0 rounded-full bg-[#141518] px-3 text-[12px] font-medium text-[#FCFCFA]"
+              >
+                Додати
+              </button>
+            ) : null}
           </div>
 
           {isFocusedComposer && (
@@ -987,13 +1028,13 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
             ]}
           />
 
-          {/* THE SINGLE FILLED PRIMARY ACTION ON THE SCREEN (desktop; on mobile the floating dock '+' owns creation) */}
-          <div className="relative hidden sm:block">
+          {/* THE SINGLE FILLED PRIMARY ACTION ON THE SCREEN */}
+          <div className="relative">
             <button
               type="button"
               onClick={() => setCreateMenuOpen((o) => !o)}
               aria-expanded={createMenuOpen}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#141518] px-5 text-sm font-medium text-[#fcfcfa] shadow-[0_6px_16px_-8px_rgba(20,21,24,0.45)] transition-colors hover:bg-[#23252a]"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#141518] px-4 text-sm font-medium text-[#fcfcfa] shadow-[0_6px_16px_-8px_rgba(20,21,24,0.45)] transition-colors hover:bg-[#23252a] sm:px-5"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Додати
@@ -1486,7 +1527,7 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
 
                 <div className="space-y-2">
                   <div className="text-xs font-medium text-[var(--life-text-muted)]">
-                    Відтінок картки (12 OKLCH)
+                    Обкладинка
                   </div>
                   <div className="grid grid-cols-6 gap-2">
                     {DREAM_GRADIENT_PRESETS.map((preset) => {
@@ -1635,15 +1676,35 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
 
             <div className="flex items-center justify-between gap-3 border-t border-[var(--life-separator)] pt-4">
               {!drawerAim.isNew && drawerAim.id ? (
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={handleDeleteDrawerAim}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-4 text-sm font-medium text-[var(--life-error)] hover:brightness-95"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  Видалити
-                </button>
+                confirmDeleteAim ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={handleDeleteDrawerAim}
+                      className="inline-flex min-h-10 items-center rounded-full bg-[var(--life-error)] px-3.5 text-[12.5px] font-semibold text-white"
+                    >
+                      Так, видалити
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAim(false)}
+                      className="inline-flex min-h-10 items-center rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12.5px] font-medium text-[#141518]"
+                    >
+                      Ні
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => setConfirmDeleteAim(true)}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--life-error-tint)] px-4 text-sm font-medium text-[var(--life-error)] hover:brightness-95"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Видалити
+                  </button>
+                )
               ) : (
                 <span />
               )}
@@ -1663,7 +1724,7 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
       {/* PROJECT DETAILS SLIDEOVER */}
       <DrawerSheet
         open={drawerProject !== null}
-        onClose={() => setDrawerProject(null)}
+        onClose={() => setDrawerProjectId(null)}
         title={drawerProject?.name ?? ''}
         subtitle="Паспорт проєкту, етапи, бюджет та історія"
       >
@@ -1698,6 +1759,15 @@ export function PlansV2Workspace({ day, aims, links, projects, tasks, initialVie
           </div>
         )}
       </DrawerSheet>
+
+      <TaskDetailDrawer
+        task={selectedTask}
+        allTasks={tasks}
+        projects={projects}
+        today={day.date}
+        timezone="Europe/Kyiv"
+        onClose={() => setSelectedTaskId(null)}
+      />
     </div>
   );
 }

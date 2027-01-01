@@ -40,11 +40,14 @@ function normalizePayment(row: LifeDebtPaymentRow): LifeDebtPaymentRow {
   };
 }
 
-export async function listDebts(
+export async function listDebtsWithPayments(
   supabase: LifeSupabase,
   userId: string,
   filters: { asOf?: string; direction?: DebtDirection; status?: 'open' | 'closed' } = {},
-): Promise<DebtWithBalance[]> {
+): Promise<{
+  debts: DebtWithBalance[];
+  paymentsByDebt: Record<string, LifeDebtPaymentRow[]>;
+}> {
   let q = supabase
     .from('life_debts')
     .select(DEBT_COLS)
@@ -55,27 +58,52 @@ export async function listDebts(
 
   const [debtsRes, paysRes] = await Promise.all([
     q,
-    supabase.from('life_debt_payments').select(PAY_COLS).eq('user_id', userId).is('deleted_at', null)
-      .order('paid_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}),
+    supabase
+      .from('life_debt_payments')
+      .select(PAY_COLS)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('paid_on', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false }),
   ]);
   if (debtsRes.error) throw debtsRes.error;
   if (paysRes.error) throw paysRes.error;
 
   const payments = ((paysRes.data ?? []) as LifeDebtPaymentRow[]).map(normalizePayment);
+  const paymentsByDebt: Record<string, LifeDebtPaymentRow[]> = {};
+  for (const p of payments) {
+    (paymentsByDebt[p.debt_id] ??= []).push(p);
+  }
+
   const result = ((debtsRes.data ?? []) as LifeDebtRow[]).map((raw) => {
     const debt = normalizeDebt(raw);
-    const result = {...debt,...computeDebtBalance(debt,payments)};
-    const history=payments.filter(p=>p.debt_id===debt.id);
-    const start=history[0]?.paid_on ?? debt.start_date;
-    const quote=filters.asOf && filters.asOf>=start && filters.asOf>=debt.start_date
-      ? interestQuote(result,history,filters.asOf) : null;
-    return {...result, interest_today:quote?.interest, interest_days:quote?.days, last_payment:history[0]?.id};
+    const history = paymentsByDebt[debt.id] ?? [];
+    const balance = { ...debt, ...computeDebtBalance(debt, history) };
+    const start = history[0]?.paid_on ?? debt.start_date;
+    const quote =
+      filters.asOf && filters.asOf >= start && filters.asOf >= debt.start_date
+        ? interestQuote(balance, history, filters.asOf)
+        : null;
+    return { ...balance, interest_today: quote?.interest, interest_days: quote?.days, last_payment: history[0]?.id };
   });
 
   const filtered = filters.status ? result.filter((d) => d.status === filters.status) : result;
-  if (!filters.asOf) return filtered;
-  const deadlines = new Map(debtDeadlines(filtered, filters.asOf, payments).map(item => [item.id, item]));
-  return orderDebtCards(filtered.map(row => ({...row, deadline:deadlines.get(row.id)})));
+  if (!filters.asOf) return { debts: filtered, paymentsByDebt };
+  const deadlines = new Map(debtDeadlines(filtered, filters.asOf, payments).map((item) => [item.id, item]));
+  return {
+    debts: orderDebtCards(filtered.map((row) => ({ ...row, deadline: deadlines.get(row.id) }))),
+    paymentsByDebt,
+  };
+}
+
+export async function listDebts(
+  supabase: LifeSupabase,
+  userId: string,
+  filters: { asOf?: string; direction?: DebtDirection; status?: 'open' | 'closed' } = {},
+): Promise<DebtWithBalance[]> {
+  const { debts } = await listDebtsWithPayments(supabase, userId, filters);
+  return debts;
 }
 
 export async function listDebtTerms(db: LifeSupabase, userId: string, debtId?: string) {

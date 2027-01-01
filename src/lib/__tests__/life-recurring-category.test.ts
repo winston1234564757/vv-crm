@@ -60,6 +60,9 @@ it.each([{...category, archived_at: '2026-12-30'}, {...category, is_system: true
     const {db, tables} = fixture([protectedCategory]);
     await expect(createRecurring(db, 'owner', {...draft, category_id: category.id})).rejects.toMatchObject({status: 400});
     await expect(createRecurring(db, 'owner', draft, category.name)).rejects.toMatchObject({status: 400});
+    if (protectedCategory.archived_at) {
+      await expect(createRecurring(db, 'owner', draft, category.name)).rejects.toThrow(/Капітал → Категорії/);
+    }
     expect(tables.life_categories).toHaveLength(1);
     expect(tables.life_recurring).toHaveLength(0);
   },

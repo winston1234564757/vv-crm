@@ -10,6 +10,11 @@ import {
   type LifeRecurringRow,
   type LifeTransactionRow,
 } from '@/lib/life/domain/finance';
+import {
+  createCategory,
+  listAllTransactionsRaw,
+} from '@/lib/life/services/finance';
+import type { LifeSupabase } from '@/lib/life/supabase/server';
 
 function makeAccount(id: string, opening = 0): LifeAccountRow {
   return {
@@ -119,5 +124,130 @@ describe('finance math consistency (fact <= today vs future scheduled)', () => {
     expect(forecast.starting_balance_minor).toBe(2100000);
     expect(forecast.planned_expense_minor).toBe(400000);
     expect(forecast.forecast_end_balance_minor).toBe(1700000);
+  });
+
+  it('paginates listAllTransactionsRaw beyond PostgREST 1000-row cap with requireComplete=true', async () => {
+    const totalRows = 2350;
+    const allRows = Array.from({ length: totalRows }, (_, i) =>
+      makeTx({
+        id: `tx-${String(i).padStart(4, '0')}`,
+        occurred_on: '2027-01-01',
+        amount_minor: 100,
+      }),
+    );
+
+    const db = {
+      from() {
+        let sliceStart = 0;
+        let sliceEnd = 999; // PostgREST default cap
+        const query = {
+          select() { return query; },
+          eq() { return query; },
+          is() { return query; },
+          order() { return query; },
+          range(from: number, to: number) {
+            sliceStart = from;
+            sliceEnd = Math.min(to, from + 999);
+            return query;
+          },
+          then(resolve: (val: { data: LifeTransactionRow[]; error: null; count: number }) => void) {
+            resolve({
+              data: allRows.slice(sliceStart, sliceEnd + 1),
+              error: null,
+              count: allRows.length,
+            });
+          },
+        };
+        return query;
+      },
+    } as unknown as LifeSupabase;
+
+    const loaded = await listAllTransactionsRaw(db, 'u1', true);
+    expect(loaded).toHaveLength(totalRows);
+  });
+
+  it('prevents duplicate category creation and surfaces CATEGORY_ARCHIVED for archived names', async () => {
+    const categories: Array<Record<string, unknown>> = [
+      {
+        id: 'cat-active',
+        user_id: 'u1',
+        name: 'Кава',
+        kind: 'expense',
+        color: null,
+        is_system: false,
+        sort_order: 0,
+        archived_at: null,
+        created_at: '',
+        updated_at: '',
+        deleted_at: null,
+      },
+      {
+        id: 'cat-archived',
+        user_id: 'u1',
+        name: 'Продукти',
+        kind: 'expense',
+        color: null,
+        is_system: false,
+        sort_order: 0,
+        archived_at: '2027-01-01T00:00:00Z',
+        created_at: '',
+        updated_at: '',
+        deleted_at: null,
+      },
+    ];
+
+    const db = {
+      from() {
+        let rows = [...categories];
+        let inserted: Record<string, unknown> | null = null;
+        const query = {
+          select() { return query; },
+          order() { return query; },
+          eq(key: string, value: unknown) {
+            rows = rows.filter((r) => r[key] === value);
+            return query;
+          },
+          is(key: string, value: unknown) {
+            rows = rows.filter((r) => r[key] === value);
+            return query;
+          },
+          insert(row: Record<string, unknown>) {
+            inserted = { archived_at: null, deleted_at: null, ...row };
+            categories.push(inserted);
+            return query;
+          },
+          single: async () => ({ data: inserted ?? rows[0] ?? null, error: null }),
+          maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+          then(resolve: (val: { data: Record<string, unknown>[]; error: null }) => void) {
+            resolve({ data: rows, error: null });
+          },
+        };
+        return query;
+      },
+    } as unknown as LifeSupabase;
+
+    // Active duplicate -> reuses without creating a second row
+    const reused = await createCategory(db, 'u1', {
+      id: 'new-coffee-id',
+      name: '  кава ',
+      kind: 'expense',
+    });
+    expect(reused.created).toBe(false);
+    expect(reused.category.id).toBe('cat-active');
+    expect(categories).toHaveLength(2);
+
+    // Archived duplicate -> throws 409 CATEGORY_ARCHIVED with archived id
+    await expect(
+      createCategory(db, 'u1', {
+        id: 'new-groceries-id',
+        name: 'продукти',
+        kind: 'expense',
+      }),
+    ).rejects.toMatchObject({
+      code: 'CATEGORY_ARCHIVED',
+      status: 409,
+      fieldErrors: { category_id: 'cat-archived' },
+    });
+    expect(categories).toHaveLength(2);
   });
 });

@@ -3,17 +3,31 @@ import { LifeApiError } from '@/lib/life/api/response';
 import { isValidIsoDate } from '@/lib/life/domain/dates';
 import type { LifeSupabase } from '@/lib/life/supabase/server';
 
-export type HabitType = 'build' | 'break';
+export type HabitKind = 'boolean' | 'count' | 'duration' | 'limit';
+
+export const HABIT_AREAS = [
+  'personal',
+  'money',
+  'finance',
+  'shop',
+  'health',
+  'kitchen',
+  'car',
+  'home',
+  'people',
+  'growth',
+] as const;
 
 export type LifeHabitRow = {
   id: string;
   user_id: string;
   title: string;
-  type: HabitType;
   area: string;
-  target_per_week: number;
-  icon: string;
-  color: string;
+  kind: HabitKind;
+  target_value: number | null;
+  unit: string;
+  cost_per_unit_minor: number | null;
+  color: string | null;
   sort_order: number;
   archived_at: string | null;
   created_at: string;
@@ -25,34 +39,58 @@ export type LifeHabitLogRow = {
   id: string;
   user_id: string;
   habit_id: string;
-  day: string;
-  status: 'done' | 'skipped' | 'relapse';
-  note: string;
+  logged_on: string;
+  value: number;
+  note: string | null;
   created_at: string;
+  updated_at: string;
 };
+
+const HABIT_COLUMNS =
+  'id, user_id, title, area, kind, target_value, unit, cost_per_unit_minor, color, sort_order, archived_at, created_at, updated_at, deleted_at';
+const LOG_COLUMNS = 'id, user_id, habit_id, logged_on, value, note, created_at, updated_at';
 
 const isoDateSchema = z.string().refine(isValidIsoDate, 'Очікується дата YYYY-MM-DD');
 
 export const habitCreateSchema = z.object({
   id: z.uuid().optional(),
-  title: z.string().trim().min(1, 'Вкажіть назву звички').max(120),
-  type: z.enum(['build', 'break']).optional(),
-  area: z.string().trim().min(1).max(32).optional(),
-  target_per_week: z.number().int().min(1).max(7).optional(),
-  icon: z.string().trim().max(32).optional(),
-  color: z.string().trim().max(32).optional(),
+  title: z.string().trim().min(1, 'Вкажіть назву звички').max(150),
+  kind: z.enum(['boolean', 'count', 'duration', 'limit']).optional(),
+  area: z.enum(HABIT_AREAS).optional(),
+  target_value: z.number().nonnegative().nullable().optional(),
+  unit: z.string().trim().max(24).optional(),
+  cost_per_unit_minor: z.number().int().nonnegative().nullable().optional(),
+  color: z.string().trim().max(32).nullable().optional(),
   sort_order: z.number().int().optional(),
 });
 
 export const habitLogToggleSchema = z.object({
   habit_id: z.uuid(),
   day: isoDateSchema,
-  status: z.enum(['done', 'skipped', 'relapse']).optional(),
-  note: z.string().max(240).optional(),
+  value: z.number().nonnegative().optional(),
+  note: z.string().max(400).nullable().optional(),
 });
 
 function isMissingTableError(error: { code?: string } | null | undefined): boolean {
   return error?.code === '42P01' || error?.code === 'PGRST205';
+}
+
+function normalizeHabit(raw: Record<string, unknown>): LifeHabitRow {
+  return {
+    ...(raw as unknown as LifeHabitRow),
+    target_value: raw.target_value === null || raw.target_value === undefined ? null : Number(raw.target_value),
+    cost_per_unit_minor:
+      raw.cost_per_unit_minor === null || raw.cost_per_unit_minor === undefined
+        ? null
+        : Number(raw.cost_per_unit_minor),
+  };
+}
+
+function normalizeLog(raw: Record<string, unknown>): LifeHabitLogRow {
+  return {
+    ...(raw as unknown as LifeHabitLogRow),
+    value: Number(raw.value ?? 0),
+  };
 }
 
 export async function listHabitsWithLogs(
@@ -64,7 +102,7 @@ export async function listHabitsWithLogs(
   const [habitsRes, logsRes] = await Promise.all([
     supabase
       .from('life_habits')
-      .select('id, user_id, title, type, area, target_per_week, icon, color, sort_order, archived_at, created_at, updated_at, deleted_at')
+      .select(HABIT_COLUMNS)
       .eq('user_id', userId)
       .is('deleted_at', null)
       .is('archived_at', null)
@@ -72,10 +110,10 @@ export async function listHabitsWithLogs(
       .order('created_at', { ascending: true }),
     supabase
       .from('life_habit_logs')
-      .select('id, user_id, habit_id, day, status, note, created_at')
+      .select(LOG_COLUMNS)
       .eq('user_id', userId)
-      .gte('day', fromDate)
-      .lte('day', toDate),
+      .gte('logged_on', fromDate)
+      .lte('logged_on', toDate),
   ]);
 
   if (isMissingTableError(habitsRes.error) || isMissingTableError(logsRes.error)) {
@@ -85,8 +123,8 @@ export async function listHabitsWithLogs(
   if (logsRes.error) throw logsRes.error;
 
   return {
-    habits: (habitsRes.data ?? []) as LifeHabitRow[],
-    logs: (logsRes.data ?? []) as LifeHabitLogRow[],
+    habits: (habitsRes.data ?? []).map((row) => normalizeHabit(row as Record<string, unknown>)),
+    logs: (logsRes.data ?? []).map((row) => normalizeLog(row as Record<string, unknown>)),
   };
 }
 
@@ -103,23 +141,24 @@ export async function createHabit(
       id: input.id ?? crypto.randomUUID(),
       user_id: userId,
       title: input.title,
-      type: input.type ?? 'build',
+      kind: input.kind ?? 'boolean',
       area: input.area ?? 'health',
-      target_per_week: input.target_per_week ?? 5,
-      icon: input.icon ?? 'flame',
+      target_value: input.target_value ?? null,
+      unit: input.unit ?? '',
+      cost_per_unit_minor: input.cost_per_unit_minor ?? null,
       color: input.color ?? 'emerald',
       sort_order: input.sort_order ?? 0,
       created_at: now,
       updated_at: now,
     })
-    .select('id, user_id, title, type, area, target_per_week, icon, color, sort_order, archived_at, created_at, updated_at, deleted_at')
+    .select(HABIT_COLUMNS)
     .single();
 
   if (isMissingTableError(error)) {
     throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію Life OS V2 для звичок', 503);
   }
   if (error) throw error;
-  return data as LifeHabitRow;
+  return normalizeHabit(data as Record<string, unknown>);
 }
 
 export async function toggleHabitLog(
@@ -130,10 +169,10 @@ export async function toggleHabitLog(
   const input = habitLogToggleSchema.parse(raw);
   const { data: existing, error: findError } = await supabase
     .from('life_habit_logs')
-    .select('id, user_id, habit_id, day, status, note, created_at')
+    .select(LOG_COLUMNS)
     .eq('user_id', userId)
     .eq('habit_id', input.habit_id)
-    .eq('day', input.day)
+    .eq('logged_on', input.day)
     .maybeSingle();
 
   if (isMissingTableError(findError)) {
@@ -141,7 +180,7 @@ export async function toggleHabitLog(
   }
   if (findError) throw findError;
 
-  if (existing && (!input.status || existing.status === input.status)) {
+  if (existing && input.value === undefined) {
     const { error: delError } = await supabase
       .from('life_habit_logs')
       .delete()
@@ -151,31 +190,39 @@ export async function toggleHabitLog(
     return { logged: false, log: null };
   }
 
+  const now = new Date().toISOString();
   if (existing) {
     const { data, error } = await supabase
       .from('life_habit_logs')
-      .update({ status: input.status ?? 'done', note: input.note ?? existing.note })
+      .update({
+        value: input.value ?? 1,
+        note: input.note !== undefined ? input.note : existing.note,
+        updated_at: now,
+      })
       .eq('id', existing.id)
       .eq('user_id', userId)
-      .select('id, user_id, habit_id, day, status, note, created_at')
+      .select(LOG_COLUMNS)
       .single();
     if (error) throw error;
-    return { logged: true, log: data as LifeHabitLogRow };
+    return { logged: true, log: normalizeLog(data as Record<string, unknown>) };
   }
 
   const { data, error } = await supabase
     .from('life_habit_logs')
     .insert({
+      id: crypto.randomUUID(),
       user_id: userId,
       habit_id: input.habit_id,
-      day: input.day,
-      status: input.status ?? 'done',
-      note: input.note ?? '',
+      logged_on: input.day,
+      value: input.value ?? 1,
+      note: input.note ?? null,
+      created_at: now,
+      updated_at: now,
     })
-    .select('id, user_id, habit_id, day, status, note, created_at')
+    .select(LOG_COLUMNS)
     .single();
   if (error) throw error;
-  return { logged: true, log: data as LifeHabitLogRow };
+  return { logged: true, log: normalizeLog(data as Record<string, unknown>) };
 }
 
 export async function deleteHabit(supabase: LifeSupabase, userId: string, id: string): Promise<void> {
