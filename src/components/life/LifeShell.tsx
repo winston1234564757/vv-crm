@@ -23,8 +23,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
+import type { DayFocusMode } from '@/lib/life/domain/day-focus';
 import type { LifeAccountRow, LifeCategoryRow } from '@/lib/life/domain/finance';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
+import { GlobalModeSwitcher, LifeModeProvider } from './LifeModeContext';
 import { QuickCaptureSheet } from './QuickCaptureSheet';
 import { DrawerSheet } from './ui/DrawerSheet';
 import { GlobalFocusTimer } from './ui/GlobalFocusTimer';
@@ -75,6 +77,7 @@ function subscribeShortcut(fn: () => void) {
 type Props = {
   ownerId: string;
   today: string;
+  initialMode?: DayFocusMode;
   email: string;
   timezone: string;
   children: React.ReactNode;
@@ -87,6 +90,7 @@ type Props = {
 export function LifeShell({
   ownerId,
   today,
+  initialMode = 'steady',
   email,
   timezone,
   children,
@@ -159,7 +163,8 @@ export function LifeShell({
     href === '/life' ? pathname === '/life' : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <div className="min-h-screen bg-[var(--life-canvas-v2)] md:flex">
+    <LifeModeProvider initialMode={initialMode} today={today}>
+      <div className="min-h-screen bg-[var(--life-canvas-v2)] md:flex">
       {/* Desktop Sidebar — Airy borderless rail, obsidian active pill (Tally / Fitness / Apple) */}
       <aside className="sticky top-0 hidden h-dvh w-[238px] shrink-0 flex-col px-4 py-6 md:flex">
         <div className="flex items-center justify-between px-2">
@@ -194,6 +199,8 @@ export function LifeShell({
             ⌘K
           </kbd>
         </button>
+
+        <GlobalModeSwitcher variant="sidebar" />
 
         {/* 6 Primary Sections — Obsidian Active Pill + Subtle Color Dot */}
         <nav className="mt-6 flex flex-col gap-1" aria-label="Основні розділи">
@@ -289,15 +296,16 @@ export function LifeShell({
 
       {/* Main Content Frame — Equal Gutters (page-frame.md) */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex items-center justify-between bg-[var(--life-canvas-v2)]/92 px-4 py-3 backdrop-blur-md md:hidden">
-          <Link href="/life" className="flex min-h-10 items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-[#141518] text-[11px] font-bold text-white">
-              LO
-            </span>
-            <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#141518]">
-              Life OS
-            </span>
-          </Link>
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-[var(--life-canvas-v2)]/92 px-4 py-3 backdrop-blur-md md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <Link href="/life" className="flex min-h-10 shrink-0 items-center gap-2">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-[#141518] text-[11px] font-bold text-white">
+                LO
+              </span>
+              <span className="sr-only">Life OS</span>
+            </Link>
+            <GlobalModeSwitcher variant="mobile" />
+          </div>
           <div className="flex items-center gap-2">
             <Link
               href="/life/search"
@@ -494,5 +502,6 @@ export function LifeShell({
         <LifeToastHost />
       </div>
     </div>
+    </LifeModeProvider>
   );
 }

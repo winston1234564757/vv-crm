@@ -8,6 +8,7 @@ import { requireLifePageUser } from '@/lib/life/auth';
 import { isValidIsoDate } from '@/lib/life/domain/dates';
 import type { DayFocusMode } from '@/lib/life/domain/day-focus';
 import { emptyPlan, readStoredPlan } from '@/lib/life/domain/plan';
+import { buildDayModePlanPatch } from '@/lib/life/domain/today-view';
 import { initialRhythm } from '@/lib/life/domain/week';
 import { createHabit, toggleHabitLog } from '@/lib/life/services/habits';
 import { savePlan } from '@/lib/life/services/plan';
@@ -92,53 +93,14 @@ export async function setTodayModeAction(
     const parsedMode = modeSchema.parse(mode);
     const parsedDay = isoDateSchema.parse(today);
     const { revision, plan } = await loadSanitizedPlanForWrite(supabase, user.id);
-    const rhythm = plan.rhythm ?? initialRhythm;
-
-    const nextShifts =
-      parsedMode === 'heavy_shift'
-        ? Array.from(new Set([...rhythm.shifts, parsedDay])).sort().slice(-366)
-        : rhythm.shifts.filter((d) => d !== parsedDay);
-
-    const prevChoices = (plan.dayChoices ?? []).filter((c) => c.day !== parsedDay);
-    const template = (plan.dayChoices ?? [])[0];
-    const nextChoice = {
-      day: parsedDay,
-      appliedAt: Date.now(),
-      mode:
-        parsedMode === 'heavy_shift' || parsedMode === 'rest'
-          ? ('light' as const)
-          : parsedMode === 'deep'
-            ? ('deep' as const)
-            : ('steady' as const),
-      focus:
-        parsedMode === 'rest' || parsedMode === 'heavy_shift'
-          ? ('rest' as const)
-          : parsedMode === 'shop'
-            ? ('income' as const)
-            : ('balance' as const),
-      label:
-        parsedMode === 'shop'
-          ? 'На зміні'
-          : parsedMode === 'rest'
-            ? 'Вихідний'
-            : parsedMode === 'heavy_shift'
-              ? 'Важка зміна'
-              : '',
-      minutes: parsedMode === 'shop' ? 60 : parsedMode === 'rest' ? 15 : 120,
-      busyMinutes: template?.busyMinutes ?? 0,
-      endTime: template?.endTime ?? '19:00',
-      receiptLimit: template?.receiptLimit ?? 8,
-    };
+    const nextBody = buildDayModePlanPatch(plan, parsedMode, parsedDay);
 
     await savePlan(supabase, user.id, {
       revision,
-      body: {
-        ...plan,
-        rhythm: { ...rhythm, shifts: nextShifts },
-        dayChoices: [nextChoice, ...prevChoices].slice(0, 366),
-      },
+      body: nextBody,
     });
 
+    revalidatePath('/life', 'layout');
     revalidatePath('/life');
     return { ok: true };
   } catch (error) {

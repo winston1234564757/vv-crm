@@ -31,10 +31,10 @@ import {
   createQuickHabitAction,
   logWeeklyRhythmBlockAction,
   rescheduleTasksDateAction,
-  setTodayModeAction,
   toggleTodayHabitAction,
   undoWeeklyRhythmBlockAction,
 } from '@/app/life/(app)/actions';
+import { useLifeMode } from '@/components/life/LifeModeContext';
 import {
   patchTaskInlineAction,
   quickCreateTaskInlineAction,
@@ -92,7 +92,7 @@ type Props = {
   timezone: string;
   initialTime: number;
   kyivHour: number;
-  initialMode: DayFocusMode;
+  initialMode?: DayFocusMode;
   weather: WeatherSnapshot | null;
   allTasks: LifeTaskRow[];
   projects: LifeProjectRow[];
@@ -132,8 +132,9 @@ const FOCUS_REASON_UK: Record<string, string> = {
 
 const MODE_OPTIONS: { value: DayFocusMode; label: string }[] = [
   { value: 'steady', label: 'Звичайний' },
-  { value: 'shop', label: 'На зміні' },
-  { value: 'heavy_shift', label: 'Важка' },
+  { value: 'shop', label: 'Між клієнтами' },
+  { value: 'deep', label: 'Глибокий' },
+  { value: 'heavy_shift', label: 'Мінімум' },
   { value: 'rest', label: 'Вихідний' },
 ];
 
@@ -223,7 +224,6 @@ export function TodayWorkspace({
   timezone,
   initialTime,
   kyivHour,
-  initialMode,
   weather,
   allTasks,
   projects,
@@ -252,8 +252,8 @@ export function TodayWorkspace({
   const composerInputRef = useRef<HTMLInputElement>(null);
   const [busy, startTransition] = useTransition();
 
-  // Interactive day mode & focus controls
-  const [mode, setMode] = useState<DayFocusMode>(initialMode);
+  // Interactive day mode & focus controls (single global source of truth from LifeModeContext)
+  const { mode, setMode: setGlobalMode } = useLifeMode();
   const [skipIds, setSkipIds] = useState<string[]>([]);
   const [forcedFocusId, setForcedFocusId] = useState<string | null>(null);
   const [stuckOpen, setStuckOpen] = useState(false);
@@ -352,7 +352,7 @@ export function TodayWorkspace({
       now: new Date(initialTime),
       timezone,
       mode: showQuietQueue && (mode === 'rest' || mode === 'heavy_shift') ? 'steady' : mode,
-      availableMinutes: mode === 'shop' ? 10 : 45,
+      availableMinutes: mode === 'shop' ? 20 : 45,
       urgentPayment,
     });
   }, [allTasks, projects, stoppedProjectIds, skipIds, initialTime, timezone, mode, showQuietQueue, urgentPayment]);
@@ -386,8 +386,7 @@ export function TodayWorkspace({
   }
 
   function handleModeChange(nextMode: DayFocusMode) {
-    const previousMode = mode;
-    setMode(nextMode);
+    setGlobalMode(nextMode);
     setShowQuietQueue(false);
     setForcedFocusId(null);
     setStuckOpen(false);
@@ -396,15 +395,6 @@ export function TodayWorkspace({
     } else if (planTab === 'quick') {
       setPlanTab('today');
     }
-    startTransition(async () => {
-      const res = await setTodayModeAction(nextMode, today);
-      if (!res.ok) {
-        setMode(previousMode);
-        const msg = res.error ?? 'Не вдалося перемкнути режим дня';
-        setFeedback({ tone: 'err', text: msg });
-        emitLifeToast({ message: msg, tone: 'error' });
-      }
-    });
   }
 
   function handleStuckPick(opt: StuckOption, nowMs: number) {

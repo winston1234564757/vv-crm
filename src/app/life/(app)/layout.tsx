@@ -1,5 +1,6 @@
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
+import { resolveInitialDayMode } from '@/lib/life/domain/today-view';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { LifeShell } from '@/components/life/LifeShell';
 import { OfflineInbox } from '@/components/life/OfflineInbox';
@@ -18,6 +19,7 @@ export default async function LifeAppLayout({ children }: { children: React.Reac
     listProjects(supabase, user.id).catch(() => []),
   ]);
   const today = dateInTimeZone(settings.timezone);
+  const initialMode = resolveInitialDayMode(snapshot?.body ?? {}, today);
   const purchases = snapshot?.body.purchases ?? [];
   const activeExpenseCats = quickCategories.filter(
     (c) => !c.archived_at && !c.is_system && c.kind === 'expense',
@@ -37,6 +39,7 @@ export default async function LifeAppLayout({ children }: { children: React.Reac
     <LifeShell
       ownerId={user.id}
       today={today}
+      initialMode={initialMode}
       email={user.email ?? ''}
       timezone={settings.timezone}
       purchases={quick}

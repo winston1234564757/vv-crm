@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildDayModePlanPatch,
   computeDebtsTodaySummary,
   computeHabitsTodaySummary,
   computeSevenDayExpenses,
   resolveInitialDayMode,
   resolveKyivGreeting,
 } from '@/lib/life/domain/today-view';
+import type { DayFocusMode } from '@/lib/life/domain/day-focus';
+import { emptyPlan } from '@/lib/life/domain/plan';
 import type { DebtWithBalance } from '@/lib/life/domain/debts';
 import type { LifeTransactionRow } from '@/lib/life/domain/finance';
 import type { LifeHabitLogRow, LifeHabitRow } from '@/lib/life/services/habits';
@@ -96,5 +99,31 @@ describe('today-view domain helpers', () => {
         '2027-01-01',
       ),
     ).toBe('shop');
+  });
+
+  it('round-trips all 5x5 OS mode transitions without shift/dayChoices residue (Review Focus #2)', () => {
+    const modes: DayFocusMode[] = ['steady', 'shop', 'deep', 'heavy_shift', 'rest'];
+    const today = '2027-01-01';
+
+    for (const fromMode of modes) {
+      const first = buildDayModePlanPatch(emptyPlan, fromMode, today, 1_700_000_000_000);
+      expect(resolveInitialDayMode(first, today)).toBe(fromMode);
+
+      for (const toMode of modes) {
+        const second = buildDayModePlanPatch(first, toMode, today, 1_700_000_060_000);
+        expect(resolveInitialDayMode(second, today)).toBe(toMode);
+
+        if (toMode !== 'heavy_shift') {
+          expect(second.rhythm?.shifts ?? []).not.toContain(today);
+        } else {
+          expect(second.rhythm?.shifts ?? []).toContain(today);
+        }
+
+        if (toMode === 'deep') {
+          expect(second.dayChoices?.[0]?.mode).toBe('deep');
+          expect(second.dayChoices?.[0]?.label).toBe('Глибокий фокус');
+        }
+      }
+    }
   });
 });

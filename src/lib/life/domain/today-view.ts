@@ -1,7 +1,9 @@
 import type { DayFocusMode } from './day-focus';
 import type { DebtWithBalance } from './debts';
 import type { LifeTransactionRow } from './finance';
+import type { Plan } from './plan';
 import { addDaysIso } from './recurrence';
+import { initialRhythm } from './week';
 import type { LifeHabitLogRow, LifeHabitRow } from '@/lib/life/services/habits';
 
 export type TodayHabitItem = {
@@ -52,6 +54,58 @@ export function resolveInitialDayMode(source: DayModeSource, today: string): Day
   if (choice.mode === 'deep') return 'deep';
   if (choice.mode === 'light') return 'heavy_shift';
   return 'steady';
+}
+
+export function buildDayModePlanPatch(
+  plan: Plan,
+  mode: DayFocusMode,
+  today: string,
+  appliedAt: number = Date.now(),
+): Plan {
+  const rhythm = plan.rhythm ?? initialRhythm;
+  const nextShifts =
+    mode === 'heavy_shift'
+      ? Array.from(new Set([...rhythm.shifts, today])).sort().slice(-366)
+      : rhythm.shifts.filter((d) => d !== today);
+
+  const prevChoices = (plan.dayChoices ?? []).filter((c) => c.day !== today);
+  const template = (plan.dayChoices ?? [])[0];
+  const nextChoice = {
+    day: today,
+    appliedAt,
+    mode:
+      mode === 'heavy_shift' || mode === 'rest'
+        ? ('light' as const)
+        : mode === 'deep'
+          ? ('deep' as const)
+          : ('steady' as const),
+    focus:
+      mode === 'rest' || mode === 'heavy_shift'
+        ? ('rest' as const)
+        : mode === 'shop'
+          ? ('income' as const)
+          : ('balance' as const),
+    label:
+      mode === 'shop'
+        ? 'На зміні'
+        : mode === 'deep'
+          ? 'Глибокий фокус'
+          : mode === 'rest'
+            ? 'Вихідний'
+            : mode === 'heavy_shift'
+              ? 'Важка зміна'
+              : '',
+    minutes: mode === 'shop' ? 60 : mode === 'rest' ? 15 : mode === 'deep' ? 180 : 120,
+    busyMinutes: template?.busyMinutes ?? 0,
+    endTime: template?.endTime ?? '19:00',
+    receiptLimit: template?.receiptLimit ?? 8,
+  };
+
+  return {
+    ...plan,
+    rhythm: { ...rhythm, shifts: nextShifts },
+    dayChoices: [nextChoice, ...prevChoices].slice(0, 366),
+  };
 }
 
 export function computeSevenDayExpenses(
