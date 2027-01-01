@@ -55,12 +55,14 @@ import {
 } from '@/lib/life/domain/tasks-view';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { Plan } from '@/lib/life/domain/plan';
+import type { LifeTaskTemplateRow } from '@/lib/life/domain/task-templates';
 import type { LifeProjectRow, LifeTaskRow, LifeTaskStatus } from '@/lib/life/domain/tasks';
 import { ProjectManager } from './ProjectManager';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { TaskTemplatesPanel } from './TaskTemplatesPanel';
 import { MonolithProgressStrip, TierBadge, TierDurationPicker } from './TierDurationPicker';
 
-type ViewMode = 'list' | 'kanban' | 'matrix' | 'tree' | 'focus';
+type ViewMode = 'list' | 'kanban' | 'matrix' | 'tree' | 'focus' | 'templates';
 type CollectionKey = 'all' | 'done' | string;
 
 type Props = {
@@ -69,6 +71,7 @@ type Props = {
   projects: LifeProjectRow[];
   tasks: LifeTaskRow[];
   collections?: SmartTaskCollection[];
+  templates?: LifeTaskTemplateRow[];
   timezone: string;
   today: string;
   projectId?: string;
@@ -104,6 +107,7 @@ export function TaskBrowser({
   tasks,
   projects,
   collections = [...BUILTIN_SMART_COLLECTIONS],
+  templates = [],
   timezone,
   today,
   projectId,
@@ -652,6 +656,7 @@ export function TaskBrowser({
               { value: 'matrix', label: 'Матриця', icon: <Grid2x2 className="h-3.5 w-3.5" aria-hidden="true" /> },
               { value: 'tree', label: 'Дерево', icon: <GitBranch className="h-3.5 w-3.5" aria-hidden="true" /> },
               { value: 'focus', label: 'Фокус', icon: <Target className="h-3.5 w-3.5" aria-hidden="true" /> },
+              { value: 'templates', label: 'Шаблони', icon: <Zap className="h-3.5 w-3.5" aria-hidden="true" /> },
             ]}
           />
 
@@ -787,8 +792,8 @@ export function TaskBrowser({
         </p>
       )}
 
-      {/* Smart Collections + Search + Projects Manager trigger (hidden only in Focus mode) */}
-      {view !== 'focus' && (
+      {/* Smart Collections + Search + Projects Manager trigger (hidden in Focus & Templates modes) */}
+      {view !== 'focus' && view !== 'templates' && (
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
             <button
@@ -924,6 +929,11 @@ export function TaskBrowser({
             Зберегти
           </button>
         </div>
+      )}
+
+      {/* VIEW 6: TEMPLATES BETWEEN CLIENTS */}
+      {view === 'templates' && (
+        <TaskTemplatesPanel templates={templates} projects={projects} today={today} />
       )}
 
       {/* VIEW 1: CLEAN GROUPED LIST */}

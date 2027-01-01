@@ -31,6 +31,7 @@ import { listProjects } from '@/lib/life/services/projects';
 import { loadReserves } from '@/lib/life/services/reserves';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { listTasks } from '@/lib/life/services/tasks';
+import { listTaskTemplates } from '@/lib/life/services/task-templates';
 import { groupDay } from '@/lib/life/services/today';
 
 export const dynamic = 'force-dynamic';
@@ -65,6 +66,7 @@ export default async function LifeTodayPage() {
     debts,
     habitsData,
     aimsData,
+    templates,
   ] = await Promise.all([
     listTasks(supabase, user.id),
     listProjects(supabase, user.id),
@@ -79,6 +81,7 @@ export default async function LifeTodayPage() {
     listDebts(supabase, user.id, { asOf: today }).catch(() => []),
     listHabitsWithLogs(supabase, user.id, weekFrom, today).catch(() => ({ habits: [], logs: [] })),
     listAimsWithLinks(supabase, user.id).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
+    listTaskTemplates(supabase, user.id).catch(() => []),
   ]);
 
   const openTasks = allTasks.filter((t) => !t.deleted_at && t.status === 'todo');
@@ -182,6 +185,7 @@ export default async function LifeTodayPage() {
       rhythmMinutes={weekRhythm.minutes}
       aims={aimsPreview}
       areaBadges={areaBadges}
+      templates={templates}
     />
   );
 }

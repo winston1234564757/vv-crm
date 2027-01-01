@@ -41,6 +41,7 @@ import {
 } from '@/app/life/(app)/tasks/actions';
 import { QuickTransactionDrawer } from '@/components/life/finance/QuickTransactionDrawer';
 import { TaskDetailDrawer } from '@/components/life/tasks/TaskDetailDrawer';
+import { ShopTemplatesStrip } from '@/components/life/tasks/TaskTemplatesPanel';
 import { formatTimeBlockRange } from '@/components/life/tasks/types';
 import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
@@ -58,6 +59,7 @@ import { splitMinorParts } from '@/lib/life/domain/finance-view';
 import { formatMinor } from '@/lib/life/domain/money';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
+import type { LifeTaskTemplateRow } from '@/lib/life/domain/task-templates';
 import type { TodayDebtsSummary, TodayHabitsSummary } from '@/lib/life/domain/today-view';
 import type { WeatherSnapshot } from '@/lib/life/services/weather';
 
@@ -118,6 +120,7 @@ type Props = {
   rhythmMinutes: number;
   aims: TodayAimPreview[];
   areaBadges: TodayAreaBadge[];
+  templates?: LifeTaskTemplateRow[];
 };
 
 const FOCUS_REASON_UK: Record<string, string> = {
@@ -247,6 +250,7 @@ export function TodayWorkspace({
   rhythmMinutes,
   aims,
   areaBadges,
+  templates = [],
 }: Props) {
   const router = useRouter();
   const composerInputRef = useRef<HTMLInputElement>(null);
@@ -354,6 +358,7 @@ export function TodayWorkspace({
       mode: showQuietQueue && (mode === 'rest' || mode === 'heavy_shift') ? 'steady' : mode,
       availableMinutes: mode === 'shop' ? 20 : 45,
       urgentPayment,
+      projectAreaById: new Map(projects.map((p) => [p.id, p.area ?? null])),
     });
   }, [allTasks, projects, stoppedProjectIds, skipIds, initialTime, timezone, mode, showQuietQueue, urgentPayment]);
 
@@ -718,6 +723,10 @@ export function TodayWorkspace({
       ) : null}
 
       {/* 3. ASYMMETRIC ROW 1 (7 + 5): FOCUS COACH HERO + 2x2 COLOR BENTO PULSE */}
+      {mode === 'shop' && templates.length > 0 ? (
+        <ShopTemplatesStrip templates={templates} today={today} />
+      ) : null}
+
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-12" aria-label="Головний фокус і пульс дня">
         {/* LEFT 7 COLS: OBSIDIAN-EMERALD FOCUS COACH (selectDayFocus) */}
         <article

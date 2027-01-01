@@ -30,6 +30,14 @@ import {
   createTaskCollection,
   deleteTaskCollection,
 } from '@/lib/life/services/task-collections';
+import {
+  createTaskTemplate,
+  deleteTaskTemplate,
+  runTaskTemplate,
+  seedStarterTaskTemplates,
+  type TaskTemplateCreateInput,
+} from '@/lib/life/services/task-templates';
+import { isValidIsoDate } from '@/lib/life/domain/dates';
 import type { TaskCollectionFilter } from '@/lib/life/domain/task-collections';
 import {
   complexityTierSchema,
@@ -561,6 +569,73 @@ export async function deleteTaskCollectionAction(id: string): Promise<{ ok: bool
     await deleteTaskCollection(supabase, user.id, validId);
     revalidateTaskPaths();
     return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+export async function createTaskTemplateAction(
+  input: TaskTemplateCreateInput,
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await createTaskTemplate(supabase, user.id, input);
+    revalidateTaskPaths();
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+export async function deleteTaskTemplateAction(
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const validId = parseUuid(id);
+    if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
+    await deleteTaskTemplate(supabase, user.id, validId);
+    revalidateTaskPaths();
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+export async function seedStarterTemplatesAction(): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    await seedStarterTaskTemplates(supabase, user.id);
+    revalidateTaskPaths();
+    return { ok: true };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+export async function runTaskTemplateAction(input: {
+  templateId: string;
+  execution: 'done_now' | 'today_todo';
+  today: string;
+}): Promise<{ ok: boolean; taskId?: string; subtasksCount?: number; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const validId = parseUuid(input.templateId);
+    if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
+    const execution = z.enum(['done_now', 'today_todo']).parse(input.execution);
+    if (!isValidIsoDate(input.today)) {
+      return { ok: false, error: 'Некоректна дата' };
+    }
+    const result = await runTaskTemplate(supabase, user.id, validId, {
+      execution,
+      today: input.today,
+    });
+    revalidateTaskPaths(result.task.id);
+    return { ok: true, taskId: result.task.id, subtasksCount: result.subtasksCount };
   } catch (error) {
     const res = toActionResult(error);
     return { ok: false, error: res.error };

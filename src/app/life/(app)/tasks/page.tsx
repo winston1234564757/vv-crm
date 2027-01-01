@@ -6,6 +6,7 @@ import { listProjects } from '@/lib/life/services/projects';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { listTasks } from '@/lib/life/services/tasks';
 import { listTaskCollections } from '@/lib/life/services/task-collections';
+import { listTaskTemplates } from '@/lib/life/services/task-templates';
 import { planSnapshot } from '@/lib/life/services/plan';
 
 export const dynamic = 'force-dynamic';
@@ -38,10 +39,11 @@ export default async function LifeTasksPage({
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
 
-  const [projects, tasks, collections, snapshot] = await Promise.all([
+  const [projects, tasks, collections, templates, snapshot] = await Promise.all([
     listProjects(supabase, user.id),
     listTasks(supabase, user.id),
     listTaskCollections(supabase, user.id),
+    listTaskTemplates(supabase, user.id),
     planSnapshot(supabase, user.id).catch(() => null),
   ]);
 
@@ -55,6 +57,7 @@ export default async function LifeTasksPage({
       projects={projects}
       tasks={tasks}
       collections={collections}
+      templates={templates}
       today={today}
       timezone={timezone}
       snapshot={snapshot}
