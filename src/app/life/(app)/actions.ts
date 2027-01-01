@@ -60,12 +60,20 @@ async function loadSanitizedPlanForWrite(supabase: LifeSupabase, userId: string)
 export async function toggleTodayHabitAction(
   habitId: string,
   day: string,
+  tierLevel?: 0 | 1 | 2 | 3,
 ): Promise<TodayActionResult> {
   const { user, supabase } = await requireLifePageUser();
   try {
-    await toggleHabitLog(supabase, user.id, { habit_id: habitId, day });
+    await toggleHabitLog(supabase, user.id, {
+      habit_id: habitId,
+      day,
+      ...(tierLevel !== undefined ? { tier_level: tierLevel } : {}),
+    });
     revalidatePath('/life');
     revalidatePath('/life/habits');
+    revalidatePath('/life/plans');
+    revalidatePath('/life/progress');
+    revalidatePath('/life/analytics');
     return { ok: true };
   } catch (error) {
     return { ok: false, error: errorMessage(error) };
@@ -75,7 +83,12 @@ export async function toggleTodayHabitAction(
 export async function createQuickHabitAction(title: string): Promise<TodayActionResult> {
   const { user, supabase } = await requireLifePageUser();
   try {
-    await createHabit(supabase, user.id, { title, area: 'health', target_value: 5 });
+    await createHabit(supabase, user.id, {
+      title,
+      area: 'health',
+      complexity_tier: 1,
+      weekly_target: 5,
+    });
     revalidatePath('/life');
     revalidatePath('/life/habits');
     return { ok: true };

@@ -1,6 +1,11 @@
 import type { DayFocusMode } from './day-focus';
 import type { DebtWithBalance } from './debts';
 import type { LifeTransactionRow } from './finance';
+import {
+  computeHabitStreak,
+  isHabitLogCompleted,
+  type HabitTierLevel,
+} from './habits-elastic';
 import type { Plan } from './plan';
 import { addDaysIso } from './recurrence';
 import { initialRhythm } from './week';
@@ -10,9 +15,16 @@ export type TodayHabitItem = {
   id: string;
   title: string;
   area: string;
+  kind: LifeHabitRow['kind'];
   targetPerWeek: number;
   doneToday: boolean;
+  todayTier: HabitTierLevel | null;
   weekCount: number;
+  streakCount: number;
+  streakUnit: 'days' | 'weeks';
+  miniLabel: string;
+  plusLabel: string;
+  eliteLabel: string;
 };
 
 export type TodayHabitsSummary = {
@@ -136,9 +148,25 @@ export function computeHabitsTodaySummary(
 ): TodayHabitsSummary {
   const weekStart = addDaysIso(today, -6);
   const doneDaysByHabit = new Map<string, Set<string>>();
+  const todayTierByHabit = new Map<string, HabitTierLevel>();
+  const logsByHabit = new Map<string, LifeHabitLogRow[]>();
 
   for (const log of logs) {
-    if (!(Number(log.value) > 0)) continue;
+    const bucket = logsByHabit.get(log.habit_id) ?? [];
+    bucket.push(log);
+    logsByHabit.set(log.habit_id, bucket);
+
+    if (log.logged_on === today) {
+      const tier: HabitTierLevel =
+        typeof log.tier_level === 'number'
+          ? log.tier_level
+          : Number(log.value) > 0
+            ? 2
+            : 0;
+      todayTierByHabit.set(log.habit_id, tier);
+    }
+
+    if (!isHabitLogCompleted(log)) continue;
     if (log.logged_on < weekStart || log.logged_on > today) continue;
     let set = doneDaysByHabit.get(log.habit_id);
     if (!set) {
@@ -150,17 +178,30 @@ export function computeHabitsTodaySummary(
 
   const items: TodayHabitItem[] = habits.map((habit) => {
     const days = doneDaysByHabit.get(habit.id);
-    const target =
-      habit.target_value !== null && habit.target_value > 0
-        ? Math.round(habit.target_value)
-        : 7;
+    const habitLogs = logsByHabit.get(habit.id) ?? [];
+    const streak = computeHabitStreak(habit, habitLogs, today);
+    const rawTarget =
+      typeof habit.weekly_target === 'number' && habit.weekly_target >= 1 && habit.weekly_target <= 7
+        ? habit.weekly_target
+        : habit.target_value !== null && habit.target_value > 0
+          ? Math.round(habit.target_value)
+          : 7;
+    const todayTier = todayTierByHabit.get(habit.id) ?? null;
+
     return {
       id: habit.id,
       title: habit.title,
       area: habit.area,
-      targetPerWeek: Math.min(7, Math.max(1, target)),
+      kind: habit.kind ?? 'boolean',
+      targetPerWeek: Math.min(7, Math.max(1, rawTarget)),
       doneToday: days?.has(today) ?? false,
+      todayTier,
       weekCount: days?.size ?? 0,
+      streakCount: streak.count,
+      streakUnit: streak.unit,
+      miniLabel: habit.mini_label ?? '',
+      plusLabel: habit.plus_label ?? '',
+      eliteLabel: habit.elite_label ?? '',
     };
   });
 

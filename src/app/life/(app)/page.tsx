@@ -54,7 +54,7 @@ export default async function LifeTodayPage() {
   const timezone = settings.timezone;
   const now = new Date();
   const today = dateInTimeZone(timezone, now);
-  const weekFrom = addDaysIso(today, -6);
+  const habitsFrom = addDaysIso(today, -59);
 
   const [
     allTasks,
@@ -79,7 +79,7 @@ export default async function LifeTodayPage() {
     listCategories(supabase, user.id, true).catch(() => []),
     loadReserves(supabase, user.id, today).catch(() => null),
     listDebts(supabase, user.id, { asOf: today }).catch(() => []),
-    listHabitsWithLogs(supabase, user.id, weekFrom, today).catch(() => ({ habits: [], logs: [] })),
+    listHabitsWithLogs(supabase, user.id, habitsFrom, today).catch(() => ({ habits: [], logs: [] })),
     listAimsWithLinks(supabase, user.id).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
     listTaskTemplates(supabase, user.id).catch(() => []),
   ]);

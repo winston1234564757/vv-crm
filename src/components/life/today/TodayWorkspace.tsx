@@ -57,6 +57,11 @@ import {
 import type { LifeAccountRow, LifeCategoryRow, LifeTransactionRow } from '@/lib/life/domain/finance';
 import { splitMinorParts } from '@/lib/life/domain/finance-view';
 import { formatMinor } from '@/lib/life/domain/money';
+import {
+  HABIT_TIER_LABELS,
+  resolveDefaultHabitTier,
+  type HabitTierLevel,
+} from '@/lib/life/domain/habits-elastic';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 import type { LifeTaskTemplateRow } from '@/lib/life/domain/task-templates';
@@ -470,9 +475,10 @@ export function TodayWorkspace({
     }
   }
 
-  function handleToggleHabit(habitId: string) {
+  function handleToggleHabit(habitId: string, explicitTier?: HabitTierLevel) {
+    const tierToUse = explicitTier ?? resolveDefaultHabitTier(mode);
     startTransition(async () => {
-      const res = await toggleTodayHabitAction(habitId, today);
+      const res = await toggleTodayHabitAction(habitId, today, tierToUse);
       if (res.ok) router.refresh();
       else if (res.error) setFeedback({ tone: 'err', text: res.error });
     });
@@ -1040,33 +1046,65 @@ export function TodayWorkspace({
 
             {habits.items.length > 0 ? (
               <ul className="space-y-1.5">
-                {habits.items.slice(0, 3).map((habit) => (
-                  <li key={habit.id}>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleToggleHabit(habit.id)}
-                      className="flex w-full items-center gap-2 rounded-[10px] bg-white/60 px-2 py-1.5 text-left transition-colors hover:bg-white/90 disabled:opacity-50"
+                {habits.items.slice(0, 3).map((habit) => {
+                  const defaultTier = resolveDefaultHabitTier(mode);
+                  return (
+                    <li
+                      key={habit.id}
+                      className="flex items-center gap-1 rounded-[10px] bg-white/65 px-2 py-1"
                     >
-                      <span
-                        className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${
-                          habit.doneToday
-                            ? 'bg-[#141518] text-white'
-                            : 'border border-[#141518]/35 bg-white'
-                        }`}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleToggleHabit(habit.id, habit.doneToday ? (habit.todayTier ?? defaultTier) : defaultTier)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left transition-opacity hover:opacity-80 disabled:opacity-50"
                       >
-                        {habit.doneToday ? <Check className="h-2.5 w-2.5" aria-hidden="true" /> : null}
-                      </span>
-                      <span
-                        className={`min-w-0 flex-1 truncate text-[12px] font-medium ${
-                          habit.doneToday ? 'text-[#141518]/55 line-through' : 'text-[#141518]'
-                        }`}
-                      >
-                        {habit.title}
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                        <span
+                          className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${
+                            habit.doneToday
+                              ? habit.todayTier === 3
+                                ? 'bg-[#0A7A53] text-white'
+                                : 'bg-[#141518] text-white'
+                              : 'border border-[#141518]/35 bg-white'
+                          }`}
+                        >
+                          {habit.doneToday ? <Check className="h-2.5 w-2.5" aria-hidden="true" /> : null}
+                        </span>
+                        <span
+                          className={`min-w-0 flex-1 truncate text-[12px] font-medium ${
+                            habit.doneToday ? 'text-[#141518]/60 line-through' : 'text-[#141518]'
+                          }`}
+                        >
+                          {habit.title}
+                        </span>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-0.5" aria-label={`Рівень для ${habit.title}`}>
+                        {([1, 2, 3] as const).map((lvl) => {
+                          const active = habit.todayTier === lvl;
+                          return (
+                            <button
+                              key={lvl}
+                              type="button"
+                              disabled={busy}
+                              title={HABIT_TIER_LABELS[lvl].label}
+                              onClick={() => handleToggleHabit(habit.id, lvl)}
+                              className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-[9.5px] font-bold transition-colors ${
+                                active
+                                  ? lvl === 3
+                                    ? 'bg-[#0A7A53] text-white'
+                                    : 'bg-[#141518] text-white'
+                                  : 'bg-black/[0.06] text-[#141518]/65 hover:bg-black/[0.12]'
+                              }`}
+                            >
+                              {HABIT_TIER_LABELS[lvl].short}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </li>
+                  );
+                })}
                 {habits.items.length > 3 ? (
                   <li>
                     <Link

@@ -2,9 +2,12 @@ import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
+import { addDaysIso } from '@/lib/life/domain/recurrence';
+import { computeHabitsTodaySummary } from '@/lib/life/domain/today-view';
 import { formatMinor } from '@/lib/life/domain/money';
 import { initialRhythm, thisWeek } from '@/lib/life/domain/week';
 import { areaNames } from '@/lib/life/domain/plan';
+import { listHabitsWithLogs } from '@/lib/life/services/habits';
 import { loadPlan } from '@/lib/life/services/plan';
 import { Growth } from './Growth';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
@@ -20,13 +23,15 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
   const {settings:{timezone}} = await getOrCreateSettings(supabase,user.id);
   const now=new Date();
   const date=dateInTimeZone(timezone,now);
-  const [snapshot,projects,tasks,wallet,plan] = await Promise.all([
+  const [snapshot,projects,tasks,wallet,plan,habitsData] = await Promise.all([
     loadPlan(supabase,user.id,date,timezone),
     listProjects(supabase,user.id),
     listTasks(supabase,user.id),
     analytics ? walletForDay(supabase,user.id,date).catch(()=>null) : null,
     analytics ? loadReserves(supabase,user.id,date).catch(()=>null) : null,
+    listHabitsWithLogs(supabase,user.id,addDaysIso(date,-29),date).catch(()=>({habits:[],logs:[]})),
   ]);
+  const habitsSummary = computeHabitsTodaySummary(habitsData.habits, habitsData.logs, date);
   const active = projects.filter(p=>!p.archived_at);
   const ready = nextActions(tasks.filter(t=>t.status==='todo'),new Set(projects.filter(p=>p.archived_at).map(p=>p.id)),now,timezone).ready;
   const week = snapshot.body.rhythm ?? initialRhythm;
@@ -67,6 +72,22 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
           <p className={styles.muted}>{label}</p>
           <strong className="block text-xl tabular-nums [overflow-wrap:anywhere]">{value}</strong>
         </Link>)}
+      </div>
+    </section>}
+    {habitsSummary.total > 0 && <section className={styles.panel}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className={styles.sectionTitle}>Звички · {habitsSummary.doneToday}/{habitsSummary.total} сьогодні</h2>
+        <Link className="text-sm font-medium text-[#141518] hover:underline" href="/life/habits">Відкрити звички →</Link>
+      </div>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {habitsSummary.items.slice(0, 6).map((item) => (
+          <div key={item.id} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--life-surface-subtle)] px-3 py-2 text-sm">
+            <span className="truncate font-medium text-[#141518]">{item.title}</span>
+            <span className="shrink-0 text-xs text-[var(--life-text-muted)] tabular-nums">
+              {item.weekCount}/{item.targetPerWeek} тиж. {item.streakCount > 0 ? `· ${item.streakCount} ${item.streakUnit === 'weeks' ? 'тиж.' : 'дн.'}` : ''}
+            </span>
+          </div>
+        ))}
       </div>
     </section>}
     <Growth body={snapshot.body} revision={snapshot.revision} report={snapshot.report} date={date} analytics={analytics}/>
