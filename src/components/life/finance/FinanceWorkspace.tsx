@@ -42,6 +42,11 @@ import {
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
+import {
+  expenseOptions,
+  incomeOptions,
+  resolveSelectedCategoryOption,
+} from '@/lib/life/domain/expense-options';
 import { formatMinor } from '@/lib/life/domain/money';
 import { addMonthsToMonthStart, toMonthStart } from '@/lib/life/domain/finance';
 import {
@@ -67,6 +72,7 @@ import type { Plan } from '@/lib/life/domain/plan';
 import { BankingFeed } from './BankingFeed';
 import { BudgetPlan, type BudgetPlanData } from './BudgetPlan';
 import { CrmPayouts, type CrmPayoutData } from './CrmPayouts';
+import { ExpensePicker, expenseId } from './ExpensePicker';
 import {
   CashflowBarChart,
   CategoryDonutChart,
@@ -75,6 +81,7 @@ import {
 } from './FinanceCharts';
 import { QuickTransactionDrawer } from './QuickTransactionDrawer';
 import { ReconcileCash } from './ReconcileCash';
+import { generateClientUuid } from '../tasks/types';
 
 type AccountWithBalance = LifeAccountRow & { balance_minor: number };
 type FundWithProgress = LifeSinkingFundRow & { saved_minor: number; percent: number };
@@ -143,6 +150,203 @@ type DrawerMode =
   | { type: 'budget_line'; line: BudgetLine };
 
 const INITIAL: FinanceActionState = {};
+
+function RecurringCreateForm({
+  ownerId,
+  today,
+  accounts,
+  categories,
+  transactions,
+  onSuccess,
+}: {
+  ownerId: string;
+  today: string;
+  accounts: AccountWithBalance[];
+  categories: LifeCategoryRow[];
+  transactions: LifeTransactionRow[];
+  onSuccess: () => void;
+}) {
+  const [kind, setKind] = useState<'expense' | 'income'>('expense');
+  const [draftId, setDraftId] = useState(() => generateClientUuid());
+  const [newCategoryId, setNewCategoryId] = useState(() => generateClientUuid());
+
+  const expItems = useMemo(
+    () => expenseOptions(categories, transactions.map((t) => t.category_id)),
+    [categories, transactions],
+  );
+  const incItems = useMemo(() => incomeOptions(categories), [categories]);
+
+  const [selectedExp, setSelectedExp] = useState(() => (expItems[0] ? expenseId(expItems[0]) : ''));
+  const [selectedInc, setSelectedInc] = useState(() => (incItems[0] ? expenseId(incItems[0]) : ''));
+
+  const [state, formAction, pending] = useActionState(
+    async (prev: FinanceActionState, fd: FormData) => {
+      const res = await createRecurringAction(prev, fd);
+      if (res.ok) {
+        setDraftId(generateClientUuid());
+        setNewCategoryId(generateClientUuid());
+        onSuccess();
+      }
+      return res;
+    },
+    INITIAL,
+  );
+
+  const resolved =
+    kind === 'expense'
+      ? resolveSelectedCategoryOption(selectedExp, expItems)
+      : resolveSelectedCategoryOption(selectedInc, incItems);
+
+  const resolvedCategoryId = resolved?.id ?? newCategoryId;
+
+  if (accounts.length === 0) {
+    return (
+      <p className="text-sm text-[var(--life-text-muted)]">
+        Спочатку додай хоча б один активний рахунок у вкладці «Капітал».
+      </p>
+    );
+  }
+
+  return (
+    <form action={formAction} className="space-y-4">
+      <input type="hidden" name="id" value={draftId} />
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="category_id" value={resolvedCategoryId} />
+      {resolved?.isNew ? <input type="hidden" name="new_category" value={resolved.name} /> : null}
+
+      <SegmentedControl<'expense' | 'income'>
+        ariaLabel="Тип регулярного платежу"
+        value={kind}
+        onChange={(next) => {
+          setKind(next);
+          setNewCategoryId(generateClientUuid());
+        }}
+        options={[
+          { value: 'expense', label: 'Витрата' },
+          { value: 'income', label: 'Дохід' },
+        ]}
+      />
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+          <span>Сума, ₴</span>
+          <input
+            name="amount"
+            required
+            inputMode="decimal"
+            placeholder="0,00"
+            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[15px] font-semibold text-[#141518] tabular-nums"
+          />
+        </label>
+        <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+          <span>Рахунок</span>
+          <select
+            name="account_id"
+            required
+            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {kind === 'expense' ? (
+        <ExpensePicker
+          owner={ownerId}
+          items={expItems}
+          selected={selectedExp}
+          onSelect={(nextKey) => {
+            setSelectedExp(nextKey);
+            setNewCategoryId(generateClientUuid());
+          }}
+        />
+      ) : (
+        <div className="space-y-2">
+          <span className="text-[12.5px] font-medium text-[var(--life-text-muted)]">
+            Категорія доходу{resolved ? ` · ${resolved.name}` : ''}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {incItems.map((item) => {
+              const key = expenseId(item);
+              const active = (selectedInc || (incItems[0] ? expenseId(incItems[0]) : '')) === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setSelectedInc(key);
+                    setNewCategoryId(generateClientUuid());
+                  }}
+                  className={`min-h-9 rounded-full px-3 text-[13px] font-medium transition-colors ${
+                    active
+                      ? 'bg-[#141518] text-[#FCFCFA]'
+                      : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-[var(--life-surface-muted)]'
+                  }`}
+                >
+                  {item.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+        <span>Назва / коментар</span>
+        <input
+          name="note"
+          required
+          placeholder="Напр. інтернет, оренда або підписка"
+          className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+        />
+      </label>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+          <span>Періодичність</span>
+          <select
+            name="freq"
+            defaultValue="monthly"
+            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+          >
+            <option value="monthly">Щомісяця</option>
+            <option value="weekly">Щотижня</option>
+            <option value="yearly">Щороку</option>
+          </select>
+        </label>
+        <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
+          <span>Перша дата</span>
+          <input
+            name="anchor_date"
+            type="date"
+            required
+            defaultValue={today}
+            className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]"
+          />
+        </label>
+      </div>
+
+      {state.error ? (
+        <p role="alert" className="rounded-[12px] bg-[var(--life-error-tint)] px-3 py-2 text-[13px] font-medium text-[var(--life-error)]">
+          {state.error}
+        </p>
+      ) : null}
+
+      <button
+        type="submit"
+        disabled={pending || !resolved}
+        className="min-h-11 w-full rounded-full bg-[#141518] text-sm font-medium text-[#FCFCFA] hover:bg-[#23252a] disabled:opacity-45"
+      >
+        {pending ? 'Створюю…' : 'Додати регулярний платіж'}
+      </button>
+    </form>
+  );
+}
 
 const ACCOUNT_TYPE_LABEL: Record<LifeAccountRow['type'], string> = {
   cash: 'Готівка',
@@ -229,10 +433,6 @@ export function FinanceWorkspace({
     () => categories.filter((c) => c.kind === 'income' && !c.archived_at && !c.is_system),
     [categories],
   );
-  const expenseCategories = useMemo(
-    () => categories.filter((c) => c.kind === 'expense' && !c.archived_at),
-    [categories],
-  );
 
   const prevMonth = addMonthsToMonthStart(toMonthStart(month), -1).slice(0, 7);
   const nextMonth = addMonthsToMonthStart(toMonthStart(month), 1).slice(0, 7);
@@ -258,14 +458,6 @@ export function FinanceWorkspace({
   const [categoryState, categoryFormAction, categoryPending] = useActionState(
     async (prev: FinanceActionState, fd: FormData) => {
       const res = await createCategoryAction(prev, fd);
-      if (res.ok) setDrawer(null);
-      return res;
-    },
-    INITIAL,
-  );
-  const [recurringState, recurringFormAction, recurringPending] = useActionState(
-    async (prev: FinanceActionState, fd: FormData) => {
-      const res = await createRecurringAction(prev, fd);
       if (res.ok) setDrawer(null);
       return res;
     },
@@ -877,14 +1069,24 @@ export function FinanceWorkspace({
                   Натисни на будь-яку категорію, щоб задати чи змінити місячний ліміт.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setDrawer({ type: 'recurring' })}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)] px-3.5 text-[13px] font-medium text-[#141518]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Регулярний платіж
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawer({ type: 'category' })}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)] px-3.5 text-[13px] font-medium text-[#141518] hover:bg-[var(--life-surface-muted)]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Категорія
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawer({ type: 'recurring' })}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)] px-3.5 text-[13px] font-medium text-[#141518] hover:bg-[var(--life-surface-muted)]"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Регулярний платіж
+                </button>
+              </div>
             </div>
 
             {budget.lines.length === 0 ? (
@@ -1435,61 +1637,14 @@ export function FinanceWorkspace({
         )}
 
         {drawer?.type === 'recurring' && (
-          <form action={recurringFormAction} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Тип</span>
-                <select name="kind" defaultValue="expense" className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]">
-                  <option value="expense">Витрата</option>
-                  <option value="income">Дохід</option>
-                </select>
-              </label>
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Сума, ₴</span>
-                <input name="amount" required inputMode="decimal" placeholder="0,00" className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[15px] font-semibold text-[#141518] tabular-nums" />
-              </label>
-            </div>
-            <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-              <span>Назва / коментар</span>
-              <input name="note" required placeholder="Напр. інтернет або підписка" className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]" />
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Рахунок</span>
-                <select name="account_id" required className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]">
-                  {activeAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Категорія</span>
-                <select name="category_id" required className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]">
-                  {[...expenseCategories, ...incomeCategories].map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Періодичність</span>
-                <select name="freq" defaultValue="monthly" className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]">
-                  <option value="monthly">Щомісяця</option>
-                  <option value="weekly">Щотижня</option>
-                  <option value="yearly">Щороку</option>
-                </select>
-              </label>
-              <label className="block space-y-1 text-[13px] font-medium text-[var(--life-text-muted)]">
-                <span>Перша дата</span>
-                <input name="anchor_date" type="date" required defaultValue={today} className="min-h-11 w-full rounded-[12px] bg-[var(--life-surface-subtle)] px-3 text-[14px] text-[#141518]" />
-              </label>
-            </div>
-            {recurringState.error && <p role="alert" className="text-[13px] text-[var(--life-error)]">{recurringState.error}</p>}
-            <button type="submit" disabled={recurringPending} className="min-h-11 w-full rounded-full bg-[#141518] text-sm font-medium text-[#FCFCFA]">
-              {recurringPending ? 'Створюю…' : 'Додати регулярний платіж'}
-            </button>
-          </form>
+          <RecurringCreateForm
+            ownerId={ownerId}
+            today={today}
+            accounts={activeAccounts}
+            categories={categories}
+            transactions={transactions}
+            onSuccess={() => setDrawer(null)}
+          />
         )}
 
         {drawer?.type === 'fund' && (

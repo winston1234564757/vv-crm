@@ -70,12 +70,19 @@ export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
   const pinned = visible.filter((item) => pins.has(preferenceId(item)));
   const rest = visible.filter((item) => !pins.has(preferenceId(item)));
   const choice = items.find((item) => expenseId(item) === selected);
+  const customSelectedName =
+    !choice && selected.startsWith('preset:') ? selected.slice('preset:'.length).trim() : '';
+  const selectedLabel = choice?.name ?? customSelectedName;
+  const trimmedQuery = query.trim();
+  const hasExactMatch =
+    trimmedQuery.length > 0 &&
+    items.some((item) => categoryKey(item.name) === categoryKey(trimmedQuery));
 
   return (
     <section aria-label="Категорія витрати" className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12.5px] font-medium text-[var(--life-text-muted)]">
-          Категорія{choice ? ` · ${choice.name}` : ''}
+          Категорія{selectedLabel ? ` · ${selectedLabel}` : ''}
         </span>
         <button
           type="button"
@@ -161,17 +168,39 @@ export function ExpensePicker({ owner, items, selected, onSelect }: Props) {
               </button>
             );
           })}
-          {!visible.length && (
+          {customSelectedName ? (
+            <button
+              type="button"
+              aria-pressed="true"
+              onClick={() => onSelect(`preset:${customSelectedName}`)}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#141518] px-3 text-[13px] font-medium text-[#FCFCFA]"
+            >
+              {customSelectedName}
+            </button>
+          ) : null}
+          {trimmedQuery.length > 0 && !hasExactMatch ? (
+            <button
+              type="button"
+              onClick={() => {
+                onSelect(`preset:${trimmedQuery}`);
+                setQuery('');
+              }}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#C8DFFE] px-3 text-[13px] font-semibold text-[#141518] hover:brightness-95"
+            >
+              + Створити «{trimmedQuery}»
+            </button>
+          ) : null}
+          {!visible.length && !trimmedQuery && (
             <p className="py-2 text-[13px] text-[var(--life-text-muted)]">
-              Нічого не знайдено — спробуй іншу назву.
+              Нічого не знайдено. Спробуй іншу назву.
             </p>
           )}
         </div>
       )}
 
-      {choice && !choice.id && (
+      {((choice && !choice.id) || Boolean(customSelectedName)) && (
         <p className="text-[11.5px] text-[var(--life-text-subtle)]">
-          Категорія автоматично додасться в облік під час запису витрати.
+          Категорія автоматично додасться в облік під час збереження.
         </p>
       )}
     </section>

@@ -31,3 +31,36 @@ function categoryOptions(categories: readonly Category[], kind: 'expense' | 'inc
   }
   return options.sort((a,b) => b.uses - a.uses);
 }
+
+export type ResolvedCategoryOption = {
+  id: string | null;
+  name: string;
+  isNew: boolean;
+};
+
+export function resolveSelectedCategoryOption(
+  selectedKey: string,
+  items: readonly ExpenseOption[],
+): ResolvedCategoryOption | null {
+  const matched = items.find((item) => (item.id ?? `preset:${item.name}`) === selectedKey);
+  if (matched) {
+    return { id: matched.id, name: matched.name, isNew: matched.id === null };
+  }
+  if (selectedKey.startsWith('preset:')) {
+    const customName = selectedKey.slice('preset:'.length).trim();
+    if (customName.length > 0) {
+      const existingByName = items.find((item) => categoryKey(item.name) === categoryKey(customName));
+      if (existingByName) {
+        return {
+          id: existingByName.id,
+          name: existingByName.name,
+          isNew: existingByName.id === null,
+        };
+      }
+      return { id: null, name: customName, isNew: true };
+    }
+  }
+  const fallback = items[0];
+  if (!fallback) return null;
+  return { id: fallback.id, name: fallback.name, isNew: fallback.id === null };
+}

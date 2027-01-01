@@ -1,5 +1,25 @@
 # Передача контексту · 30.12.2026
 
+## 01.01.2027 · 103 · Хотфікс вибору категорії регулярного платежу (каталог + власні назви) + редеплой на прод
+
+За скріном власника на `/life/finance` усунено першопричину, через яку у «Новому регулярному платежі» була доступна лише системна категорія «Погашення боргів»:
+
+- **Першопричина:** форма регулярного платежу в `FinanceWorkspace.tsx` рендерила сирий `<select>` лише з уже створених рядків `life_categories` (включно з системною `is_system: true` «Погашення боргів», яку серверний `createRecurring` забороняє) і не передавала `new_category` з каталогу `expenseOptions` / `incomeOptions`.
+- **Виправлення (TDD RED → GREEN):**
+  - `src/lib/life/domain/expense-options.ts` + `src/lib/__tests__/life-expense-options.test.ts`: додано `resolveSelectedCategoryOption` (резолв наявної категорії, будь-якого з 20 пресетів витрат / 5 доходів, або довільної власної назви).
+  - `src/components/life/finance/ExpensePicker.tsx` + `QuickTransactionDrawer.tsx`: додано 1-клік створення власної категорії прямо з пошуку (`+ Створити «...»`) у всіх дрейверах.
+  - `src/components/life/finance/FinanceWorkspace.tsx`: замінено `<select>` у «Новий регулярний платіж» на керований `RecurringCreateForm` (перемикач `Витрата / Дохід`, `ExpensePicker` із 20 категоріями витрат / 5 категоріями доходів, передача `new_category` + ідемпотентних UUID, без системної «Погашення боргів»); у блоці «Ліміти по категоріях» додано швидку кнопку `+ Категорія`.
+- **Перевірки:** `vitest` (`47/47`, `264/264` PASS), `tsc --noEmit` (exit 0), `eslint` (exit 0), `impeccable --json` (`[]`).
+
+## 01.01.2027 · 102 · Викачено Life OS V2 Core (F0–F4 Craft Edition) на продакшн
+
+За прямою командою власника виконано чистий коміт, пуш і продакшн-деплой ядра **Life OS V2** (`Сьогодні`, `Плани на рік`, `Задачі 2.0`, `Фінанси`, `Борги`) на **`https://mobimarket-ua.vercel.app`**.
+
+- **Git:** коміт **`5dd7192`** у `origin/life-os-m1` (82 файли Life OS V2, сторонні CRM-файли не чіпалися).
+- **Build & Deploy:** локальний `npm run build` (`next build --webpack`) → **exit 0** (72/72 сторінок); Vercel CLI `--prod` → **`dpl_hzFswmYfq83uhxorYKJEEvkXsQ7B`** (`READY`, Build Duration ~3m, Aliased `https://mobimarket-ua.vercel.app`, `aliasError: null`).
+- **Smoke-check живого прода:** `/life/login` → `200`, `/life` → `307` (auth guard), `/shop` → `200`.
+- **Наступний крок:** Продовження дорожньої карти — **Фаза F5: 9 AAA-сфер життя** (`Люди (CRM) → Авто (Гараж) → Кухня (50+ готових бюджетних рецептів України) + Дім → Здоров’я (Mi Fitness) → Магазин (CEO) → Розвиток + Особисте`), далі **F6 (Прогрес / Аналітика / Я / Звички)** і **F7 (порт на Android + Mi Fitness → Health Connect)**.
+
 ## 01.01.2027 · 101 · Завершено Фазу F2 (Чистий Craft Bento «Сьогодні» /life без town.webp та хвоста M0)
 
 Повністю перебудовано головний екран **`/life` («Сьогодні»)** у самостійний AAA щоденний кокпіт **Rhythm 2.0 Craft Edition**: прибрано панораму `town.webp`, старий `<Day>`, `<NextAction>` та весь M0-хвіст, об’єднано всі ключові дії дня в 1–2 кліки прямо з першого екрана.

@@ -7,7 +7,11 @@ import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import { ExpensePicker, expenseId } from './ExpensePicker';
 import { Dictation } from '../Dictation';
 import { generateClientUuid } from '../tasks/types';
-import { expenseOptions, incomeOptions } from '@/lib/life/domain/expense-options';
+import {
+  expenseOptions,
+  incomeOptions,
+  resolveSelectedCategoryOption,
+} from '@/lib/life/domain/expense-options';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import type { LifeAccountRow, LifeCategoryRow, LifeTransactionRow } from '@/lib/life/domain/finance';
 
@@ -88,12 +92,12 @@ export function QuickTransactionDrawer({
 
   const selectedOption =
     kind === 'expense'
-      ? expItems.find((item) => expenseId(item) === selectedExp) ?? expItems[0]
+      ? resolveSelectedCategoryOption(selectedExp, expItems)
       : kind === 'income'
-        ? incItems.find((item) => expenseId(item) === selectedInc) ?? incItems[0]
+        ? resolveSelectedCategoryOption(selectedInc, incItems)
         : null;
 
-  const isPresetCategory = Boolean(selectedOption && !selectedOption.id);
+  const isPresetCategory = Boolean(selectedOption && selectedOption.isNew);
   const resolvedCategoryId = selectedOption?.id ?? (isPresetCategory ? (newCategoryIdRef.current ||= generateClientUuid()) : '');
 
   const projectedFromBalance =

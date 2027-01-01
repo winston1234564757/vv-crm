@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import examples from '../../../tests/fixtures/life-os/expense-options.json';
-import { expenseOptions, expenseCatalog, categoryKey } from '../life/domain/expense-options';
+import {
+  expenseOptions,
+  expenseCatalog,
+  categoryKey,
+  resolveSelectedCategoryOption,
+} from '../life/domain/expense-options';
 
 const coffee = { id: 'coffee', name: 'Кава', kind: 'expense', archived_at: null, is_system: false };
 it('offers 20 starter expenses without protected categories or duplicates', () => {
@@ -24,4 +29,28 @@ it('preserves existing names, ranks by posted use and suppresses archived preset
 it('normalizes spacing, case, and apostrophes without conflating arbitrary names', () => {
   expect(categoryKey("  ЗДОРОВʼЯ ")).toBe(categoryKey("Здоров’я"));
   expect(categoryKey('Кава')).not.toBe(categoryKey('Кава з молоком'));
+});
+
+it('resolves existing categories, catalog presets, custom names, and fallback cleanly', () => {
+  const items = expenseOptions([coffee], []);
+  expect(resolveSelectedCategoryOption('coffee', items)).toEqual({
+    id: 'coffee',
+    name: 'Кава',
+    isNew: false,
+  });
+  expect(resolveSelectedCategoryOption('preset:Комунальні послуги', items)).toEqual({
+    id: null,
+    name: 'Комунальні послуги',
+    isNew: true,
+  });
+  expect(resolveSelectedCategoryOption('preset:Охорона гаража', items)).toEqual({
+    id: null,
+    name: 'Охорона гаража',
+    isNew: true,
+  });
+  expect(resolveSelectedCategoryOption('', items)).toEqual({
+    id: items[0].id,
+    name: items[0].name,
+    isNew: items[0].id === null,
+  });
 });
