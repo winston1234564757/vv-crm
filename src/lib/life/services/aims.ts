@@ -11,8 +11,10 @@ import {
 import { emptyPlan, readStoredPlan } from '@/lib/life/domain/plan';
 import type { LifeSupabase } from '@/lib/life/supabase/server';
 
-const AIM_COLUMNS =
+const AIM_LEGACY_COLUMNS =
   'id, user_id, kind, parent_id, title, description, motivation, area, horizon_years, cover_preset, cover_url, target_date, target_value, current_value, unit, estimated_cost_minor, sinking_fund_id, sort_order, done_at, archived_at, created_at, updated_at, deleted_at';
+const AIM_COLUMNS =
+  `${AIM_LEGACY_COLUMNS}, complexity_tier, sprint_weeks, obstacle, if_then_plan`;
 
 const uuidSchema = z.uuid({ error: 'Некоректний ідентифікатор' });
 const isoDateSchema = z.string().refine(isValidIsoDate, 'Очікується дата YYYY-MM-DD');
@@ -39,6 +41,10 @@ export const aimCreateSchema = z.object({
   motivation: z.string().max(2000).optional(),
   area: AIM_AREA_ENUM.optional(),
   horizon_years: z.union([z.literal(1), z.literal(3), z.literal(5), z.literal(10)]).nullable().optional(),
+  complexity_tier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  sprint_weeks: z.union([z.literal(4), z.literal(12), z.literal(52)]).nullable().optional(),
+  obstacle: z.string().max(600).optional(),
+  if_then_plan: z.string().max(600).optional(),
   cover_preset: z.string().trim().min(1).max(40).optional(),
   cover_url: z
     .string()
@@ -90,6 +96,11 @@ function isMissingTableError(error: { code?: string; message?: string } | null |
   return error.code === '42P01' || error.code === 'PGRST205';
 }
 
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === '42703' || error.code === 'PGRST204';
+}
+
 function parseHorizonYears(raw: string | number | null | undefined): number | null {
   if (raw === null || raw === undefined || raw === '') return null;
   const num = Number(raw);
@@ -120,6 +131,10 @@ export function mapLegacyPlanItemsToAims(
       motivation: item.note ?? '',
       area,
       horizon_years: parseHorizonYears(item.horizon),
+      complexity_tier: 2,
+      sprint_weeks: item.kind === 'goal' ? 12 : null,
+      obstacle: '',
+      if_then_plan: '',
       cover_preset: preset.id,
       cover_url: null,
       target_date: item.date && isValidIsoDate(item.date) ? item.date : null,
@@ -174,11 +189,28 @@ export async function listAimsWithLinks(
     return { ...mapped, source: 'legacy_fallback' };
   }
 
+  if (isMissingColumnError(aimsRes.error)) {
+    const legacyAims = await supabase
+      .from('life_aims')
+      .select(AIM_LEGACY_COLUMNS)
+      .eq('user_id', userId)
+      .is('deleted_at', null)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true });
+    if (legacyAims.error) throw legacyAims.error;
+    if (linksRes.error) throw linksRes.error;
+    return {
+      aims: (legacyAims.data ?? []) as LifeAimRow[],
+      links: (linksRes.data ?? []) as AimProjectLink[],
+      source: 'v2',
+    };
+  }
+
   if (aimsRes.error) throw aimsRes.error;
   if (linksRes.error) throw linksRes.error;
 
   return {
-    aims: (aimsRes.data ?? []) as LifeAimRow[],
+    aims: (aimsRes.data ?? []) as unknown as LifeAimRow[],
     links: (linksRes.data ?? []) as AimProjectLink[],
     source: 'v2',
   };
@@ -206,6 +238,10 @@ export async function createAim(
       motivation: input.motivation ?? '',
       area,
       horizon_years: input.horizon_years ?? null,
+      complexity_tier: input.complexity_tier ?? 2,
+      sprint_weeks: input.sprint_weeks ?? (input.kind === 'goal' ? 12 : null),
+      obstacle: input.obstacle ?? '',
+      if_then_plan: input.if_then_plan ?? '',
       cover_preset: preset.id,
       cover_url: input.cover_url ?? null,
       target_date: input.target_date ?? null,
@@ -225,7 +261,7 @@ export async function createAim(
     throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію Life OS V2 для таблиці цілей', 503);
   }
   if (error) throw error;
-  return data as LifeAimRow;
+  return data as unknown as LifeAimRow;
 }
 
 export async function updateAim(
@@ -244,6 +280,10 @@ export async function updateAim(
   if (input.motivation !== undefined) patch.motivation = input.motivation;
   if (input.area !== undefined) patch.area = input.area;
   if (input.horizon_years !== undefined) patch.horizon_years = input.horizon_years;
+  if (input.complexity_tier !== undefined) patch.complexity_tier = input.complexity_tier;
+  if (input.sprint_weeks !== undefined) patch.sprint_weeks = input.sprint_weeks;
+  if (input.obstacle !== undefined) patch.obstacle = input.obstacle;
+  if (input.if_then_plan !== undefined) patch.if_then_plan = input.if_then_plan;
   if (input.cover_preset !== undefined) patch.cover_preset = input.cover_preset;
   if (input.cover_url !== undefined) patch.cover_url = input.cover_url;
   if (input.target_date !== undefined) patch.target_date = input.target_date;
@@ -270,7 +310,7 @@ export async function updateAim(
   }
   if (error) throw error;
   if (!data) throw new LifeApiError('NOT_FOUND', 'Ціль або мрію не знайдено', 404);
-  return data as LifeAimRow;
+  return data as unknown as LifeAimRow;
 }
 
 export async function deleteAim(supabase: LifeSupabase, userId: string, id: string): Promise<void> {

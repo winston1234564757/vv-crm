@@ -1,3 +1,5 @@
+import { computeHabitStreak } from './habits-elastic';
+import type { ComplexityTier } from './hierarchy';
 import type { LifeTaskStatus } from './tasks';
 
 export type AimKind = 'dream' | 'goal';
@@ -12,6 +14,10 @@ export type LifeAimRow = {
   motivation: string;
   area: string;
   horizon_years: number | null;
+  complexity_tier?: ComplexityTier;
+  sprint_weeks?: 4 | 12 | 52 | null;
+  obstacle?: string;
+  if_then_plan?: string;
   cover_preset: string;
   cover_url: string | null;
   target_date: string | null;
@@ -337,6 +343,7 @@ export type AimProjectLink = {
 export type AimTaskSummary = {
   id: string;
   project_id: string | null;
+  aim_id?: string | null;
   parent_task_id: string | null;
   status: LifeTaskStatus;
 };
@@ -346,6 +353,17 @@ export type AimProjectSummary = {
   name: string;
   archived_at: string | null;
   color?: string | null;
+  complexity_tier?: ComplexityTier;
+  area?: string | null;
+};
+
+export type AimHabitBadge = {
+  habitId: string;
+  title: string;
+  streakCount: number;
+  streakUnit: 'days' | 'weeks';
+  weekDone: number;
+  weeklyTarget: number;
 };
 
 export type YearTreeGoalNode = {
@@ -370,17 +388,19 @@ function clampPercent(value: number): number {
 }
 
 function computeTaskBasedProgress(
+  aimId: string,
   projectIds: ReadonlySet<string>,
   tasks: readonly AimTaskSummary[],
 ): number {
-  if (projectIds.size === 0) return 0;
   const seen = new Set<string>();
   let total = 0;
   let done = 0;
 
   for (const task of tasks) {
     if (task.parent_task_id !== null) continue;
-    if (!task.project_id || !projectIds.has(task.project_id)) continue;
+    const matchesDirect = task.aim_id === aimId;
+    const matchesProject = Boolean(task.project_id && projectIds.has(task.project_id));
+    if (!matchesDirect && !matchesProject) continue;
     if (task.status === 'cancelled') continue;
     if (seen.has(task.id)) continue;
     seen.add(task.id);
@@ -389,6 +409,55 @@ function computeTaskBasedProgress(
   }
 
   return total === 0 ? 0 : clampPercent((done / total) * 100);
+}
+
+/**
+ * Display-only consistency badges for habits linked to goals (`linked_aim_id`).
+ * Intentionally kept separate from `computeAimProgressMap` so goal `%` remains
+ * strictly deterministic from metric or task completion.
+ */
+export function computeAimHabitBadges(
+  habits: readonly {
+    id: string;
+    title: string;
+    linked_aim_id?: string | null;
+    weekly_target?: number | null;
+    target_value?: number | null;
+  }[],
+  logs: readonly {
+    habit_id: string;
+    logged_on: string;
+    tier_level?: number | null;
+    value?: number | null;
+  }[],
+  today: string,
+): Map<string, AimHabitBadge[]> {
+  const logsByHabit = new Map<
+    string,
+    { logged_on: string; tier_level?: number | null; value?: number | null }[]
+  >();
+  for (const log of logs) {
+    const bucket = logsByHabit.get(log.habit_id) ?? [];
+    bucket.push(log);
+    logsByHabit.set(log.habit_id, bucket);
+  }
+
+  const badgesByAim = new Map<string, AimHabitBadge[]>();
+  for (const habit of habits) {
+    if (!habit.linked_aim_id) continue;
+    const streak = computeHabitStreak(habit, logsByHabit.get(habit.id) ?? [], today);
+    const list = badgesByAim.get(habit.linked_aim_id) ?? [];
+    list.push({
+      habitId: habit.id,
+      title: habit.title,
+      streakCount: streak.count,
+      streakUnit: streak.unit,
+      weekDone: streak.currentWeekDone,
+      weeklyTarget: streak.weeklyTarget,
+    });
+    badgesByAim.set(habit.linked_aim_id, list);
+  }
+  return badgesByAim;
 }
 
 /**
@@ -423,10 +492,10 @@ export function computeAimProgressMap(
       continue;
     }
     const linkedProjects = projectIdsByAim.get(aim.id) ?? new Set<string>();
-    progressMap[aim.id] = computeTaskBasedProgress(linkedProjects, tasks);
+    progressMap[aim.id] = computeTaskBasedProgress(aim.id, linkedProjects, tasks);
   }
 
-  // Pass 2: Dreams (average of active child goals; fallback to own metric or direct projects).
+  // Pass 2: Dreams (average of active child goals; fallback to own metric or direct projects/tasks).
   for (const aim of activeAims) {
     if (aim.kind !== 'dream') continue;
     if (aim.done_at) {
@@ -444,7 +513,7 @@ export function computeAimProgressMap(
       continue;
     }
     const linkedProjects = projectIdsByAim.get(aim.id) ?? new Set<string>();
-    progressMap[aim.id] = computeTaskBasedProgress(linkedProjects, tasks);
+    progressMap[aim.id] = computeTaskBasedProgress(aim.id, linkedProjects, tasks);
   }
 
   return progressMap;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DREAM_GRADIENT_PRESETS,
+  computeAimHabitBadges,
   computeAimProgressMap,
   buildYearTree,
   type LifeAimRow,
@@ -82,5 +83,75 @@ describe('life aims domain (Q&A 28.5, 92.1–92.2)', () => {
     expect(tree.dreams[0].goals[0].projects.map((p) => p.id)).toEqual(['p-1']);
     expect(tree.standaloneGoals.map((g) => g.aim.id)).toEqual(['g-2']);
     expect(tree.standaloneProjects.map((p) => p.id)).toEqual(['p-solo']);
+  });
+
+  it('tracks direct Tier 1 Goal tasks via aim_id and deduplicates tasks linked to both aim_id and a project (Review Focus #5)', () => {
+    const goalMonth = aim({
+      id: 'g-month',
+      kind: 'goal',
+      title: 'Ціль-місяць',
+      complexity_tier: 1,
+      sprint_weeks: 4,
+    });
+    const goalMixed = aim({
+      id: 'g-mixed',
+      kind: 'goal',
+      title: 'Спринт із проєктом і прямою задачею',
+      complexity_tier: 2,
+      sprint_weeks: 12,
+    });
+
+    const links = [{ aim_id: 'g-mixed', project_id: 'p-1' }];
+    const tasks = [
+      // Direct tasks on Tier 1 goal (no project)
+      { id: 't-direct-1', project_id: null, aim_id: 'g-month', parent_task_id: null, status: 'done' as const },
+      { id: 't-direct-2', project_id: null, aim_id: 'g-month', parent_task_id: null, status: 'todo' as const },
+      // Task linked BOTH directly via aim_id AND indirectly via project_id -> must be counted ONCE
+      { id: 't-both', project_id: 'p-1', aim_id: 'g-mixed', parent_task_id: null, status: 'done' as const },
+      { id: 't-proj-only', project_id: 'p-1', aim_id: null, parent_task_id: null, status: 'todo' as const },
+    ];
+
+    const progress = computeAimProgressMap([goalMonth, goalMixed], links, tasks);
+    expect(progress['g-month']).toBe(50);
+    // 1 done out of 2 unique tasks -> 50% (would be 67% if t-both were double-counted!)
+    expect(progress['g-mixed']).toBe(50);
+  });
+
+  it('builds display-only consistency badges for habits linked to goals without altering progress %', () => {
+    const badges = computeAimHabitBadges(
+      [
+        {
+          id: 'h-1',
+          title: 'Тренування',
+          linked_aim_id: 'g-1',
+          weekly_target: 3,
+          target_value: null,
+        },
+        {
+          id: 'h-2',
+          title: 'Без цілі',
+          linked_aim_id: null,
+          weekly_target: 7,
+          target_value: null,
+        },
+      ],
+      [
+        { habit_id: 'h-1', logged_on: '2027-01-01', tier_level: 2, value: 1 },
+        { habit_id: 'h-1', logged_on: '2026-12-30', tier_level: 1, value: 1 },
+      ],
+      '2027-01-01',
+    );
+
+    expect(badges.get('g-1')).toEqual([
+      {
+        habitId: 'h-1',
+        title: 'Тренування',
+        streakCount: 0,
+        streakUnit: 'weeks',
+        weekDone: 2,
+        weeklyTarget: 3,
+      },
+    ]);
+    expect(badges.size).toBe(1);
   });
 });

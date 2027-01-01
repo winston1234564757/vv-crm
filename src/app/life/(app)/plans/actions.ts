@@ -9,8 +9,11 @@ import { savePlan } from '@/lib/life/services/plan';
 import { removeItem, type Plan } from '@/lib/life/domain/plan';
 import { projectPassportSchema } from '@/lib/life/domain/project-passport';
 import {
+  complexityTierSchema,
   idSchema,
+  lifeAreaEnum,
   projectCreateSchema,
+  projectUpdateSchema,
   taskCreateSchema,
 } from '@/lib/life/validation/tasks';
 import { createProject, updateProject } from '@/lib/life/services/projects';
@@ -85,6 +88,11 @@ export type SaveAimV2Payload = {
   motivation?: string;
   area?: string;
   horizon_years?: 1 | 3 | 5 | 10 | null;
+  complexity_tier?: 1 | 2 | 3;
+  sprint_weeks?: 4 | 12 | 52 | null;
+  obstacle?: string;
+  if_then_plan?: string;
+  estimated_cost_minor?: number | null;
   cover_preset?: string;
   target_date?: string | null;
   target_value?: number | null;
@@ -113,6 +121,11 @@ export async function saveAimV2Action(payload: SaveAimV2Payload): Promise<{ ok: 
         motivation: payload.motivation ?? '',
         area: payload.area ?? 'personal',
         horizon_years: payload.horizon_years ?? null,
+        complexity_tier: payload.complexity_tier ?? 2,
+        sprint_weeks: payload.sprint_weeks ?? (payload.kind === 'goal' ? 12 : null),
+        obstacle: payload.obstacle ?? '',
+        if_then_plan: payload.if_then_plan ?? '',
+        estimated_cost_minor: payload.estimated_cost_minor ?? null,
         cover_preset: payload.cover_preset,
         target_date: payload.target_date ?? null,
         target_value: payload.target_value ?? null,
@@ -127,6 +140,11 @@ export async function saveAimV2Action(payload: SaveAimV2Payload): Promise<{ ok: 
         motivation: payload.motivation,
         area: payload.area,
         horizon_years: payload.horizon_years,
+        complexity_tier: payload.complexity_tier,
+        sprint_weeks: payload.sprint_weeks,
+        obstacle: payload.obstacle,
+        if_then_plan: payload.if_then_plan,
+        estimated_cost_minor: payload.estimated_cost_minor,
         cover_preset: payload.cover_preset,
         target_date: payload.target_date,
         target_value: payload.target_value,
@@ -232,6 +250,8 @@ export async function deleteAimV2Action(
 export async function quickCreateProjectAction(input: {
   name: string;
   color?: string | null;
+  complexity_tier?: 1 | 2 | 3;
+  area?: string | null;
   linkToAimId?: string | null;
   existingAimProjectIds?: string[];
   legacyRevision?: number;
@@ -243,6 +263,8 @@ export async function quickCreateProjectAction(input: {
       id: crypto.randomUUID(),
       name: input.name,
       color: input.color ?? null,
+      complexity_tier: input.complexity_tier ?? 2,
+      area: input.area ? lifeAreaEnum.parse(input.area) : null,
       sort_order: 0,
     });
     const linkAimId = input.linkToAimId ? idSchema.parse(input.linkToAimId) : null;
@@ -285,9 +307,44 @@ export async function quickCreateProjectAction(input: {
   }
 }
 
+export async function updateProjectMetaAction(
+  projectId: string,
+  input: {
+    name?: string;
+    color?: string | null;
+    complexity_tier?: 1 | 2 | 3;
+    area?: string | null;
+  },
+): Promise<{ ok: boolean; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const id = idSchema.parse(projectId);
+    const validated = projectUpdateSchema.parse({
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.color !== undefined ? { color: input.color } : {}),
+      ...(input.complexity_tier !== undefined
+        ? { complexity_tier: complexityTierSchema.parse(input.complexity_tier) }
+        : {}),
+      ...(input.area !== undefined
+        ? { area: input.area === null || input.area === '' ? null : lifeAreaEnum.parse(input.area) }
+        : {}),
+    });
+    await updateProject(supabase, user.id, id, validated);
+    revalidateAllLife();
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: planErrorMessage(error, 'Не вдалося оновити проєкт.'),
+    };
+  }
+}
+
 export async function quickCreateTaskV2Action(input: {
   title: string;
   projectId?: string | null;
+  aimId?: string | null;
+  complexityTier?: 1 | 2 | 3;
   estimatedMinutes?: number | null;
   interruptible?: boolean;
   area?: string | null;
@@ -299,10 +356,14 @@ export async function quickCreateTaskV2Action(input: {
       id: crypto.randomUUID(),
       title: input.title,
       project_id: input.projectId ?? null,
+      aim_id: input.aimId ?? null,
       priority: input.priority ?? 1,
+      ...(input.complexityTier !== undefined
+        ? { complexity_tier: complexityTierSchema.parse(input.complexityTier) }
+        : {}),
       estimated_minutes: input.estimatedMinutes ?? null,
       interruptible: input.interruptible ?? false,
-      area: input.area ?? null,
+      area: input.area ? lifeAreaEnum.parse(input.area) : null,
     });
     const { task } = await createTask(supabase, user.id, validatedTask);
     revalidateAllLife();

@@ -1,10 +1,13 @@
 import { requireLifePageUser } from '@/lib/life/auth';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
+import { computeAimHabitBadges, type AimHabitBadge } from '@/lib/life/domain/aims';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
+import { addDaysIso } from '@/lib/life/domain/recurrence';
 import { loadPlan } from '@/lib/life/services/plan';
 import { listProjects } from '@/lib/life/services/projects';
 import { listTasks } from '@/lib/life/services/tasks';
 import { listAimsWithLinks } from '@/lib/life/services/aims';
+import { listHabitsWithLogs } from '@/lib/life/services/habits';
 import { PlansV2Workspace } from '@/components/life/plans/PlansV2Workspace';
 
 export default async function PlansPage() {
@@ -13,13 +16,18 @@ export default async function PlansPage() {
     settings: { timezone },
   } = await getOrCreateSettings(supabase, user.id);
   const date = dateInTimeZone(timezone);
+  const habitsFrom = addDaysIso(date, -59);
 
-  const [day, aimsData, projects, tasks] = await Promise.all([
+  const [day, aimsData, projects, tasks, habitsData] = await Promise.all([
     loadPlan(supabase, user.id, date, timezone),
     listAimsWithLinks(supabase, user.id),
     listProjects(supabase, user.id),
     listTasks(supabase, user.id),
+    listHabitsWithLogs(supabase, user.id, habitsFrom, date).catch(() => ({ habits: [], logs: [] })),
   ]);
+
+  const badgeMap = computeAimHabitBadges(habitsData.habits, habitsData.logs, date);
+  const habitBadgesByAim: Record<string, AimHabitBadge[]> = Object.fromEntries(badgeMap.entries());
 
   return (
     <PlansV2Workspace
@@ -29,6 +37,7 @@ export default async function PlansPage() {
       projects={projects}
       tasks={tasks}
       aimsSource={aimsData.source}
+      habitBadgesByAim={habitBadgesByAim}
     />
   );
 }
