@@ -3,6 +3,9 @@
 import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
 import { CheckCircle2, Pause, Play, Timer, X } from 'lucide-react';
 import { logWeeklyRhythmBlockAction } from '@/app/life/(app)/actions';
+import { logTaskMinutesAction } from '@/app/life/(app)/tasks/actions';
+import { computeElapsedTimerMinutes } from '@/lib/life/domain/focus-timer';
+import { formatDurationUk } from '@/lib/life/domain/hierarchy';
 import { emitLifeToast } from './LifeToast';
 
 export type GlobalFocusTimerState = {
@@ -123,6 +126,7 @@ export function GlobalFocusTimer() {
         : timer.remainingSeconds
       : timer.remainingSeconds;
   const isDone = timer.status === 'done' || liveRemaining === 0;
+  const elapsedMinutes = computeElapsedTimerMinutes(timer.totalSeconds, liveRemaining);
 
   function togglePause(now: number) {
     if (!timer) return;
@@ -149,10 +153,36 @@ export function GlobalFocusTimer() {
     persistTimer(null);
   }
 
-  function creditBlock() {
+  function creditTaskAndBlock(alsoBlock: boolean) {
     if (!timer) return;
     const targetDay = timer.today;
+    const targetTaskId = timer.taskId ?? null;
+    const minutesToLog = elapsedMinutes;
     startCredit(async () => {
+      if (targetTaskId && minutesToLog > 0) {
+        const taskRes = await logTaskMinutesAction(targetTaskId, minutesToLog);
+        if (!taskRes.ok) {
+          emitLifeToast({
+            message: taskRes.error ?? 'Не вдалося записати хвилини в задачу',
+            tone: 'error',
+          });
+          return;
+        }
+        if (alsoBlock) {
+          await logWeeklyRhythmBlockAction(targetDay);
+        }
+        emitLifeToast({
+          message: `Додано +${formatDurationUk(minutesToLog)} у задачу`,
+          tone: 'ok',
+          undoLabel: 'Скасувати',
+          onUndo: async () => {
+            await logTaskMinutesAction(targetTaskId, -minutesToLog);
+          },
+        });
+        closeTimer();
+        return;
+      }
+
       const res = await logWeeklyRhythmBlockAction(targetDay);
       if (res.ok) {
         emitLifeToast({ message: 'Блок фокусу зараховано в ритм тижня', tone: 'ok' });
@@ -166,7 +196,7 @@ export function GlobalFocusTimer() {
   return (
     <aside
       aria-label="Активний таймер фокусу"
-      className="fixed left-4 bottom-[86px] z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-full bg-[#141518] py-2 pr-2.5 pl-3.5 text-[#FCFCFA] shadow-[0_14px_34px_-10px_rgba(20,21,24,0.5)] md:left-[262px] md:bottom-6"
+      className="fixed left-4 bottom-[86px] z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full bg-[#141518] py-2 pr-2.5 pl-3.5 text-[#FCFCFA] shadow-[0_14px_34px_-10px_rgba(20,21,24,0.5)] md:left-[262px] md:bottom-6"
     >
       <Timer
         className={`h-4 w-4 shrink-0 ${isDone ? 'text-[#86EFAC]' : 'text-[#FFDF91]'}`}
@@ -175,7 +205,7 @@ export function GlobalFocusTimer() {
       <span className="font-mono text-[14px] font-bold tracking-tight tabular-nums">
         {isDone ? 'Готово!' : formatTimerClock(liveRemaining)}
       </span>
-      <span className="max-w-[140px] truncate text-[12.5px] text-white/75 sm:max-w-[200px]">
+      <span className="max-w-[120px] truncate text-[12.5px] text-white/75 sm:max-w-[180px]">
         {timer.title}
       </span>
 
@@ -183,25 +213,41 @@ export function GlobalFocusTimer() {
         <button
           type="button"
           disabled={crediting}
-          onClick={creditBlock}
-          className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[#C9F0C4] px-3 text-[12px] font-semibold text-[#141518] hover:brightness-95 disabled:opacity-50"
+          onClick={() => creditTaskAndBlock(true)}
+          className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-[#C9F0C4] px-3 text-[12px] font-semibold text-[#141518] hover:brightness-95 disabled:opacity-50"
         >
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-          +1 блок
+          {timer.taskId && elapsedMinutes > 0
+            ? `+${formatDurationUk(elapsedMinutes)} у задачу`
+            : '+1 блок'}
         </button>
       ) : (
-        <button
-          type="button"
-          onClick={() => togglePause(Date.now())}
-          aria-label={timer.status === 'running' ? 'Пауза таймера' : 'Продовжити таймер'}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/14 text-white hover:bg-white/22"
-        >
-          {timer.status === 'running' ? (
-            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => togglePause(Date.now())}
+            aria-label={timer.status === 'running' ? 'Пауза таймера' : 'Продовжити таймер'}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/14 text-white hover:bg-white/22"
+          >
+            {timer.status === 'running' ? (
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+          {timer.taskId && elapsedMinutes >= 1 ? (
+            <button
+              type="button"
+              disabled={crediting}
+              onClick={() => creditTaskAndBlock(false)}
+              title="Завершити сесію і зарахувати фактичний час у задачу"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full bg-[#C9F0C4] px-2.5 text-[11.5px] font-semibold text-[#141518] hover:brightness-95 disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              +{elapsedMinutes} хв
+            </button>
+          ) : null}
+        </>
       )}
 
       <button

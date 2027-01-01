@@ -1,5 +1,7 @@
 import type { z } from 'zod';
 import { LifeApiError } from '@/lib/life/api/response';
+import { clampLoggedMinutes } from '@/lib/life/domain/focus-timer';
+import { inferTaskTier } from '@/lib/life/domain/hierarchy';
 import type { RecurrenceRule } from '@/lib/life/domain/recurrence';
 import {
   sortTasksForList,
@@ -282,14 +284,22 @@ export async function createTask(
     updated_at: now,
     deleted_at: null,
   };
+  const inferredTier = inferTaskTier({
+    complexity_tier: input.complexity_tier,
+    estimated_minutes: input.estimated_minutes,
+    interruptible: input.interruptible,
+  });
   const v2Row = {
     ...baseRow,
     estimated_minutes: input.estimated_minutes ?? null,
-    interruptible: input.interruptible ?? false,
+    interruptible: input.interruptible ?? inferredTier === 1,
     area: input.area ?? null,
     energy_level: input.energy_level ?? null,
     waiting_on: input.waiting_on?.trim() ? input.waiting_on.trim() : null,
     depends_on_task_id: input.depends_on_task_id ?? null,
+    complexity_tier: inferredTier,
+    logged_minutes: clampLoggedMinutes(0, input.logged_minutes ?? 0),
+    aim_id: parentTaskId === null ? (input.aim_id ?? null) : null,
   };
 
   const v2Insert = await supabase
@@ -374,6 +384,9 @@ export async function updateTask(
     if (depId) await assertValidDependency(supabase, userId, depId, id);
     v2Patch.depends_on_task_id = depId;
   }
+  if (has('complexity_tier')) v2Patch.complexity_tier = input.complexity_tier;
+  if (has('logged_minutes')) v2Patch.logged_minutes = clampLoggedMinutes(0, input.logged_minutes ?? 0);
+  if (has('aim_id')) v2Patch.aim_id = input.aim_id ?? null;
 
   const hasParent = has('parent_task_id');
   const hasProject = has('project_id');
@@ -559,6 +572,31 @@ export async function updateTask(
   }
 
   return { task: updated, next_task: nextTask };
+}
+
+export async function logTaskMinutes(
+  supabase: LifeSupabase,
+  userId: string,
+  id: string,
+  deltaMinutes: number,
+): Promise<LifeTaskRow> {
+  const existing = await getOwnedTask(supabase, userId, id);
+  const nextLogged = clampLoggedMinutes(existing.logged_minutes ?? 0, deltaMinutes);
+  const now = new Date().toISOString();
+
+  const { data, error } = await supabase
+    .from('life_tasks')
+    .update({ logged_minutes: nextLogged, updated_at: now })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .select(TASK_V2_COLUMNS)
+    .single();
+  if (isMissingColumnError(error)) {
+    throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію трекінгу часу задач', 503);
+  }
+  if (error) throw error;
+  return data as unknown as LifeTaskRow;
 }
 
 export async function deleteTask(supabase: LifeSupabase, userId: string, id: string): Promise<void> {

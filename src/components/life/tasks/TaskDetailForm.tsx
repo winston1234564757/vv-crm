@@ -6,16 +6,18 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
-  Clock3,
   RotateCcw,
   Trash2,
   Zap,
 } from 'lucide-react';
 import {
   deleteTaskAction,
+  logTaskMinutesAction,
   patchTaskInlineAction,
   updateTaskAction,
 } from '@/app/life/(app)/tasks/actions';
+import { MonolithProgressStrip, TierDurationPicker } from '@/components/life/tasks/TierDurationPicker';
+import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import {
   formatRecurrenceLabel,
   formatZonedDateTime,
@@ -28,6 +30,7 @@ import {
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import ui from '@/components/life/ui/ui.module.css';
 import { utcIsoToZonedLocalInput } from '@/lib/life/domain/dates';
+import { formatDurationUk, inferTaskTier } from '@/lib/life/domain/hierarchy';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 
@@ -45,8 +48,6 @@ const AREA_OPTIONS = [
   { key: 'growth', label: 'Розвиток' },
   { key: 'personal', label: 'Особисте' },
 ] as const;
-
-const DURATION_CHIPS = [5, 10, 15, 30, 60] as const;
 
 type Props = {
   task: LifeTaskRow;
@@ -123,6 +124,31 @@ export function TaskDetailForm({
       }
     });
   }
+
+  function handleLogDelta(deltaMinutes: number) {
+    setQuickFeedback(null);
+    startQuick(async () => {
+      const res = await logTaskMinutesAction(task.id, deltaMinutes);
+      if (!res.ok) {
+        if (res.error) setQuickFeedback(res.error);
+        return;
+      }
+      emitLifeToast({
+        message: `Записано +${formatDurationUk(deltaMinutes)} у «${task.title}»`,
+        tone: 'ok',
+        undoLabel: 'Скасувати',
+        onUndo: async () => {
+          await logTaskMinutesAction(task.id, -deltaMinutes);
+          router.refresh();
+        },
+      });
+      router.refresh();
+    });
+  }
+
+  const currentTier = inferTaskTier(task);
+  const showMonolithStrip =
+    currentTier === 3 || (task.estimated_minutes ?? 0) >= 90 || (task.logged_minutes ?? 0) > 0;
 
   return (
     <div className="space-y-4">
@@ -228,31 +254,49 @@ export function TaskDetailForm({
             );
           })}
 
-          <span className="ml-2 inline-flex items-center gap-1 pr-1 text-[11.5px] font-medium text-[var(--life-text-muted)]">
-            <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-            Час:
-          </span>
-          {DURATION_CHIPS.map((mins) => {
-            const active = task.estimated_minutes === mins;
-            return (
-              <button
-                key={mins}
-                type="button"
-                disabled={quickBusy}
-                onClick={() =>
-                  applyQuickPatch({ estimated_minutes: active ? null : mins })
-                }
-                className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-                  active
-                    ? 'bg-[#141518] text-[#FCFCFA]'
-                    : 'bg-[var(--life-surface-subtle)] text-[#141518] hover:bg-[#141518]/10'
-                }`}
-              >
-                {mins}m
-              </button>
-            );
-          })}
         </div>
+
+        <div className="border-t border-[var(--life-separator)] pt-3">
+          <TierDurationPicker
+            compact
+            tier={currentTier}
+            minutes={task.estimated_minutes ?? null}
+            disabled={quickBusy}
+            onSelectTier={(nextTier, recMinutes, nextInterruptible) =>
+              applyQuickPatch({
+                complexity_tier: nextTier,
+                estimated_minutes: recMinutes,
+                interruptible: nextInterruptible,
+              })
+            }
+            onSelectMinutes={(nextMins, inferred) =>
+              applyQuickPatch({
+                estimated_minutes: nextMins,
+                ...(inferred ? { complexity_tier: inferred, interruptible: inferred === 1 } : {}),
+              })
+            }
+          />
+        </div>
+
+        {showMonolithStrip ? (
+          <MonolithProgressStrip
+            loggedMinutes={task.logged_minutes ?? 0}
+            estimatedMinutes={task.estimated_minutes}
+            status={task.status}
+            disabled={quickBusy}
+            onLogDelta={handleLogDelta}
+            onStartTimer={(mins) => {
+              emitStartFocusTimer({
+                title: task.title,
+                minutes: mins,
+                today,
+                taskId: task.id,
+              });
+              emitLifeToast({ message: `Таймер на ${formatDurationUk(mins)} запущено`, tone: 'default' });
+            }}
+            onComplete={() => applyQuickPatch({ status: 'done' })}
+          />
+        ) : null}
 
         <div className="text-[11.5px] text-[var(--life-text-muted)]">
           {task.completed_at ? (

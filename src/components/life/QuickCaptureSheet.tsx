@@ -7,7 +7,6 @@ import {
   ArrowUpRight,
   CheckSquare,
   Lightbulb,
-  Zap,
 } from 'lucide-react';
 import { createQuickThoughtAction } from '@/app/life/(app)/actions';
 import {
@@ -16,6 +15,8 @@ import {
   type FinanceActionState,
 } from '@/app/life/(app)/finance/actions';
 import { quickCreateTaskInlineAction } from '@/app/life/(app)/tasks/actions';
+import { useLifeMode } from '@/components/life/LifeModeContext';
+import { TierDurationPicker } from '@/components/life/tasks/TierDurationPicker';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
@@ -27,6 +28,7 @@ import {
   incomeOptions,
   resolveSelectedCategoryOption,
 } from '@/lib/life/domain/expense-options';
+import { defaultTaskDraftForMode, type ComplexityTier } from '@/lib/life/domain/hierarchy';
 import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeAccountRow, LifeCategoryRow } from '@/lib/life/domain/finance';
@@ -48,7 +50,6 @@ type Props = {
 
 const INITIAL: FinanceActionState = {};
 const QUICK_AMOUNTS = [100, 250, 500, 1000] as const;
-const QUICK_MINUTES = [5, 10, 15, 30] as const;
 
 export function QuickCaptureSheet({
   open,
@@ -91,12 +92,21 @@ export function QuickCaptureSheet({
   const [selectedExp, setSelectedExp] = useState(() => (expItems[0] ? expenseId(expItems[0]) : ''));
   const [selectedInc, setSelectedInc] = useState(() => (incItems[0] ? expenseId(incItems[0]) : ''));
 
-  // Task form state
+  // Task form state (defaults react cleanly to global OS mode)
+  const { mode: osMode } = useLifeMode();
+  const modeDefaults = defaultTaskDraftForMode(osMode);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDue, setTaskDue] = useState<string | null>(today);
-  const [taskMinutes, setTaskMinutes] = useState<number | null>(10);
-  const [taskInterruptible, setTaskInterruptible] = useState(false);
+  const [taskTierOverride, setTaskTierOverride] = useState<ComplexityTier | null>(null);
+  const [taskMinutesOverride, setTaskMinutesOverride] = useState<number | null | undefined>(undefined);
+  const [taskInterruptibleOverride, setTaskInterruptibleOverride] = useState<boolean | null>(null);
   const [taskProjectId, setTaskProjectId] = useState('');
+
+  const taskTier: ComplexityTier = taskTierOverride ?? modeDefaults.complexity_tier;
+  const taskMinutes: number | null =
+    taskMinutesOverride === undefined ? modeDefaults.estimated_minutes : taskMinutesOverride;
+  const taskInterruptible: boolean =
+    taskInterruptibleOverride === null ? modeDefaults.interruptible : taskInterruptibleOverride;
 
   // Thought form state
   const [thoughtTitle, setThoughtTitle] = useState('');
@@ -162,6 +172,7 @@ export function QuickCaptureSheet({
       const res = await quickCreateTaskInlineAction({
         title,
         dueDate: taskDue,
+        complexityTier: taskTier,
         estimatedMinutes: taskMinutes,
         interruptible: taskInterruptible,
         projectId: taskProjectId || null,
@@ -171,6 +182,9 @@ export function QuickCaptureSheet({
         return;
       }
       setTaskTitle('');
+      setTaskTierOverride(null);
+      setTaskMinutesOverride(undefined);
+      setTaskInterruptibleOverride(null);
       emitLifeToast({ message: `Задачу «${title}» додано`, tone: 'ok' });
       onClose();
     });
@@ -443,34 +457,24 @@ export function QuickCaptureSheet({
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {QUICK_MINUTES.map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => setTaskMinutes(taskMinutes === mins ? null : mins)}
-                    className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-                      taskMinutes === mins
-                        ? 'bg-[#141518] text-[#FCFCFA]'
-                        : 'bg-white text-[#141518] hover:bg-black/[0.04]'
-                    }`}
-                  >
-                    {mins} хв
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setTaskInterruptible((v) => !v)}
-                  className={`inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-[12px] font-medium transition-colors ${
-                    taskInterruptible
-                      ? 'bg-[#FFDF91] text-[#141518]'
-                      : 'bg-white text-[var(--life-text-muted)] hover:text-[#141518]'
-                  }`}
-                >
-                  <Zap className="h-3 w-3" aria-hidden="true" />
-                  Між клієнтами
-                </button>
-              </div>
+              <TierDurationPicker
+                compact
+                tier={taskTier}
+                minutes={taskMinutes}
+                disabled={busy}
+                onSelectTier={(nextTier, recMinutes, nextInterruptible) => {
+                  setTaskTierOverride(nextTier);
+                  setTaskMinutesOverride(recMinutes);
+                  setTaskInterruptibleOverride(nextInterruptible);
+                }}
+                onSelectMinutes={(nextMins, inferred) => {
+                  setTaskMinutesOverride(nextMins);
+                  if (inferred) {
+                    setTaskTierOverride(inferred);
+                    setTaskInterruptibleOverride(inferred === 1);
+                  }
+                }}
+              />
             </div>
 
             {activeProjects.length > 0 && (

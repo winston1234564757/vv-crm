@@ -21,6 +21,7 @@ import { getOrCreateSettings } from '@/lib/life/services/settings';
 import {
   createTask,
   deleteTask,
+  logTaskMinutes,
   updateTask,
   type TaskCreateInput,
   type TaskUpdateInput,
@@ -31,12 +32,14 @@ import {
 } from '@/lib/life/services/task-collections';
 import type { TaskCollectionFilter } from '@/lib/life/domain/task-collections';
 import {
+  complexityTierSchema,
   idSchema,
   lifeAreaEnum,
   taskCreateSchema,
   taskStatusSchema,
   taskUpdateSchema,
 } from '@/lib/life/validation/tasks';
+import { z } from 'zod';
 import { projectTemplate, projectPassportSchema } from '@/lib/life/domain/project-passport';
 
 const VALIDATION_ERROR_MESSAGE = 'Перевірте заповнені поля';
@@ -456,13 +459,15 @@ export async function deleteProjectAction(_prev: ActionResult, formData: FormDat
   }
 }
 
-/** 1-line inline task creation with V2 chips (due date, minutes, interruptible, project, priority, parent). */
+/** 1-line inline task creation with V2 chips (due date, tier, minutes, interruptible, project, aim, priority, parent). */
 export async function quickCreateTaskInlineAction(input: {
   title: string;
   dueDate?: string | null;
   projectId?: string | null;
+  aimId?: string | null;
   parentTaskId?: string | null;
   priority?: number;
+  complexityTier?: 1 | 2 | 3;
   estimatedMinutes?: number | null;
   interruptible?: boolean;
   area?: string | null;
@@ -474,8 +479,10 @@ export async function quickCreateTaskInlineAction(input: {
       title: input.title,
       due_date: input.dueDate ?? null,
       project_id: input.projectId ?? null,
+      aim_id: input.aimId ?? null,
       parent_task_id: input.parentTaskId ?? null,
       priority: input.priority ?? 1,
+      ...(input.complexityTier !== undefined ? { complexity_tier: complexityTierSchema.parse(input.complexityTier) } : {}),
       estimated_minutes: input.estimatedMinutes ?? null,
       interruptible: Boolean(input.interruptible),
       area: input.area ?? null,
@@ -483,6 +490,25 @@ export async function quickCreateTaskInlineAction(input: {
     const { task } = await createTask(supabase, user.id, validated);
     revalidateTaskPaths(task.id);
     return { ok: true, taskId: task.id };
+  } catch (error) {
+    const res = toActionResult(error);
+    return { ok: false, error: res.error };
+  }
+}
+
+/** Logs worked session minutes (+delta or undo -delta) onto a task without auto-completing it. */
+export async function logTaskMinutesAction(
+  id: string,
+  deltaMinutes: number,
+): Promise<{ ok: boolean; loggedMinutes?: number; error?: string }> {
+  const { user, supabase } = await requireLifePageUser();
+  try {
+    const validId = parseUuid(id);
+    if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
+    const validDelta = z.number().int().min(-1440).max(1440).parse(deltaMinutes);
+    const updated = await logTaskMinutes(supabase, user.id, validId, validDelta);
+    revalidateTaskPaths(validId);
+    return { ok: true, loggedMinutes: updated.logged_minutes ?? 0 };
   } catch (error) {
     const res = toActionResult(error);
     return { ok: false, error: res.error };

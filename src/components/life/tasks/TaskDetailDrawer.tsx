@@ -12,13 +12,16 @@ import {
 } from 'lucide-react';
 import {
   deleteTaskAction,
+  logTaskMinutesAction,
   patchTaskInlineAction,
   quickCreateTaskInlineAction,
   updateTaskAction,
 } from '@/app/life/(app)/tasks/actions';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
+import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { PostponementReview } from './PostponementReview';
+import { MonolithProgressStrip, TierDurationPicker } from './TierDurationPicker';
 import {
   PRIORITY_LABELS,
   PRIORITY_VALUES,
@@ -27,6 +30,7 @@ import {
   type ActionResult,
 } from './types';
 import { utcIsoToZonedLocalInput } from '@/lib/life/domain/dates';
+import { formatDurationUk, inferTaskTier } from '@/lib/life/domain/hierarchy';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 
@@ -43,7 +47,6 @@ const AREA_OPTIONS = [
   { key: 'personal', label: 'Особисте' },
 ] as const;
 
-const DURATION_CHIPS = [5, 10, 15, 30, 60] as const;
 const INITIAL: ActionResult = {};
 
 type Props = {
@@ -160,6 +163,29 @@ function TaskDetailDrawerBody({
     });
   }
 
+  function handleLogDelta(deltaMinutes: number) {
+    setFeedback(null);
+    startQuick(async () => {
+      const res = await logTaskMinutesAction(task.id, deltaMinutes);
+      if (!res.ok) {
+        if (res.error) setFeedback(res.error);
+        return;
+      }
+      emitLifeToast({
+        message: `Записано +${formatDurationUk(deltaMinutes)} у «${task.title}»`,
+        tone: 'ok',
+        undoLabel: 'Скасувати',
+        onUndo: async () => {
+          await logTaskMinutesAction(task.id, -deltaMinutes);
+        },
+      });
+    });
+  }
+
+  const currentTier = inferTaskTier(task);
+  const showMonolithStrip =
+    currentTier === 3 || (task.estimated_minutes ?? 0) >= 90 || (task.logged_minutes ?? 0) > 0;
+
   function handleSubtaskKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -257,28 +283,46 @@ function TaskDetailDrawerBody({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11.5px] font-medium text-[var(--life-text-muted)]">Час:</span>
-            {DURATION_CHIPS.map((mins) => {
-              const active = task.estimated_minutes === mins;
-              return (
-                <button
-                  key={mins}
-                  type="button"
-                  disabled={quickBusy}
-                  onClick={() =>
-                    handleQuickPatch({ estimated_minutes: active ? null : mins })
-                  }
-                  className={`min-h-8 rounded-full px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-                    active ? 'bg-[#141518] text-[#FCFCFA]' : 'bg-white text-[#141518] hover:bg-black/[0.04]'
-                  }`}
-                >
-                  {mins} хв
-                </button>
-              );
-            })}
-          </div>
+          <TierDurationPicker
+            compact
+            tier={currentTier}
+            minutes={task.estimated_minutes ?? null}
+            disabled={quickBusy}
+            onSelectTier={(nextTier, recMinutes, nextInterruptible) =>
+              handleQuickPatch({
+                complexity_tier: nextTier,
+                estimated_minutes: recMinutes,
+                interruptible: nextInterruptible,
+              })
+            }
+            onSelectMinutes={(nextMins, inferred) =>
+              handleQuickPatch({
+                estimated_minutes: nextMins,
+                ...(inferred ? { complexity_tier: inferred, interruptible: inferred === 1 } : {}),
+              })
+            }
+          />
         </div>
+
+        {showMonolithStrip && (
+          <MonolithProgressStrip
+            loggedMinutes={task.logged_minutes ?? 0}
+            estimatedMinutes={task.estimated_minutes}
+            status={task.status}
+            disabled={quickBusy}
+            onLogDelta={handleLogDelta}
+            onStartTimer={(mins) => {
+              emitStartFocusTimer({
+                title: task.title,
+                minutes: mins,
+                today,
+                taskId: task.id,
+              });
+              emitLifeToast({ message: `Таймер на ${formatDurationUk(mins)} запущено`, tone: 'default' });
+            }}
+            onComplete={() => handleQuickPatch({ status: 'done' })}
+          />
+        )}
 
         {/* Subtasks right inside DrawerSheet (only for root tasks) */}
         {!task.parent_task_id && (

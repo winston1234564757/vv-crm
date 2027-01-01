@@ -22,17 +22,26 @@ import {
 } from 'lucide-react';
 import {
   deleteTaskCollectionAction,
+  logTaskMinutesAction,
   patchTaskInlineAction,
   quickCreateTaskInlineAction,
   saveTaskCollectionAction,
 } from '@/app/life/(app)/tasks/actions';
+import { useLifeMode } from '@/components/life/LifeModeContext';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
 import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
-import { selectDayFocus } from '@/lib/life/domain/day-focus';
+import { partitionTasksForMode, selectDayFocus } from '@/lib/life/domain/day-focus';
+import {
+  defaultTaskDraftForMode,
+  formatDurationUk,
+  inferTaskTier,
+  OS_MODE_META,
+  type ComplexityTier,
+} from '@/lib/life/domain/hierarchy';
 import {
   BUILTIN_SMART_COLLECTIONS,
   filterTasksByCollection,
@@ -49,6 +58,7 @@ import type { Plan } from '@/lib/life/domain/plan';
 import type { LifeProjectRow, LifeTaskRow, LifeTaskStatus } from '@/lib/life/domain/tasks';
 import { ProjectManager } from './ProjectManager';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { MonolithProgressStrip, TierBadge, TierDurationPicker } from './TierDurationPicker';
 
 type ViewMode = 'list' | 'kanban' | 'matrix' | 'tree' | 'focus';
 type CollectionKey = 'all' | 'done' | string;
@@ -64,8 +74,6 @@ type Props = {
   projectId?: string;
   status?: LifeTaskStatus | '';
 };
-
-const QUICK_MINUTES = [5, 10, 30, 60] as const;
 
 function formatShortDue(due: string | null, today: string): { label: string; tone: 'overdue' | 'today' | 'normal' } | null {
   if (!due) return null;
@@ -114,15 +122,25 @@ export function TaskBrowser({
   const [newCollectionOpen, setNewCollectionOpen] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
 
-  // Quick 1-line composer state
+  // Quick 1-line composer state (defaults adapt to global OS mode)
+  const { mode: osMode } = useLifeMode();
+  const modeDefaults = defaultTaskDraftForMode(osMode);
   const composerRef = useRef<HTMLInputElement>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDue, setDraftDue] = useState<string | null>(today);
-  const [draftMinutes, setDraftMinutes] = useState<number | null>(null);
-  const [draftInterruptible, setDraftInterruptible] = useState(false);
+  const [draftTierOverride, setDraftTierOverride] = useState<ComplexityTier | null>(null);
+  const [draftMinutesOverride, setDraftMinutesOverride] = useState<number | null | undefined>(undefined);
+  const [draftInterruptibleOverride, setDraftInterruptibleOverride] = useState<boolean | null>(null);
   const [draftProjectId, setDraftProjectId] = useState<string>(projectId ?? '');
   const [draftPriority, setDraftPriority] = useState<number>(1);
   const [treeProjectDraft, setTreeProjectDraft] = useState<Record<string, string>>({});
+  const [showTuckedTasks, setShowTuckedTasks] = useState(false);
+
+  const draftTier: ComplexityTier = draftTierOverride ?? modeDefaults.complexity_tier;
+  const draftMinutes: number | null =
+    draftMinutesOverride === undefined ? modeDefaults.estimated_minutes : draftMinutesOverride;
+  const draftInterruptible: boolean =
+    draftInterruptibleOverride === null ? modeDefaults.interruptible : draftInterruptibleOverride;
 
   // Focus view timer state
   const [focusSkipIds, setFocusSkipIds] = useState<string[]>([]);
@@ -162,6 +180,10 @@ export function TaskBrowser({
     [projects],
   );
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const projectAreaById = useMemo(
+    () => new Map(projects.map((p) => [p.id, p.area ?? null])),
+    [projects],
+  );
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   const subtasksByParent = useMemo(() => {
@@ -218,15 +240,28 @@ export function TaskBrowser({
     });
   }, [tasks, activeCollection, collectionKey, today, projectFilter, query, projectById]);
 
+  const modePartition = useMemo(() => {
+    if (collectionKey !== 'all') {
+      return { visible: visibleTasks, tucked: [] as LifeTaskRow[], tuckedLabel: null as string | null };
+    }
+    return partitionTasksForMode({
+      tasks: visibleTasks,
+      mode: osMode,
+      today,
+      projectAreaById,
+    });
+  }, [visibleTasks, collectionKey, osMode, today, projectAreaById]);
+
   const listGroups = useMemo(() => {
     if (collectionKey === 'done') {
       return [{ key: 'done', title: 'Виконані', items: visibleTasks }];
     }
+    const source = modePartition.visible;
     const overdue: LifeTaskRow[] = [];
     const dueToday: LifeTaskRow[] = [];
     const upcoming: LifeTaskRow[] = [];
     const noDate: LifeTaskRow[] = [];
-    for (const t of visibleTasks) {
+    for (const t of source) {
       if (!t.due_date) noDate.push(t);
       else if (t.due_date < today) overdue.push(t);
       else if (t.due_date === today) dueToday.push(t);
@@ -238,7 +273,7 @@ export function TaskBrowser({
       { key: 'upcoming', title: 'Далі', items: upcoming },
       { key: 'nodate', title: 'Без дати', items: noDate },
     ].filter((g) => g.items.length > 0);
-  }, [visibleTasks, collectionKey, today]);
+  }, [visibleTasks, modePartition.visible, collectionKey, today]);
 
   const kanban = useMemo(() => groupTasksForKanban(visibleTasks, today), [visibleTasks, today]);
   const matrix = useMemo(() => groupTasksForEisenhower(visibleTasks, today), [visibleTasks, today]);
@@ -262,16 +297,18 @@ export function TaskBrowser({
         stoppedProjectIds.add(p.id);
       }
     }
+    const effectiveFocusMode = collectionKey === 'between-clients' ? 'shop' : osMode;
     return selectDayFocus({
       tasks: candidates,
       stoppedProjectIds,
       archivedProjectIds,
       now: new Date(initialTime),
       timezone,
-      mode: collectionKey === 'between-clients' ? 'shop' : 'steady',
-      availableMinutes: collectionKey === 'between-clients' ? 10 : 45,
+      mode: effectiveFocusMode,
+      availableMinutes: effectiveFocusMode === 'shop' ? 20 : 60,
+      projectAreaById,
     });
-  }, [tasks, focusSkipIds, snapshot, initialTime, timezone, projects, collectionKey]);
+  }, [tasks, focusSkipIds, snapshot, initialTime, timezone, projects, collectionKey, osMode, projectAreaById]);
 
   const focusPrimaryTask = focusResult.primary
     ? taskById.get(focusResult.primary.task.id) ?? null
@@ -298,6 +335,7 @@ export function TaskBrowser({
         dueDate: draftDue,
         projectId: draftProjectId || null,
         priority: draftPriority,
+        complexityTier: draftTier,
         estimatedMinutes: draftMinutes ?? (draftInterruptible ? 10 : null),
         interruptible: draftInterruptible,
       });
@@ -306,6 +344,27 @@ export function TaskBrowser({
         return;
       }
       setDraftTitle('');
+      setDraftTierOverride(null);
+      setDraftMinutesOverride(undefined);
+      setDraftInterruptibleOverride(null);
+    });
+  }
+
+  function handleLogTaskMinutes(task: LifeTaskRow, deltaMinutes: number) {
+    startTransition(async () => {
+      const res = await logTaskMinutesAction(task.id, deltaMinutes);
+      if (!res.ok) {
+        setFeedback({ tone: 'error', text: res.error ?? 'Не вдалося додати час.' });
+        return;
+      }
+      emitLifeToast({
+        message: `+${formatDurationUk(deltaMinutes)} у «${task.title}»`,
+        tone: 'ok',
+        undoLabel: 'Скасувати',
+        onUndo: async () => {
+          await logTaskMinutesAction(task.id, -deltaMinutes);
+        },
+      });
     });
   }
 
@@ -372,6 +431,10 @@ export function TaskBrowser({
     const dueMeta = formatShortDue(task.due_date, today);
     const blocked = isTaskBlockedByOpen(task, taskById);
     const isExpanded = Boolean(expandedParents[task.id]);
+    const tier = inferTaskTier(task);
+    const showMonolith =
+      !options?.compact &&
+      (tier === 3 || (task.estimated_minutes ?? 0) >= 90 || (task.logged_minutes ?? 0) > 0);
 
     return (
       <li key={task.id} className="group py-2.5 first:pt-0.5 last:pb-0.5">
@@ -436,12 +499,13 @@ export function TaskBrowser({
                   </span>
                 )}
 
-                {(task.estimated_minutes || task.interruptible) && (
+                {tier !== 2 && <TierBadge tier={tier} />}
+
+                {task.estimated_minutes ? (
                   <span className="inline-flex items-center gap-1 text-[var(--life-text-muted)]">
-                    {task.interruptible && <Zap className="h-3 w-3 text-[#B45309]" aria-hidden="true" />}
-                    {task.estimated_minutes ? `${task.estimated_minutes} хв` : 'Між клієнтами'}
+                    {formatDurationUk(task.estimated_minutes)}
                   </span>
-                )}
+                ) : null}
 
                 {task.waiting_on && (
                   <span className="rounded-full bg-[#EFEFEC] px-2 py-0.5 text-[11px] font-medium text-[#141518]">
@@ -471,6 +535,30 @@ export function TaskBrowser({
                   </button>
                 )}
               </div>
+
+              {showMonolith && (
+                <MonolithProgressStrip
+                  compact
+                  loggedMinutes={task.logged_minutes ?? 0}
+                  estimatedMinutes={task.estimated_minutes}
+                  status={task.status}
+                  disabled={isPending}
+                  onLogDelta={(delta) => handleLogTaskMinutes(task, delta)}
+                  onStartTimer={(mins) => {
+                    emitStartFocusTimer({
+                      title: task.title,
+                      minutes: mins,
+                      today,
+                      taskId: task.id,
+                    });
+                    emitLifeToast({
+                      message: `Таймер на ${formatDurationUk(mins)} для «${task.title}»`,
+                      tone: 'default',
+                    });
+                  }}
+                  onComplete={() => handleToggleDone(task)}
+                />
+              )}
             </div>
           </div>
 
@@ -606,89 +694,83 @@ export function TaskBrowser({
           )}
         </div>
 
-        <div className="mt-3 flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-[var(--life-separator)]/70 pt-3 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
-          {/* Due presets */}
-          {[
-            { label: 'Сьогодні', value: today },
-            { label: 'Завтра', value: addDaysIso(today, 1) },
-            { label: 'Без дати', value: null },
-          ].map((opt) => (
-            <button
-              key={opt.label}
-              type="button"
-              onClick={() => setDraftDue(opt.value)}
-              className={`min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium transition-colors ${
-                draftDue === opt.value
-                  ? 'bg-[#141518] text-[#FCFCFA]'
-                  : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-
-          <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--life-separator)]" aria-hidden="true" />
-
-          {/* Duration presets */}
-          {QUICK_MINUTES.map((mins) => (
-            <button
-              key={mins}
-              type="button"
-              onClick={() => setDraftMinutes((cur) => (cur === mins ? null : mins))}
-              className={`min-h-8 shrink-0 rounded-full px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
-                draftMinutes === mins
-                  ? 'bg-[#141518] text-[#FCFCFA]'
-                  : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
-              }`}
-            >
-              {mins} хв
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !draftInterruptible;
-              setDraftInterruptible(next);
-              if (next && !draftMinutes) setDraftMinutes(10);
+        <div className="mt-3 space-y-2.5 border-t border-[var(--life-separator)]/70 pt-3">
+          <TierDurationPicker
+            compact
+            tier={draftTier}
+            minutes={draftMinutes}
+            disabled={isPending}
+            onSelectTier={(nextTier, recMinutes, nextInterruptible) => {
+              setDraftTierOverride(nextTier);
+              setDraftMinutesOverride(recMinutes);
+              setDraftInterruptibleOverride(nextInterruptible);
             }}
-            className={`inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[12px] font-semibold transition-colors ${
-              draftInterruptible
-                ? 'bg-[#FFDF91] text-[#141518]'
-                : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
-            }`}
-          >
-            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            Між клієнтами
-          </button>
+            onSelectMinutes={(nextMins, inferred) => {
+              setDraftMinutesOverride(nextMins);
+              if (inferred) {
+                setDraftTierOverride(inferred);
+                setDraftInterruptibleOverride(inferred === 1);
+              }
+            }}
+          />
 
-          {activeProjects.length > 0 && (
-            <select
-              aria-label="Проєкт для нової задачі"
-              value={draftProjectId}
-              onChange={(e) => setDraftProjectId(e.target.value)}
-              className="min-h-8 shrink-0 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12px] font-medium text-[#141518] focus:outline-none"
+          <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+            {/* Due presets */}
+            {[
+              { label: 'Сьогодні', value: today },
+              { label: 'Завтра', value: addDaysIso(today, 1) },
+              { label: 'Без дати', value: null },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setDraftDue(opt.value)}
+                className={`min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium transition-colors ${
+                  draftDue === opt.value
+                    ? 'bg-[#141518] text-[#FCFCFA]'
+                    : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+
+            {activeProjects.length > 0 && (
+              <select
+                aria-label="Проєкт для нової задачі"
+                value={draftProjectId}
+                onChange={(e) => setDraftProjectId(e.target.value)}
+                className="min-h-8 shrink-0 rounded-full bg-[var(--life-surface-subtle)] px-3 text-[12px] font-medium text-[#141518] focus:outline-none"
+              >
+                <option value="">Без проєкту</option>
+                {activeProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setDraftPriority((p) => (p === 3 ? 1 : 3))}
+              className={`min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium transition-colors ${
+                draftPriority === 3
+                  ? 'bg-[#FFD6C4] text-[#583425]'
+                  : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
+              }`}
             >
-              <option value="">Без проєкту</option>
-              {activeProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
+              {draftPriority === 3 ? 'Терміново' : 'Звичайний'}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setDraftPriority((p) => (p === 3 ? 1 : 3))}
-            className={`min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium transition-colors ${
-              draftPriority === 3
-                ? 'bg-[#FFD6C4] text-[#583425]'
-                : 'bg-[var(--life-surface-subtle)] text-[var(--life-text-muted)] hover:text-[#141518]'
-            }`}
-          >
-            {draftPriority === 3 ? 'Терміново' : 'Звичайний'}
-          </button>
+            <span className="ml-auto hidden items-center gap-1.5 text-[11.5px] text-[var(--life-text-subtle)] sm:inline-flex">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: OS_MODE_META[osMode].accentDot }}
+              />
+              Режим: {OS_MODE_META[osMode].shortLabel}
+            </span>
+          </div>
         </div>
       </section>
 
@@ -847,7 +929,7 @@ export function TaskBrowser({
       {/* VIEW 1: CLEAN GROUPED LIST */}
       {view === 'list' && (
         <div className="space-y-4">
-          {listGroups.length === 0 ? (
+          {listGroups.length === 0 && modePartition.tucked.length === 0 ? (
             <EmptyState
               icon={<ListTodo className="h-5 w-5" aria-hidden="true" />}
               title={
@@ -857,30 +939,67 @@ export function TaskBrowser({
               }
               description={
                 collectionKey === 'between-clients'
-                  ? 'Познач кілька коротких справ (5–10 хв) чіпом ⚡ Між клієнтами, і вони завжди будуть під рукою у паузах.'
+                  ? 'Познач кілька коротких справ (5–20 хв) рівнем ⚡ Швидка, і вони завжди будуть під рукою у паузах.'
                   : 'Введи задачу в рядок вище й натисни Enter.'
               }
             />
           ) : (
-            listGroups.map((group) => (
-              <section key={group.key} className={ui.studioTile}>
-                <div className="mb-3 flex items-baseline justify-between gap-2">
-                  <h2
-                    className={`text-[15px] font-semibold tracking-[-0.015em] ${
-                      group.key === 'overdue' ? 'text-[#B62539]' : 'text-[#141518]'
-                    }`}
+            <>
+              {listGroups.length === 0 && modePartition.tucked.length > 0 ? (
+                <section className={ui.studioTile}>
+                  <p className="text-[14px] font-medium text-[#141518]">
+                    Для режиму «{OS_MODE_META[osMode].label}» відкритих задач зараз немає.
+                  </p>
+                  <p className="mt-1 text-[12.5px] text-[var(--life-text-muted)]">
+                    Решта задач згорнуті нижче — відкрий їх у 1 клік або перемкни режим OS у сайдбарі.
+                  </p>
+                </section>
+              ) : (
+                listGroups.map((group) => (
+                  <section key={group.key} className={ui.studioTile}>
+                    <div className="mb-3 flex items-baseline justify-between gap-2">
+                      <h2
+                        className={`text-[15px] font-semibold tracking-[-0.015em] ${
+                          group.key === 'overdue' ? 'text-[#B62539]' : 'text-[#141518]'
+                        }`}
+                      >
+                        {group.title}
+                      </h2>
+                      <span className="text-[12px] font-medium text-[var(--life-text-subtle)] tabular-nums">
+                        {group.items.length}
+                      </span>
+                    </div>
+                    <ul className="divide-y divide-[var(--life-separator)]/70">
+                      {group.items.map((task) => renderTaskRow(task))}
+                    </ul>
+                  </section>
+                ))
+              )}
+
+              {modePartition.tucked.length > 0 && modePartition.tuckedLabel && (
+                <section className="rounded-[20px] bg-white/70 p-4 shadow-[0_0_0_1px_rgba(20,21,24,0.05)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowTuckedTasks((v) => !v)}
+                    aria-expanded={showTuckedTasks}
+                    className="flex min-h-9 w-full items-center justify-between gap-2 text-left text-[13.5px] font-semibold text-[var(--life-text-muted)] hover:text-[#141518]"
                   >
-                    {group.title}
-                  </h2>
-                  <span className="text-[12px] font-medium text-[var(--life-text-subtle)] tabular-nums">
-                    {group.items.length}
-                  </span>
-                </div>
-                <ul className="divide-y divide-[var(--life-separator)]/70">
-                  {group.items.map((task) => renderTaskRow(task))}
-                </ul>
-              </section>
-            ))
+                    <span>
+                      {modePartition.tuckedLabel} ({modePartition.tucked.length})
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform ${showTuckedTasks ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {showTuckedTasks && (
+                    <ul className="mt-3 divide-y divide-[var(--life-separator)]/70 border-t border-[var(--life-separator)]/60 pt-2">
+                      {modePartition.tucked.map((task) => renderTaskRow(task))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </>
           )}
         </div>
       )}
