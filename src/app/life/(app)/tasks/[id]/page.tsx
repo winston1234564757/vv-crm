@@ -1,3 +1,4 @@
+import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import rhythm from '@/components/life/rhythm.module.css';
 import { notFound } from 'next/navigation';
@@ -52,9 +53,6 @@ export default async function LifeTaskDetailPage({
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           До списку задач
         </Link>
-        <span className="rounded-full bg-[var(--life-accent-tint)] px-3 py-1 text-xs font-semibold text-[var(--life-accent)]">
-          {STATUS_LABELS[task.status]}
-        </span>
       </div>
 
       <div>
@@ -69,6 +67,10 @@ export default async function LifeTaskDetailPage({
         ) : null}
       </div>
 
+      <SectionBoard lead={{icon:'tasks',label:'Статус',value:STATUS_LABELS[task.status],
+        hint:projects.find(p=>p.id===task.project_id)?.name}}
+        first={{icon:'today',label:'Строк',value:task.due_date?.split('-').reverse().join('.')??'Без дати'}}
+        second={{icon:'time',label:'Перенесення',value:task.postponement_count??0}}/>
       {needsPostponementReview(task) && <PostponementReview key={task.id + ':' + task.postponement_count}
         taskId={task.id} count={task.postponement_count ?? 0} />}
       {task.status==='todo' && !needsPostponementReview(task) && <details>

@@ -37,7 +37,7 @@ internal fun AreaBoard(plan:DayPlan,go:(String)->Unit,home:Boolean=false,scope:S
         if(scope.isBlank()){
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                 Text(if(home)"Мої сфери" else "Огляд сфер",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                if(home)TextButton({go("areas")}){Text("Усі сфери →")}
+                if(home)FilledTonalButton({go("areas")}){Text("Усі сфери")}
             }
             if(home && quiet && !more){
                 TextButton({more=true}){Text("Показати справи за бажанням")}
@@ -57,8 +57,8 @@ internal fun AreaBoard(plan:DayPlan,go:(String)->Unit,home:Boolean=false,scope:S
             OutlinedCard(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                        if(scope.isEmpty())TextButton({go("area/"+s.area)},Modifier.weight(1f)){
-                            Text(title+if(s.priority)" ★" else " →",Modifier.fillMaxWidth(),style=MaterialTheme.typography.titleMedium)
+                        if(scope.isEmpty())FilledTonalButton({go("area/"+s.area)},Modifier.weight(1f)){
+                            Text(title+if(s.priority)" ★" else "",Modifier.fillMaxWidth(),style=MaterialTheme.typography.titleMedium)
                         } else Text(if(s.priority)"У пріоритеті" else "Стан сфери",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
                         Text(if(s.overdue>0)"Прострочено · "+s.overdue else "Відкрито · "+s.queue.size,
                             color=if(s.overdue>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -66,7 +66,7 @@ internal fun AreaBoard(plan:DayPlan,go:(String)->Unit,home:Boolean=false,scope:S
                     }
                     Text(s.summary,style=MaterialTheme.typography.bodyMedium)
                     if(next!=null){
-                        TextButton({
+                        OutlinedButton({
                             when {
                                 next.linked -> go("task/"+next.id)
                                 home -> go("area/"+s.area+"/"+next.id)
@@ -78,17 +78,22 @@ internal fun AreaBoard(plan:DayPlan,go:(String)->Unit,home:Boolean=false,scope:S
                                 Text(next.title,maxLines=2,overflow=TextOverflow.Ellipsis)
                             }
                         }
-                    } else if(s.latest!=null)TextButton({
+                    } else if(s.latest!=null)OutlinedButton({
                         if(home)go("area/"+s.area+"/"+s.latest.id) else open(s.latest.id)
                     }){Text("Останнє · "+s.latest.title,maxLines=2,overflow=TextOverflow.Ellipsis)}
                     if(!home){
                         Text("Записів за 7 днів · "+s.week.sum()+
                             if(s.habitCount>0)"   ·   Звички сьогодні "+s.habitsDone+"/"+s.habitCount else "",
                             style=MaterialTheme.typography.bodySmall)
-                        if(create!=null)Row(Modifier.horizontalScroll(rememberScrollState())){
-                            kindsFor(s.area).take(if(scope.isBlank())1 else kindsFor(s.area).size).forEach { kind->
-                                TextButton({create(s.area,kind)}){Text("+ "+journalKinds[kind])}
+                        if(create!=null){
+                            val kinds=kindsFor(s.area)
+                            val actions=when {
+                                scope.isBlank() -> listOf(when(s.area){"people"->"person";"home"->"household";else->kinds.first()})
+                                scope in setOf("car","home","people") -> listOf("note","thought")
+                                else -> kinds.filter { it !in setOf("note","thought","diary","win","experiment") ||
+                                    (s.area=="personal" && it !in setOf("note","thought")) || (s.area=="growth" && it=="experiment") }
                             }
+                            ActionTiles(actions){create(s.area,it)}
                         }
                     }
                 }

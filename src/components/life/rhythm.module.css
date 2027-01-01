@@ -82,7 +82,7 @@
 
 .action[data-variant='quiet'] {
   background: var(--life-surface);
-  border-color: var(--life-control-border);
+  border-color: var(--life-separator);
   color: var(--life-text);
 }
 
@@ -183,3 +183,20 @@
     transition: none;
   }
 }
+
+.destination {
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-start;
+  min-height:46px;
+  padding:10px 14px;
+  border-radius:12px;
+  color:var(--life-text);
+  background:var(--life-accent-tint);
+  font-size:14px;
+  font-weight:600;
+  text-align:left;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.destination:hover {box-shadow:inset 0 0 0 1px var(--life-accent)}

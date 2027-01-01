@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import {useState,useTransition} from 'react';
 import {writePlan} from '@/app/life/(app)/plans/actions';
@@ -38,12 +39,21 @@ export function PersonalWorkspace({date,body,revision,habits,start}:Props) {
     });
   }
   const target=body.items.find(i=>i.id===current.goalId);
-  return <div className="mx-auto max-w-5xl space-y-5">
+  const done=list.filter(h=>h.days.includes(date)).length;
+  return <div data-life-area="health" className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={style.screenTitle}>{habits?'Звички':'Я'}</h1>
-      <Link className={style.action} data-variant="quiet" href={'/life/areas?area='+scope}>Журнал сфери</Link>
-      <Link className={style.action} data-variant="quiet" href={habits?'/life/me':'/life/habits?area='+scope}>{habits?'Мої пріоритети':'Звички цієї сфери'} →</Link>
+      <Link className={style.action} data-variant="quiet" href={habits?'/life/me':'/life/habits?area='+scope}>{habits?'Мої пріоритети':'Звички цієї сфери'}</Link>
     </header>
+    <SectionBoard
+      lead={{icon:habits?'habits':'me',label:'Журнал · '+(area==='all'?'Усі сфери':areaNames[scope]),
+        value:habits?'Сьогодні '+done+' із '+list.length:current.one||'Мій орієнтир на рік',
+        href:area==='all'?'/life/areas':'/life/areas?area='+scope,
+        progress:habits&&list.length?100*done/list.length:undefined}}
+      first={habits?{icon:'done',label:'За тиждень',value:count,hint:'Відмітки звичок'}:
+        {icon:'plans',label:'Пріоритетні сфери',value:visions.filter(v=>v.priority).length}}
+      second={habits?{icon:'today',label:'Ще сьогодні',value:list.length-done}:
+        {icon:'habits',label:'Звички',value:list.length,href:'/life/habits?area='+scope}}/>
     <div className="grid items-start gap-4 lg:grid-cols-[12rem_minmax(0,1fr)]">
       <nav className="flex max-w-full gap-1 overflow-x-auto lg:grid" aria-label="Сфери">
         {habits&&<button type="button" className={style.action} data-variant={area==='all'?'secondary':'quiet'} onClick={()=>choose('all')}>Усі</button>}
@@ -56,7 +66,7 @@ export function PersonalWorkspace({date,body,revision,habits,start}:Props) {
       <div className="min-w-0 space-y-4">
         {message&&<p role="status" className={style.notice}>{message}</p>}
         {habits?<section className={style.panel+' space-y-4'}>
-          <h2 className={style.sectionTitle}>Цього тижня · {count} відміток</h2>
+          <h2 className={style.sectionTitle}>Звички на сьогодні</h2>
           {list.map(h=><div className="grid items-center gap-3 border-t border-[var(--life-separator)] py-3 sm:grid-cols-[1fr_10rem]" key={h.id}>
             <label className="flex min-h-12 items-center gap-3 text-sm">
               <input type="checkbox" className="size-5 shrink-0" checked={h.days.includes(date)} disabled={change}
@@ -105,9 +115,9 @@ export function PersonalWorkspace({date,body,revision,habits,start}:Props) {
           </section>
           <section className={style.panel+' grid gap-2'}>
             <h2 className={style.sectionTitle}>Мрії й цілі</h2>
-            {target&&<Link href={'/life/plans#aim-'+target.id} className="py-2 text-[var(--life-accent)]">{target.title} →</Link>}
-            {body.items.filter(i=>i.kind==='dream'&&!i.archived).map(d=><Link key={d.id} className="py-2 text-[var(--life-accent)]" href={'/life/plans#aim-'+d.id}>{d.title} →</Link>)}
-            <Link href="/life/plans" className="py-3 font-semibold">Усі цілі й проєкти →</Link>
+            {target&&<Link href={'/life/plans#aim-'+target.id} className={style.destination}>{target.title}</Link>}
+            {body.items.filter(i=>i.kind==='dream'&&!i.archived).map(d=><Link key={d.id} className={style.destination} href={'/life/plans#aim-'+d.id}>{d.title}</Link>)}
+            <Link href="/life/plans" className={style.destination}>Усі цілі й проєкти</Link>
           </section>
         </>}
       </div>

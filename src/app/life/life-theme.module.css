@@ -43,8 +43,8 @@
   --life-space-3: 0.75rem;
   --life-space-4: 1rem;
   --life-space-5: 1.5rem;
-  --life-radius-control: 9px;
-  --life-radius-summary: 12px;
+  --life-radius-control: 12px;
+  --life-radius-summary: 18px;
   --life-touch-min: 48px;
 
   background-color: var(--life-canvas);

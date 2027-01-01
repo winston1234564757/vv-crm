@@ -83,6 +83,9 @@ internal fun HealthScreen(state: LifeUiState, vm: LifeViewModel) {
             Text(LocalDate.parse(selected.day).format(dayLong), style = MaterialTheme.typography.labelLarge)
             Text(duration(selected.minutes), style = MaterialTheme.typography.headlineMedium)
         }
+        val logged = week.mapNotNull { it.minutes }
+        SectionStats(SectionStat("Середній сон", duration(if (logged.isEmpty()) null else logged.sum() / logged.size)),
+            SectionStat("Днів із записом", logged.size.toString() + " із " + week.size))
         Text("Сон за сім днів", style = MaterialTheme.typography.titleMedium)
         val maxMinutes = (week.mapNotNull { it.minutes }.maxOrNull() ?: 0).coerceAtLeast(480)
         Row(

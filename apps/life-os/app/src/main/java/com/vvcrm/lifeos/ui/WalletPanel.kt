@@ -94,14 +94,13 @@ private fun MoneyHero(w: Wallet, canEdit: Boolean, canRecord: Boolean, pick: (St
                 }
             }
             Text("Сьогодні  ${money(w.week.lastOrNull() ?: 0)}", style = MaterialTheme.typography.labelLarge)
-            HorizontalDivider(color = Rhythm.onAccent.copy(alpha = 0.28f))
-            Stripe("Доходи за місяць", money(w.income), Rhythm.onAccent)
-            Stripe("Витрати за місяць", money(w.expense), Rhythm.onAccent)
+
         }
     }
     if (w.accounts.isEmpty()) {
         RhythmAction("Додати перший рахунок", { pick("account") }, section = section, enabled = canEdit)
     } else {
+        SectionStats(SectionStat("Доходи місяця", money(w.income)), SectionStat("Витрати місяця", money(w.expense)))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Rhythm.spaceSm)) {
             RhythmAction("− Витрата", { pick("expense") }, Modifier.weight(1f), section, canRecord)
             RhythmAction("+ Дохід", { pick("income") }, Modifier.weight(1f), section, canRecord, secondary = true)
@@ -142,6 +141,8 @@ private fun DebtHero(w: Wallet, canEdit: Boolean, open: () -> Unit) {
             Text("Погашено ${(100*progress).toInt()}%  ·  з ${money(w.principal)}",style=MaterialTheme.typography.bodyMedium)
         } else Text("Додай борг, щоб бачити залишок і прогрес погашення.")
     }
+    SectionStats(SectionStat("Мені винні", money(w.debts.filter { it.direction == "owed_to_me" }.sumOf { it.remaining })),
+        SectionStat("На рахунках", money(w.balance)))
     RhythmAction("Додати нову позику", open, section = RhythmSection.Debts, enabled = canEdit, secondary = w.debts.isNotEmpty())
 }
 

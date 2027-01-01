@@ -24,3 +24,11 @@
 .create {border-top:1px solid var(--life-separator);margin-top:8px}
 .more {margin-top:4px}
 @container(max-width:350px){.tile{padding:8px 12px}.filters{gap:0}.board .filters button{padding:0 7px}}
+
+.board .next,.board .title,.board .footer :is(a,button),.board .more,.board .head a,.board .tile>a,.board .create button {
+  background:var(--life-surface-muted);border-radius:12px;padding:10px 12px;color:var(--life-text);min-height:46px;border:0;text-decoration:none;
+}
+.board .title,.board .footer button,.board .more,.board .head a {background:var(--life-accent-tint);color:var(--life-accent)}
+.board .tile {border-radius:18px}
+.board .tile .next svg,.board .head a svg {display:none}
+.board .tile a:hover,.board .tile button:hover {background:var(--life-accent-tint);text-decoration:none}

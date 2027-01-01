@@ -21,10 +21,16 @@ export default async function LifeLoginPage({
   const { error } = await searchParams;
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
-      <div className={`${rhythm.panel} w-full max-w-sm`}>
-        <h1 className={rhythm.screenTitle}>Life OS</h1>
-        <p className={`${rhythm.muted} mt-1 text-sm`}>Особистий планер задач, фінансів і боргів</p>
+      <div className="grid w-full max-w-sm gap-3">
+        <div className="rounded-[18px] bg-[#e1f3ff] bg-[url('/life-os/town.webp')] bg-cover bg-center">
+          <div className="rounded-[18px] bg-linear-to-r from-[#e1f3ff] via-[#e1f3ffe6] to-transparent px-6 py-8 text-[#102543]">
+            <h1 className="text-3xl font-bold tracking-tight">Life OS</h1>
+            <p className="mt-1 max-w-44 text-sm font-medium">Вхід до особистого простору</p>
+          </div>
+        </div>
+        <div className={rhythm.panel}>
         <LifeLoginForm initialError={error ? ERROR_MESSAGES[error] ?? 'Не вдалося увійти' : undefined} />
+        </div>
       </div>
     </main>
   );

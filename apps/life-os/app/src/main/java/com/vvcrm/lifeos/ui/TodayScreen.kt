@@ -151,6 +151,9 @@ fun TodayScreen(
         val plan = state.plan
         item(key="offline_thoughts"){OfflineThoughts(state,vm)}
         if(plan!=null && !state.offline && !state.planError && plan.date==date){
+            item(key="area_commitments") {
+                DayCommitments(plan,"",controlsEnabled,navigate){ vm.savePlan(plan.revision,it) }
+            }
             item(key="day_guide"){DayGuideCard(plan,vm,!state.loading&&!state.saving,navigate)}
             item(key="my_areas"){Column(Modifier.padding(horizontal=12.dp)){AreaBoard(plan,navigate,home=true)}}
             item(key="day_setup"){SetupSteps(plan.body,!state.loading&&!state.saving,navigate){next->

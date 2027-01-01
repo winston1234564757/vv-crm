@@ -211,6 +211,9 @@ fun TaskEditorScreen(
             }
         }
 
+        SectionLead(com.vvcrm.lifeos.ui.theme.RhythmSection.Tasks, if (isNew) "Нова задача" else "Задача",
+            when (status) { "done" -> "Виконана"; "cancelled" -> "Скасована"; else -> "Активна" } +
+                " · " + (dueDate?.split("-")?.reversed()?.joinToString(".") ?: "Без дати"))
         if (existing?.needsPostponementReview() == true) {
             PostponementReviewCard(existing, controlsEnabled) { viewModel.savePostponementReason(existing, it) }
         } else if (existing?.status=="todo") {

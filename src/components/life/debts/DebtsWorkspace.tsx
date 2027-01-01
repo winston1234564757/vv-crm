@@ -145,7 +145,7 @@ export function DebtsWorkspace({invalidExtra,
         <h1 className={rhythm.screenTitle}>Борги</h1>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section className={rhythm.summary} aria-label="Найближчий платіж">
           {next ? <>
             <p className="text-sm font-medium">
@@ -167,11 +167,11 @@ export function DebtsWorkspace({invalidExtra,
             </a>
           </> : <p>Немає відкритих боргів до сплати.</p>}
         </section>
-        <dl className={`${rhythm.panel} grid grid-cols-2 content-center gap-3`}>
-          <div className="col-span-2 min-w-0"><dt className={rhythm.muted}>Я винен · залишок тіла</dt>
+        <dl className="grid min-w-0 grid-cols-2 gap-3">
+          <div className={rhythm.panel+" col-span-2"}><dt className={rhythm.muted}>Я винен · залишок тіла</dt>
             <dd className="break-words text-2xl font-semibold">{formatMinor(totalOwe)}</dd></div>
-          <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Мені винні · залишок</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe)}</dd></div>
-          <div className="min-w-0"><dt className={`${rhythm.muted} text-xs`}>Сальдо</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe - totalOwe)}</dd></div>
+          <div className={rhythm.panel}><dt className={rhythm.muted+" text-sm"}>Мені винні · залишок</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe)}</dd></div>
+          <div className={rhythm.panel}><dt className={rhythm.muted+" text-sm"}>Сальдо</dt><dd className="mt-1 break-words text-lg font-semibold">{formatMinor(totalOwedToMe - totalOwe)}</dd></div>
         </dl>
       </div>
 

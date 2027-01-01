@@ -60,7 +60,7 @@ internal fun JournalChoice(label:String, choices:Map<String,String>, selected:St
 @Composable
 internal fun JournalDate(label:String,day:String,today:String,change:(String)->Unit) {
     val context=LocalContext.current
-    TextButton({
+    OutlinedButton({
         val initial=LocalDate.parse(day.ifBlank { today })
         DatePickerDialog(context,{_,year,month,date->change(LocalDate.of(year,month+1,date).toString())},
             initial.year,initial.monthValue-1,initial.dayOfMonth).show()
@@ -74,7 +74,7 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
                          projects:Map<String,String> = emptyMap(),entries:List<JournalEntry> = emptyList(),
                          goals:List<Aim> = emptyList(),save:(JournalEntry)->Unit) {
     var e by remember(initial.id) { mutableStateOf(initial) }
-    var extra by remember(initial.id) { mutableStateOf(initial.detail?:EntryDetail(reserve=initial.kind=="gift")) }
+    var extra by remember(initial.id) { mutableStateOf(initial.detail?:EntryDetail()) }
     val fixed=entries.any { it.detail?.card==initial.id }
     var amount by remember { mutableStateOf(initial.estimate?.let { BigDecimal.valueOf(it,2).toPlainString().replace('.',',') }.orEmpty()) }
     var number by remember { mutableStateOf(initial.value?.toString().orEmpty()) }
@@ -84,9 +84,9 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
     var parts by remember { mutableStateOf(initial.ingredients.orEmpty().map { Part(it.name,BigDecimal.valueOf(it.qty).stripTrailingZeros().toPlainString(),it.unit) }) }
     var warn by remember { mutableStateOf(false) }
     fun changeKind(kind:String) {
-        if(e.kind!=kind)number=""
-        if(e.kind!=kind)extra=extra.copy(reserve=kind=="gift",card=if(kind in cardKinds)"" else extra.card)
-        e=e.copy(kind=kind)
+        if(e.kind!=kind){number="";amount=""}
+        if(e.kind!=kind)extra=extra.copy(reserve=false,card=if(kind in cardKinds)"" else extra.card)
+        e=e.copy(kind=kind,facts=if(kind==initial.kind)initial.facts else null)
     }
     val limit=when(e.kind) {
         "recipe"->"Базові порції, 1–100"
@@ -97,24 +97,44 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
     }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        if(!fixed)JournalChoice("Сфера",areas,e.area) { a->
-            if(a!=e.area)extra=extra.copy(card="")
-            e=e.copy(area=a)
-            if(e.kind !in kindsFor(a)) changeKind(kindsFor(a).first())
+        val form=entryForms().getValue(e.kind)
+        SectionLead(com.vvcrm.lifeos.ui.theme.RhythmSection.Settings,areas[e.area].orEmpty(),form.action)
+        var changeType by remember { mutableStateOf(false) }
+        if(!fixed && entries.none { it.id==initial.id } && initial.detail?.card.isNullOrEmpty()){
+            OutlinedButton({changeType=!changeType}){Text(if(changeType)"Готово" else "Інша дія")}
+            if(changeType){
+                JournalChoice("Сфера",areas,e.area) { a->
+                    if(a!=e.area)extra=extra.copy(card="")
+                    e=e.copy(area=a)
+                    if(e.kind !in kindsFor(a)) changeKind(kindsFor(a).first())
+                }
+                ActionTiles(kindsFor(e.area)){changeKind(it);changeType=false}
+            }
         }
-        if(!fixed)JournalChoice("Тип",kindsFor(e.area).associateWith { journalKinds.getValue(it) },e.kind,::changeKind)
-        else Text(areas[e.area]+" · "+journalKinds[e.kind]+" · є пов’язані події")
-        OutlinedTextField(e.title,{e=e.copy(title=it.take(140))},Modifier.fillMaxWidth(),singleLine=true,
-            label={Text(if(e.kind=="thought") "Що хочеш запам’ятати?" else "Назва")})
-        JournalDate("Дата запису",e.day,today){e=e.copy(day=it)}
+        if(e.kind!="energy" || initial.title.isNotEmpty())OutlinedTextField(e.title,{e=e.copy(title=it.take(140))},Modifier.fillMaxWidth(),
+            singleLine=true,label={Text(form.title)})
+        FactFields(e,form,today){e=it}
+        if(e.kind !in cardKinds || e.day!=today)JournalDate("Дата запису",e.day,today){e=e.copy(day=it)}
         LocalDictation(false,enabled){spoken->
             e=if(e.title.isBlank())e.copy(title=spoken.take(140)) else e.copy(text=(e.text+" "+spoken).trim().take(1000))
         }
-        Row {
-            JournalDate("Термін",e.due,today){e=e.copy(due=it)}
+        if(form.due.isNotEmpty() || e.due.isNotEmpty())Row {
+            JournalDate(form.due.ifBlank { "Термін" },e.due,today){e=e.copy(due=it)}
             if(e.due.isNotEmpty()) TextButton({e=e.copy(due="")}) {Text("Прибрати")}
         }
-        if(e.kind in journalUnits) OutlinedTextField(number,{number=it.filter(Char::isDigit).take(7)},Modifier.fillMaxWidth(),
+        val quick=when(e.kind){
+            "energy"->listOf(1,2,3,4,5)
+            "shift"->listOf(4,6,8,10,12)
+            "training","practice"->listOf(10,15,30,45,60)
+            else->emptyList()
+        }
+        if(quick.isNotEmpty()){
+            Text(limit)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                quick.forEach { n-> FilterChip(number==n.toString(),{number=n.toString()},{Text(n.toString())},Modifier.weight(1f)) }
+            }
+        }
+        if(e.kind in journalUnits && e.kind!="energy") OutlinedTextField(number,{number=it.filter(Char::isDigit).take(7)},Modifier.fillMaxWidth(),
             label={Text(limit)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
         if(e.expenseId()!=null && (projects.isNotEmpty() || !initial.expenseProject.isNullOrEmpty())) {
             val choices=mapOf("" to "Без проєкту")+projects
@@ -127,16 +147,16 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
         }
         if(e.kind in estimateKinds) OutlinedTextField(amount,{amount=it.take(18)},Modifier.fillMaxWidth(),
             label={Text("Оцінка вартості, ₴")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-        if(e.expenseId()!=null)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+        if(e.expenseId()!=null && (form.due.isNotBlank() || extra.reserve))Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             Checkbox(extra.reserve,{extra=extra.copy(reserve=it)})
             Text("Врахувати оцінку в бюджеті до оплати")
         }
         if(e.kind !in cardKinds && e.area in setOf("people","car","home")){
             val cards=entries.filter { it.area==e.area && it.kind in cardKinds && (!it.archived || it.id==extra.card) && it.id!=e.id }
-            JournalChoice("Картка",mapOf("" to "Без прив’язки")+cards.associate { it.id to it.title },extra.card){extra=extra.copy(card=it)}
+            if(cards.isNotEmpty())JournalChoice(when(e.area){"people"->"Для кого";"car"->"Автомобіль";else->"Зона"},mapOf("" to "Без прив’язки")+cards.associate { it.id to it.title },extra.card){extra=extra.copy(card=it)}
         }
-        var expanded by remember(initial.id){mutableStateOf(e.kind in cardKinds || e.kind in setOf("defect","decision","idea","later","experiment","delegate"))}
-        TextButton({expanded=!expanded}){Text(if(expanded)"Згорнути подробиці" else "Зв’язки, етап і результат")}
+        var expanded by remember(e.kind){mutableStateOf(false)}
+        if(e.kind !in cardKinds || initial.detail!=null)OutlinedButton({expanded=!expanded}){Text(if(expanded)"Згорнути" else "Додаткові зв’язки")}
         if(expanded) {
             JournalChoice("Етап",phases,extra.phase){extra=extra.copy(phase=it)}
             val aims=goals.filter { it.kind=="goal" && (!it.archived || it.id==extra.goal) }
@@ -167,7 +187,7 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
             if(parts.size<24) OutlinedButton({parts=parts+Part()}) {Text("+ Інгредієнт")}
         }
         OutlinedTextField(e.text,{e=e.copy(text=it.take(1000))},Modifier.fillMaxWidth(),minLines=3,
-            label={Text(if(e.kind=="recipe") "Як готувати" else "Подробиці")})
+            label={Text(form.note)})
         if(warn) Text(when {
             extra.reserve && (e.due.isBlank() || Money.parseToMinor(amount)==null)->"Для бюджету вкажи суму й термін."
             extra.link.isNotEmpty() && !extra.link.startsWith("https://",true)->"Вкажи повне посилання з https://"
@@ -175,7 +195,7 @@ internal fun JournalForm(initial:JournalEntry,today:String,enabled:Boolean,close
         },color=MaterialTheme.colorScheme.error)
         Row {
             Button({
-                val row=e.copy(title=e.title.trim(),text=e.text.trim(),
+                val row=e.copy(title=e.title.trim().ifEmpty { if(e.kind=="energy") "Енергія" else "" },text=e.text.trim(),
                     cook=if(e.kind=="recipe")Cooking(equipment.trim(),minutes.toIntOrNull()?:0,if(amount.isBlank())"" else priced) else null,
                     detail=extra.takeIf { initial.detail!=null || it!=EntryDetail() },
                     expenseProject=if(e.expenseId()!=null) e.expenseProject else null,

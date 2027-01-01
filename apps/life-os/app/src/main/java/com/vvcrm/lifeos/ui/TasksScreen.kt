@@ -125,6 +125,15 @@ fun TasksScreen(
                 )
             }
         }
+        item(key="overview") {
+            val next = ready.firstOrNull { it.task.id in ids }?.task
+            val active = filteredTasks.filter { it.status == "todo" }
+            SectionBoard(com.vvcrm.lifeos.ui.theme.RhythmSection.Tasks, if (next != null) "Можна зараз" else "У вибірці · " + filteredTasks.size,
+                next?.title ?: if (filteredTasks.isEmpty()) "Немає збігів" else "Немає готової дії",
+                SectionStat("На сьогодні", active.count { it.dueDate == today }.toString()),
+                SectionStat("Строк минув", active.count { t -> t.dueDate?.let { it < today } == true }.toString()),
+                next?.let { task -> { onOpenTask(task.id) } })
+        }
         item(key="collections") {
             Column {
                 OutlinedTextField(search,{search=it.take(120)},Modifier.fillMaxWidth(),singleLine=true,

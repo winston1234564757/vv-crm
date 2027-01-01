@@ -102,9 +102,10 @@ internal fun BudgetScreen(state: LifeUiState, vm: LifeViewModel) {
             }
             val forecast = if (saved.hasAccounts && saved.status != "unconfigured") Money.formatMinor(saved.free) else "Невідомо"
             if (metric != FinancialWidgetMetric.Forecast) Text("Залишиться за планом: $forecast")
-            Text("До ${saved.through} · зарезервовано ${Money.formatMinor(saved.planned)}")
-            if (saved.hasAccounts && metric != FinancialWidgetMetric.Balance) Text("Баланс рахунків ${Money.formatMinor(saved.liquid)}")
+            Text("До ${saved.through}")
         }
+        SectionStats(SectionStat("Зарезервовано", Money.formatMinor(saved.planned)),
+            SectionStat("На рахунках", if (saved.hasAccounts) Money.formatMinor(saved.liquid) else "Немає рахунків"))
         saved.deficitDate?.let { RhythmNotice("За цим планом грошей може не вистачити з $it.", error = true) }
         val horizon = days.toIntOrNull()?.takeIf { it in 1..365 }
         OutlinedTextField(days, { days = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(),

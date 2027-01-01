@@ -126,7 +126,9 @@ export function preservePlanFields(input:Plan, previous:Plan):Plan {
       const previousLink=links.get(row.id);
       const old=original.get(row.id);
       const detail=row.detail??(old?.kind===row.kind&&old.area===row.area?old.detail:undefined);
-      return {...row,cook:row.kind==='recipe'?row.cook??old?.cook:undefined,
+      // Older clients omit structured fields. An explicit empty object clears them.
+      const facts=row.facts??(old?.kind===row.kind&&old.area===row.area?old.facts:undefined);
+      return {...row,...(facts?{facts}:{}),cook:row.kind==='recipe'?row.cook??old?.cook:undefined,
         ...(previousLink && row.expenseProject===undefined && singleExpense(row.kind)?{expenseProject:previousLink}:{}),
         ...(detail?{detail:{...detail,card:cardKinds.includes(row.kind)?'':detail.card,
           reserve:!!(detail.reserve&&row.estimate&&row.due&&singleExpense(row.kind))}}:{})};

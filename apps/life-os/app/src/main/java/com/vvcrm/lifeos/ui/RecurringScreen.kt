@@ -72,6 +72,11 @@ internal fun RecurringScreen(state:LifeUiState,vm:LifeViewModel) {
         item {
             if(message.isNotEmpty())Text(message)
             if(state.offline || state.walletError!=null) Text("Дані можуть бути застарілими. Онови з’єднання.")
+            val nearest = w.recurring.minByOrNull { it.date }
+            SectionBoard(com.vvcrm.lifeos.ui.theme.RhythmSection.Finance, "Найближчий платіж",
+                nearest?.let { it.date.split("-").reversed().joinToString(".") + " · " + Money.formatMinor(it.amount) } ?: "Без платежів",
+                SectionStat("Шаблони витрат", w.recurring.count { it.kind == "expense" }.toString()),
+                SectionStat("Шаблони доходів", w.recurring.count { it.kind == "income" }.toString()))
             if(w.accounts.isEmpty())Text("Додай рахунок у фінансах.")
             Button({form=ScheduleForm(w.accounts.first().id,w.date);message=""},Modifier.fillMaxWidth(),enabled=enabled && w.accounts.isNotEmpty()){
                 Text("+ Новий шаблон")

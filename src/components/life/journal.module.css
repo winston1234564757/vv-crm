@@ -74,3 +74,20 @@
  .filters select {flex:1 1 100px}
  .filters label {flex-basis:100%}
 }
+
+.root .line>button:not(.primary),.root .line>a,.root .paper>a:not(.row),.root aside .paper>a,.root .back,.root .scopes>a,.root .paper summary {
+ background:var(--life-surface-muted);color:var(--ink);border-radius:12px;
+ min-height:46px;padding:10px 14px;justify-content:flex-start;font-weight:600;text-decoration:none;overflow-wrap:anywhere;
+}
+.root .paper summary {cursor:pointer;display:flex;align-items:center}
+.root .paper summary::after {content:"+";margin-left:auto}
+.root .paper details[open]>summary::after {content:"−"}
+.root .line>button[aria-pressed=true],.root .scopes>[aria-current=page] {background:var(--blue);color:var(--life-on-accent)}
+.root .tabs {border:0;background:var(--paper);padding:5px;gap:4px;border-radius:15px;display:flex;flex-wrap:wrap}
+.root .tabs a {flex:1 1 auto;justify-content:center;color:var(--ink);border:0;border-radius:10px;padding:8px;min-height:44px;box-shadow:none}
+.root .tabs a[aria-current=page],.root .tabs a:hover,.root aside .paper>a:hover,.root .line>button:not(.primary):hover {background:var(--wash);color:var(--blue);text-decoration:none}
+.root .paper {border-radius:18px}
+.root .back {width:fit-content;border:1px solid var(--line)}
+.root .paper .pair {align-items:start}
+.root .paper button {white-space:normal}
+@media(max-width:450px){.root .tabs{display:grid;grid-template-columns:1fr 1fr}.root .scopes{flex-wrap:wrap}}

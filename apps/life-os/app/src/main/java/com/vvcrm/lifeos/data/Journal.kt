@@ -11,7 +11,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 val journalKinds = linkedMapOf(
-    "vehicle" to "Автомобіль","defect" to "Дефект","household" to "Дім або зона","upkeep" to "Обслуговування",
+    "fuel" to "Заправка", "vehicle" to "Автомобіль","defect" to "Дефект","household" to "Дім або зона","upkeep" to "Обслуговування",
     "person" to "Картка людини","gift" to "Подарунок","contact" to "Зв’язатися","occasion" to "Важлива дата",
     "decision" to "Рішення","delegate" to "Делегування","later" to "Подивитися пізніше","idea" to "Ідея",
     "thought" to "Думка", "note" to "Нотатка", "diary" to "Щоденник", "win" to "Досягнення",
@@ -20,7 +20,7 @@ val journalKinds = linkedMapOf(
     "promise" to "Обіцянка", "practice" to "Практика", "wish" to "Бажана покупка",
 )
 val journalUnits = mapOf("shift" to "год","training" to "хв","practice" to "хв","energy" to "з 5","recipe" to "порцій","service" to "км")
-val estimateKinds = setOf("service","repair","recipe","buy","wish","gift","upkeep")
+val estimateKinds = setOf("fuel","service","repair","recipe","buy","wish","gift","upkeep")
 val cardKinds=setOf("vehicle","person","household")
 val phases=mapOf("plan" to "Заплановано","research" to "Дослідження","trial" to "Перевірка","doing" to "У роботі","wait" to "Очікування","ready" to "Готово")
 @Serializable data class EntryDetail(
@@ -37,7 +37,7 @@ fun kindsFor(area:String) = (when(area) {
     "people" -> listOf("promise","person","gift","contact","occasion")
     "health" -> listOf("training","energy")
     "growth" -> listOf("practice","experiment","later","idea")
-    "car" -> listOf("service","repair","vehicle","defect")
+    "car" -> listOf("vehicle","fuel","defect","service","repair")
     "shop" -> listOf("shift","decision","delegate")
     else -> listOf("diary","win","later","idea")
 } + listOf("note","thought","diary","win","experiment")).distinct()
@@ -55,6 +55,7 @@ fun kindsFor(area:String) = (when(area) {
     @EncodeDefault(EncodeDefault.Mode.NEVER) val expenseProject:String?=null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val detail:EntryDetail?=null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val cook:Cooking?=null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val facts:Map<String,String>?=null,
 ) {
     fun actionable() = due.isNotEmpty() || kind in setOf("buy","repair","promise","wish","experiment","gift","contact","upkeep","defect","decision","delegate","later","idea")
     fun task(project:String?) = TaskFormData(title,notes=text.ifBlank { null },projectId=project,dueDate=due.ifBlank { null })

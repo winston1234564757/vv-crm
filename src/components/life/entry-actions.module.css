@@ -1,0 +1,27 @@
+.agenda,.directory {display:grid;gap:12px;padding:clamp(14px,2vw,22px);border-radius:18px;background:var(--life-surface);border:1px solid var(--life-separator);min-width:0;overflow-wrap:anywhere}
+.agenda {margin-block:14px}
+.agenda h2,.toolbar,.step,.actions button,.profiles button,.directory>a,.agenda a,.agenda button {display:flex;align-items:center;gap:10px}
+.agenda h2 {font-size:18px;font-weight:650}
+.agenda :is(a,button),.directory>a,.directory .toolbar>button,.actions.actions button,.profiles.profiles button {min-height:48px;min-width:0;border-radius:12px;padding:10px 14px;text-align:left;background:var(--life-surface-muted);color:var(--life-text);cursor:pointer;overflow-wrap:anywhere}
+.agenda .step>:last-child {flex:1;justify-content:space-between}
+.actions.actions button,.directory>a,.agenda a {background:var(--life-accent-tint);color:var(--life-accent)}
+.directory .toolbar>button {background:var(--life-accent);color:var(--life-on-accent);justify-content:center}
+.toolbar {flex-wrap:wrap}
+.toolbar label {position:relative;flex:1 1 225px}
+.toolbar label svg {position:absolute;left:14px;top:14px}
+.toolbar.toolbar input {padding-left:42px}
+.actions,.profiles,.fields {display:grid;gap:10px;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+.actions {grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.profiles button span {flex:1;min-width:0}
+.profiles button small {margin-top:4px}
+.profiles button svg,.agenda svg {flex:none;color:var(--life-accent)}
+.profiles:empty,.fields:empty {display:none}
+.fact {border-bottom:1px solid var(--life-separator);padding:10px 0}
+.fields .options {grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.options legend {font-size:14px;margin-bottom:6px}
+.options.options label {display:block;position:relative}
+.options.options input {position:absolute;opacity:0;inset:0;cursor:pointer}
+.options span {display:flex;align-items:center;background:var(--life-surface-muted);border-radius:10px;color:var(--life-text);padding:10px 14px;min-height:46px}
+.options input:checked+span {background:var(--life-accent);color:var(--life-on-accent)}
+.options input:focus-visible+span {outline:2px solid var(--life-focus)}
+@media(max-width:540px){.toolbar>button{width:100%}.actions{grid-template-columns:repeat(2,minmax(0,1fr))}.actions.actions button{padding:10px;font-size:14px}}

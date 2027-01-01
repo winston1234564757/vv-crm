@@ -40,13 +40,7 @@ fun LoginScreen(state: LifeUiState, onLogin: (String, String) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Life OS", style = MaterialTheme.typography.headlineLarge)
-        Text(
-            "Особистий планер задач, фінансів і боргів",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        SectionLead(com.vvcrm.lifeos.ui.theme.RhythmSection.Settings, "Вхід до особистого простору", "Life OS")
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = email,

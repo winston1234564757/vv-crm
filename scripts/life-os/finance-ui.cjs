@@ -56,7 +56,14 @@ const unit={id:'d1',area:'people',kind:'promise',day:demoDay,title:'Поверн
 const mainBoard={...emptyPlan,auto:false,items:day.body.items,phoneWidgets:['shop','money','habits'],journal:[unit,{...unit,id:'d2',area:'car',kind:'repair',title:'Записатися на огляд',due:'2026-01-01'},{...unit,id:'d3',area:'growth',kind:'practice',value:30,due:'',title:'Англійська'}],
 visions:[{area:'growth',priority:true}]};
 const current={...day,body:mainBoard,shop:{week:[100,300,600,500,300,600,100],total:2500,todayCount:1,count:7},guide:demoGuide,date:demoDay,available:null,completed:1,areaOverview:areaOverview(mainBoard,demoDay,[])};
+const contact={...unit,kind:'person',id:'11111111-1111-4111-8111-111111111111',title:'Олена',due:'',facts:{phone:'+380001112233',birthday:'1991-12-29'}};
+const promiseRow={...unit,id:'22222222-2222-4222-8222-222222222222',detail:{card:contact.id,project:'',goal:'',phase:'plan',reserve:false,details:'',link:'',outcome:'',result:''}};
+const personal={...emptyPlan,auto:false,journal:[contact,promiseRow]};
 const screens={
+  people:<Journal section="areas" body={personal} revision={2} today={demoDay} initial={{area:'people'}} tasks={[]} projects={[]}/>,
+  daily:<Day day={{...current,body:personal,areaOverview:areaOverview(personal,demoDay,[])}} label="Вівторок" count={0} first="" wallet={null} profile="test"/> ,
+  ...Object.fromEntries(['health','growth','kitchen','shop','home','car','money','personal'].map(area=>['desk-'+area,<Journal section="areas" body={emptyPlan} revision={1} today={demoDay} initial={{area}} tasks={[]} projects={[]}/>])),
+  ...Object.fromEntries(['notes','inbox','search'].map(section=>[section,<Journal section={section} body={mainBoard} revision={2} today={demoDay} initial={{}} tasks={tasks} projects={[project]}/>])),
   areas:<Journal section="areas" body={mainBoard} revision={2} today={demoDay} initial={{}} tasks={[]} projects={[]}/>,
   main:<Day day={current} wallet={{week:[0,0,100,0,0,0,0],accounts:[],owed:0,principal:0,balance:0}} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
   rest:<Day day={{...current,guide:{...demoGuide,focusId:'rest',slots:[]}}} wallet={null} profile="demo" label="Вівторок, 29 грудня" count={3} first="Привезти замовлення"><NextAction tasks={tasks} archived={[]} initialTime={Date.parse(demoDay+'T08:00:00Z')} timezone="Europe/Kyiv" profile="demo" payments={[]} paymentDay={demoDay}/></Day>,
@@ -168,9 +175,9 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       .join('\n');
   const b = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    for (const width of [1366, 390, 320, 768, 1024]) {
+    for (const width of [1366, 390, 320, 768, 1024, 1280]) {
       const p = await b.newPage({ viewport: { width, height: width === 1366 ? 768 : 844 } });
-      p.setDefaultTimeout(20000);
+      p.setDefaultTimeout(35000);
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
       await p.route('**/*', (r) =>
@@ -192,6 +199,11 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       };
       await loc('main h1').waitFor();
       await shot('overview');
+      const boardCards = loc('[data-section-board] > div > *');
+      assert.equal(await boardCards.count(),3);
+      await boardCards.first().click();
+      await loc('nav button[aria-pressed=true]').filter({hasText:'Бюджет'}).waitFor();
+      await p.getByRole('button',{name:'Огляд',exact:true}).click();
       assert(await p.evaluate(() => innerWidth >= document.documentElement.scrollWidth));
       await p.getByRole('button', { name: 'Додати витрату', exact: true }).click();
       await loc('main dialog[open]').waitFor();
@@ -371,6 +383,10 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await p.getByText('Далі · Порівняти ціни').waitFor();
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await shot('tasks');
+      assert.equal(await boardCards.nth(1).locator(':scope > span').nth(1).innerText(),'2');
+      await p.getByLabel('Пошук задач').fill('zzz');
+      await boardCards.first().getByText('Немає збігів').waitFor();
+      await p.getByLabel('Пошук задач').clear();
       await p.getByText('Підзадачі · 2').click();
       await p.getByText('Замовити матеріали',{exact:true}).waitFor();
       if(width<1024)await byName('Фільтри').click();
@@ -386,10 +402,12 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Зберегти').click();
       await p.waitForFunction(()=>window.savedEntry?.expenseProject==='31305e89-277c-496c-aa54-993ea1ed34bd');
       await openScreen('plans');
+      await boardCards.nth(1).click();
+      await loc('button[aria-pressed=true]').filter({hasText:'Цілі'}).waitFor();
       await byName('Дерево').click();
-      await byName('Кухня →').waitFor();
+      await byName('Кухня').waitFor();
       await openScreen('plans');
-      await byName('Кухня →').click();
+      await byName('Кухня').click();
       await byName('Розгорнути').click();
       await byName('Показати список').click();
       await p.getByText('Понад бюджет · 54,32 ₴').waitFor();
@@ -440,6 +458,39 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await p.getByText('Змінити навантаження',{exact:true}).click();await fits("controls");
       await openScreen("rest");await p.getByText('Переглянути справи за бажанням').waitFor();
       assert.equal(await p.getByRole("region",{name:"Мої сфери"}).isVisible(),false);
+      await openScreen('people');
+      const todayBox=p.getByRole('region',{name:'Домовленості на сьогодні'});
+      await todayBox.getByText('День народження · Олена').waitFor();
+      await p.getByRole('searchbox',{name:'Пошук · Люди'}).fill('11122');
+      await shot('people');
+      await p.getByRole('button',{name:/Олена.*380/}).click();
+      await p.locator('a[href="tel:+380001112233"]').waitFor();
+      await byName('Дати обіцянку').click();
+      await p.getByLabel('Що я обіцяв?').fill('Повернути інструмент');
+      await p.getByLabel('Виконати до').fill('2026-12-30');
+      await byName('Зберегти').click();
+      await p.waitForFunction(()=>window.testPlan?.journal[0]?.title==='Повернути інструмент');
+      assert.equal(await p.evaluate(()=>window.testPlan.journal[0].detail.card),'11111111-1111-4111-8111-111111111111');
+      await openScreen('people');
+      await byName('Додати людину').click();
+      await p.getByLabel('Ім’я та прізвище').fill('Софія');
+      await p.getByLabel('Телефон',{exact:true}).fill('+380002223344');
+      await p.getByLabel('Нагадати зв’язатися').fill('2027-01-05');
+      assert.equal(await p.locator('select:visible').count(),0);
+      await fits('person');await shot('profile');
+      await byName('Зберегти').click();
+      await p.waitForFunction(()=>window.testPlan?.journal[0]?.facts?.remind==='2027-01-05');
+      await openScreen('daily');
+      await todayBox.getByRole('button',{name:/Виконати Олена/}).click();
+      await p.waitForFunction(()=>window.testPlan?.journal[1].completed==='2026-12-29');
+      await openScreen('desk-health');
+      await byName('Оцінити енергію').click();
+      await byName('4').click();await byName('Зберегти').click();
+      await p.waitForFunction(()=>window.testPlan?.journal[0]?.value===4);
+      for (const scope of ['shop','personal','money','kitchen','home','car','growth']) {
+        await openScreen('desk-'+scope);
+        await loc('main h1').waitFor();await fits(scope);
+      }
       await openScreen("areas");const board=p.getByRole("region",{name:"Мої сфери"});await board.waitFor();
       assert.equal(await board.locator('article').count(),9);await fits("areas");
       await shot('areas');
@@ -459,13 +510,19 @@ export const createTransactionAction=async(_,fd)=>{if (window.failOnce) {
       await byName('Тиждень · 1/2 по 30 хв').waitFor();
       await byName('Скасувати один блок').click();
       await byName('Тиждень · 0/2 по 30 хв').waitFor();
+      for(const view of ['notes','inbox','search']) {
+        await openScreen(view);
+        await boardCards.last().waitFor();
+        assert.equal(await boardCards.count(),3);
+        assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth),view);
+      }
       await openScreen('me');
       await byName('Здоров’я').click();
       await p.getByLabel('Пріоритет зараз').check();
       await p.getByLabel('Через рік').fill('Регулярні прогулянки');
       await byName('Зберегти бачення').click();
       await p.waitForFunction(()=>window.testPlan?.visions?.[0].area==='health');
-      await p.getByRole('link',{name:'Власний дім →'}).waitFor();
+      await p.getByRole('link',{name:'Власний дім',exact:true}).waitFor();
       assert(await p.evaluate(()=>innerWidth>=document.documentElement.scrollWidth));
       await openScreen('habits');
       await byName('Дім').click();

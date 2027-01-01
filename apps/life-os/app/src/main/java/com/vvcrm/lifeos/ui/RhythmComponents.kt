@@ -71,7 +71,7 @@ internal fun RhythmSummary(
         modifier = modifier.fillMaxWidth(),
         color = section.accent,
         contentColor = Rhythm.onAccent,
-        shape = MaterialTheme.shapes.medium,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(18f)),
     ) {
         Column(
             modifier = Modifier.padding(Rhythm.spaceLg),

@@ -44,7 +44,7 @@ export function ProjectHistory({day,id,projects,busy,save,tasks}:Props){
       }}>Записати крок</button>
     </details>}
     {h.state==='active'&&rows.filter(e=>e.kind==='step').slice(0,1).map(e=>tasks.some(t=>t.id===e.id)?
-      <Link key={e.id} href={'/life/tasks/'+e.id} className="underline">Відкрити задачу цього кроку ↗</Link>:
+      <Link key={e.id} href={'/life/tasks/'+e.id} className={r.destination}>Відкрити задачу цього кроку</Link>:
       <button key={e.id} className={r.action} data-variant="secondary" disabled={busy||pending}
         onClick={()=>start(async()=>{try{report(await taskFromStep(day.revision,e.id)||'Задачу створено');}
           catch{report('Не вдалося підтвердити задачу. Повтори з цього кроку.');}})}>Створити задачу · {e.text}</button>)}
@@ -77,7 +77,7 @@ export function ProjectHistory({day,id,projects,busy,save,tasks}:Props){
         <strong>{e.day} · {eventNames[e.kind]}{e.minutes?' · '+e.minutes+' хв':''}</strong>
         <p className="whitespace-pre-wrap">{e.text}</p>
         <JournalMedia entry={e.id}/>
-        {e.link&&<a className="underline" rel="noreferrer" target="_blank" href={e.link}>Відкрити матеріал ↗</a>}
+        {e.link&&<a className={r.destination} rel="noreferrer" target="_blank" href={e.link}>Відкрити матеріал</a>}
         {e.dependency&&<p>Залежність · {projects.find(p=>p.id===e.dependency)?.name??'Недоступний проєкт'}</p>}
         <button className={r.action} data-variant="quiet" disabled={busy} onClick={()=>{if(window.confirm('Видалити запис разом із вкладенням? Підсумок оновиться, створена задача залишиться.'))save({...day.body,projectLog:all.filter(x=>x.id!==e.id)});}}>Видалити запис</button>
       </article>)}

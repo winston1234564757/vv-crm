@@ -5,7 +5,7 @@ import {addDaysIso} from './recurrence';
 export const areaSchema=z.enum(['personal','money','shop','health','kitchen','car','home','people','growth']);
 export type Area=z.infer<typeof areaSchema>;
 export const entryNames={
-  vehicle:'Автомобіль',defect:'Дефект',household:'Дім або зона',upkeep:'Обслуговування',
+  fuel:'Заправка',vehicle:'Автомобіль',defect:'Дефект',household:'Дім або зона',upkeep:'Обслуговування',
   person:'Картка людини',gift:'Подарунок',contact:'Зв’язатися',occasion:'Важлива дата',
   decision:'Рішення',delegate:'Делегування',later:'Подивитися пізніше',idea:'Ідея',
   thought:'Думка', note:'Нотатка', diary:'Щоденник', win:'Досягнення', experiment:'Експеримент',
@@ -15,13 +15,13 @@ export const entryNames={
 export type Kind=keyof typeof entryNames;
 export const areaKinds:Record<Area,Kind[]>={
   personal:['diary','win','experiment','later','idea'],money:['wish'],shop:['shift','decision','delegate'],health:['training','energy'],
-  kitchen:['recipe','buy'],car:['service','repair','vehicle','defect'],home:['buy','repair','household','upkeep'],
+  kitchen:['recipe','buy'],car:['vehicle','fuel','defect','service','repair'],home:['buy','repair','household','upkeep'],
   people:['promise','person','gift','contact','occasion'],growth:['practice','experiment','later','idea'],
 };
 export const unit:Partial<Record<Kind,string>>={
   training:'хв',practice:'хв',energy:'з 5',shift:'год',service:'км',recipe:'порцій',
 };
-export const costKinds:Kind[]=['service','repair','buy','wish','recipe','gift','upkeep'];
+export const costKinds:Kind[]=['fuel','service','repair','buy','wish','recipe','gift','upkeep'];
 export const cardKinds:Kind[]=['vehicle','household','person'];
 export const phases={plan:'Заплановано',research:'Дослідження',trial:'Перевірка',doing:'У роботі',wait:'Очікування',ready:'Готово'};
 // Recipes are reusable. An individual service, repair or purchase has one expense.
@@ -47,6 +47,8 @@ export const entrySchema=z.object({
   source:id.optional(),
   expenseProject:z.union([id,z.literal('')]).optional(),
   detail:detailSchema.optional(),
+  facts:z.record(z.string().regex(/^[a-zA-Z]{1,32}$/),z.string().trim().max(180))
+    .refine(fields=>Object.keys(fields).length<=16&&['birthday','remind'].every(key=>!fields[key]||isValidIsoDate(fields[key]))).optional(),
   cook:z.object({equipment:z.string().trim().max(120),minutes:z.number().int().min(0).max(1440),
     priced:z.union([day,z.literal('')])}).strict().optional(),
 }).strict().refine(e=>{

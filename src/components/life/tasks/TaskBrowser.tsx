@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionBoard } from '@/components/life/SectionBoard';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { nextActions } from '@/lib/life/domain/next-action';
@@ -101,18 +102,27 @@ export function TaskBrowser({tasks,projects,timezone,today,projectId,status,snap
       <TaskItem task={task} listRow compact={!fields.notes}
         timezone={timezone} today={today} showTimeBlock={fields.time} showDueDate={fields.date && !!task.due_date && (group!=='date'||task.due_date!==today)}
         project={fields.project && group!=='project' && task.project_id ? names.get(task.project_id) : null}/>
-      {step && ids.has(step.id) && <Link href={'/life/tasks/'+step.id} className="ml-8 block py-2 text-sm text-[var(--life-accent)] hover:underline">Далі · {step.title} →</Link>}
+      {step && ids.has(step.id) && <Link href={'/life/tasks/'+step.id} className={rhythm.destination+" ml-8"}>Далі · {step.title}</Link>}
       {sub && <details className="ml-8 border-l border-[var(--life-separator)] pl-3">
         <summary className="cursor-pointer py-3 text-sm font-medium">Підзадачі · {sub.length}</summary>
         <ul>{sub.map(row)}</ul>
       </details>}
     </li>;
   }
+  const next=suggestions.find(({task})=>ids.has(task.id))?.task;
+  const active=visible.filter(t=>t.status==='todo');
   return <div data-life-area="tasks" className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={rhythm.screenTitle}>Задачі <span className={rhythm.muted}>{visible.length}</span></h1>
       <button className={rhythm.action} onClick={()=>dialog.current?.showModal()}><Plus size={18}/> Нова задача</button>
     </header>
+    <SectionBoard
+      lead={{icon:'tasks',label:next?'Можна зараз':'У вибірці · '+visible.length,
+        value:next?.title??(visible.length?'Немає готової дії':'Немає збігів'),
+        href:next?'/life/tasks/'+next.id:undefined,
+        hint:next?.project_id?names.get(next.project_id)?.name:undefined}}
+      first={{icon:'today',label:'На сьогодні',value:active.filter(t=>t.due_date===today).length,hint:active.some(t=>t.parent_task_id&&t.due_date===today)?'Разом із підзадачами':undefined}}
+      second={{icon:'time',label:'Строк минув',value:active.filter(t=>t.due_date&&t.due_date<today).length}}/>
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 lg:grid-cols-[minmax(12rem,2fr)_1fr_1fr_1fr_auto]">
       <label className="relative">
         <Search className="absolute left-3 top-4" size={17} aria-hidden/>

@@ -55,11 +55,9 @@ internal fun SettingsScreen(
             .padding(Rhythm.spaceLg),
         verticalArrangement = Arrangement.spacedBy(Rhythm.spaceMd),
     ) {
-        RhythmSummary(RhythmSection.Settings) {
-            Text("Особистий простір", style = MaterialTheme.typography.labelLarge)
-            Text("Налаштування", style = MaterialTheme.typography.headlineMedium)
-        }
-        RhythmAction("Здоров’я та звички", onOpenHealth, Modifier.fillMaxWidth(), RhythmSection.Health, secondary = true)
+        SectionBoard(RhythmSection.Settings, "Особистий простір", "Здоров’я та звички",
+            SectionStat("Захист входу", if (lockState.enabled) "Увімкнено" else "Вимкнено"),
+            SectionStat("Швидкі дії", if (quickActionsEnabled) "Увімкнено" else "Вимкнено"), onOpenHealth)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Акаунт", style = MaterialTheme.typography.titleMedium)

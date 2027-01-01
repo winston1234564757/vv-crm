@@ -61,7 +61,7 @@ export function Entry({w,op,close}:{w:Wallet;op:Op;close:()=>void}) {
 export function WalletBoard({data}:{data:Promise<Wallet|null>}) {
   const w=use(data);
   const [op,setOp]=useState<Op|null>(null);
-  if (!w) return <Link href="/life/finance">Не вдалося оновити залишки. Відкрити фінанси →</Link>;
+  if (!w) return <Link href="/life/finance">Не вдалося оновити залишки. Відкрити фінанси</Link>;
   const max=Math.max(1,...w.week);
   const paid=w.principal?Math.floor(100*(w.principal-w.owed)/w.principal):0;
   const day=new Date(w.date+'T12:00:00Z').getUTCDay();
@@ -100,7 +100,7 @@ export function WalletBoard({data}:{data:Promise<Wallet|null>}) {
             </p>}
           </div><strong className="shrink-0">{fmt(d.remaining)}</strong></div>)}
       </> : <><h2 className="text-2xl font-semibold">Скільки залишилося?</h2><p className="mb-4 text-violet-100">Додай перший борг, щоб бачити залишок і прогрес погашення.</p></>}
-      <span className={action+' mt-auto self-start'}>{w.principal?'До боргів →':'+ Додати борг'}</span>
+      <span className={action+' mt-auto self-start'}>{w.principal?'До боргів':'+ Додати борг'}</span>
     </Link>
     {op && <Entry key={op} w={w} op={op} close={()=>setOp(null)}/>}
   </section>;

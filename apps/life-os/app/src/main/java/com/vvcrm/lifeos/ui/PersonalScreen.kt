@@ -30,8 +30,15 @@ internal fun PersonalScreen(state:LifeUiState, vm:LifeViewModel, habits:Boolean,
     var title by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        Text(if(habits)"Виконання за тиждень" else "Моє майбутнє",style=MaterialTheme.typography.headlineSmall)
-        TextButton({go(if(area.isBlank()) "areas" else "area/"+area)}) {Text("Журнал сфери")}
+        val visible = b.habits.filter { area.isEmpty() || it.area == area }
+        val done = visible.count { day.date in it.days }
+        SectionBoard(com.vvcrm.lifeos.ui.theme.RhythmSection.Health, "Журнал · " + (areas[area] ?: "Усі сфери"),
+            if (habits) "Сьогодні $done із " + visible.size else vision.one.ifBlank { "Мій орієнтир на рік" },
+            if (habits) SectionStat("За тиждень", visible.sumOf { b.rhythm.copy(sessions = it.days).completed(day.date) }.toString())
+            else SectionStat("Пріоритетні сфери", b.visions.count { it.priority }.toString()),
+            if (habits) SectionStat("Ще сьогодні", (visible.size - done).toString())
+            else SectionStat("Звички", visible.size.toString()) { go("focusHabits/" + area) }
+        ) { go(if (area.isBlank()) "areas" else "area/" + area) }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             if(habits) FilterChip(area=="",{area=""},{Text("Усі")})
             areas.forEach { (id,label) ->

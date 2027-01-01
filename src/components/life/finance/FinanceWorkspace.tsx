@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionBoard } from '@/components/life/SectionBoard';
 import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Plus, X, ArrowUpDown, ChevronRight, Settings2 } from 'lucide-react';
@@ -349,6 +350,20 @@ export function FinanceWorkspace(props: Props) {
         </nav>
       </div>
 
+      <SectionBoard
+        lead={{icon:'finance',label:'Вільні гроші до найближчих платежів',value:available,
+          hint:plan?.nextPaymentDate?'Найближчий платіж · '+plan.nextPaymentDate.split('-').reverse().join('.'):'Перевір план бюджету й резерви',
+          onClick:()=>setTab('budget')}}
+        first={{icon:'analytics',label:'Доходи місяця',value:formatMinor(props.summary.income_minor),onClick:()=>setTab('transactions')}}
+        second={{icon:'finance',label:'Витрати місяця',value:formatMinor(props.summary.expense_minor),onClick:()=>setTab('transactions')}}/>
+      <div className="grid grid-cols-3 gap-2 text-sm [&>button]:px-1 sm:text-base">
+        <button type="button" className={rhythm.action} aria-label={sourceAccount?'Додати витрату':'Додати рахунок'} onClick={()=>openOperation('expense')}>
+          <Plus className="hidden sm:block" size={18} aria-hidden="true"/><span className="hidden sm:inline">{sourceAccount?'Додати витрату':'Додати рахунок'}</span>
+          <span className="sm:hidden">{sourceAccount?'Витрата':'Рахунок'}</span>
+        </button>
+        <button className={rhythm.action} data-variant="quiet" aria-label="Додати дохід" onClick={()=>openOperation('income')}><span className="hidden sm:inline">Додати дохід</span><span className="sm:hidden">Дохід</span></button>
+        <button className={rhythm.action} data-variant="quiet" onClick={()=>openOperation('transfer')}>Переказ</button>
+      </div>
       <nav className={styles.tabs} aria-label="Розділи фінансів">
         {slots.map(id=>id==='debts' ? <Link key={id} href="/life/debts">Борги</Link> :
           <button key={id} type="button" aria-pressed={id===tab} onClick={()=>setTab(id)}>{navItems.find(t=>t.id===id)?.label}</button>)}
@@ -363,22 +378,9 @@ export function FinanceWorkspace(props: Props) {
         <button className={rhythm.action} type="button" onClick={()=>setConfigure(false)}>Готово</button>
       </div>}
       {tab!=='overview' && !slots.includes('overview') && <button className={styles.link} onClick={()=>setTab('overview')}>← До огляду</button>}
-      <section aria-labelledby="finance-balance" className={styles.balance}>
-        <div>
-          <h2 id="finance-balance">Вільні гроші до найближчих платежів</h2>
-          <p className={styles.value}>{available}</p>
-          <p className={rhythm.muted}>{plan?.nextPaymentDate ? 'Найближчий платіж · '+plan.nextPaymentDate.split('-').reverse().join('.') :
-            'Перевір план бюджету й резерви'}</p>
-        </div>
-        <button type="button" className={rhythm.action} onClick={()=>openOperation('expense')}>
-          <Plus size={18} aria-hidden="true"/>{sourceAccount?'Додати витрату':'Додати рахунок'}
-        </button>
-      </section>
       {txState.ok && <ActionFeedback state={txState}/>}
       {tab==='overview' && <>
         <div className={styles.tools}>
-          <button className={styles.link} onClick={()=>openOperation('income')}>Додати дохід</button>
-          <button className={styles.link} onClick={()=>openOperation('transfer')}>Переказ</button>
           <button className={styles.link} onClick={()=>saveLayout({slots, accountsFirst: !accountsFirst})}><ArrowUpDown size={15}/> Змінити порядок</button>
         </div>
         <div className={styles.sections}>
@@ -398,9 +400,7 @@ export function FinanceWorkspace(props: Props) {
             <button className={styles.link} onClick={()=>setTab('transactions')}>Операції <ChevronRight size={16}/></button></div>
           </section>
         </div>
-        <dl className={rhythm.panel+" grid grid-cols-2 gap-3 sm:grid-cols-3"}>
-          <KpiCard label="Доходи місяця" value={formatMinor(props.summary.income_minor)} tone="positive" />
-          <KpiCard label="Витрати місяця" value={formatMinor(props.summary.expense_minor)} />
+        <dl className={rhythm.panel}>
           <KpiCard label="Чистий капітал" value={formatMinor(props.netWorth.current.net_minor)} />
         </dl>
         <div className={styles.tools}>{TABS.filter(t=>!slots.includes(t.id)&&t.id!=='overview').map(t=>

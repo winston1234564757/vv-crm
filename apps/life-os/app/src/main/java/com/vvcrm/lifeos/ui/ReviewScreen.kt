@@ -16,8 +16,15 @@ internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, vm:com.vvcrm.l
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val day = state.plan
-        TextButton({navigate(if(analytics)"compare" else "history")}) {
-            Text(if(analytics)"Порівняти періоди" else "Мій шлях")
+        if (day != null && !state.planError && !state.offline) {
+            val rhythm = day.body.rhythm
+            SectionBoard(com.vvcrm.lifeos.ui.theme.RhythmSection.Plans, if (analytics) "Порівняти періоди" else "Мій шлях",
+                "Блоки тижня · " + rhythm.completed(day.date) + " із " + rhythm.blocks,
+                SectionStat("Важкі зміни", rhythm.copy(sessions = rhythm.shifts).completed(day.date).toString()),
+                SectionStat("Завершено сьогодні", day.completed.toString()) { navigate("tasks") }
+            ) { navigate(if (analytics) "compare" else "history") }
+        } else TextButton({ navigate(if (analytics) "compare" else "history") }) {
+            Text(if (analytics) "Порівняти періоди" else "Мій шлях")
         }
         if(!analytics && !state.offline) day?.body?.journal?.filter { !it.archived && it.kind=="win" }
             ?.sortedByDescending { it.day }?.take(3)?.forEach { e->
@@ -28,24 +35,16 @@ internal fun ReviewScreen(state: LifeUiState, analytics: Boolean, vm:com.vvcrm.l
             Text("Гроші", style=MaterialTheme.typography.titleLarge)
             if (w == null || state.walletError != null || state.offline) Text("Дані тимчасово недоступні.")
             else {
-                Text("Вільно до платежу · " + (w.freeUntilNextMinor?.let(Money::formatMinor) ?: "Немає розрахунку"))
-                Text("Я винен · " + Money.formatMinor(w.owed))
-                Text("Доходи місяця · " + Money.formatMinor(w.income))
-                Text("Витрати місяця · " + Money.formatMinor(w.expense))
-                Row {
-                    TextButton({ navigate("finance") }) { Text("Фінанси") }
-                    TextButton({ navigate("debts") }) { Text("Борги") }
-                }
+                SectionStats(
+                    SectionStat("Вільно до платежу", w.freeUntilNextMinor?.let(Money::formatMinor) ?: "Немає розрахунку") { navigate("finance") },
+                    SectionStat("Я винен", Money.formatMinor(w.owed)) { navigate("debts") })
+                SectionStats(SectionStat("Доходи місяця", Money.formatMinor(w.income)),
+                    SectionStat("Витрати місяця", Money.formatMinor(w.expense)))
             }
         }
         if (day != null) {
             if(!state.offline&&!state.planError)GrowthPanel(day,vm,!state.saving&&!state.loading,analytics)
-            Text("Цього тижня", style=MaterialTheme.typography.titleLarge)
-            val plan = day.body.rhythm
-            val shifts = plan.copy(sessions=plan.shifts).completed(day.date)
-            Text("Стратегічні блоки · ${plan.completed(day.date)} із ${plan.blocks} по ${plan.minutes} хв")
-            Text("Важких змін зараховано · $shifts")
-            Text("Сьогодні завершено задач · ${day.completed}")
+            Text("Тривалість блоку · " + day.body.rhythm.minutes + " хв")
             if (!analytics) day.body.items.filter { !it.archived && it.done }.take(5).forEach { Text("✓ " + it.title) }
         } else Text("Огляд дня тимчасово недоступний.")
         HorizontalDivider()

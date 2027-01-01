@@ -1,3 +1,4 @@
+import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
@@ -40,15 +41,20 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
     ['Доходи місяця',money(wallet?.income),'/life/finance'],
     ['Витрати місяця',money(wallet?.expense),'/life/finance'],
   ];
-  return <div className="mx-auto max-w-5xl space-y-7">
+  return <div data-life-area={analytics?"finance":"plans"} className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={styles.screenTitle}>{analytics?'Аналітика':'Мій прогрес'}</h1>
       <Link className={styles.action} data-variant="quiet" href={analytics?'/life/areas?view=compare':'/life/areas?view=history'}>
         {analytics?'Порівняти періоди':'Мій шлях'}
       </Link>
       <Link className={styles.action} data-variant="quiet" href={analytics?'/life/progress':'/life/analytics'}>
-        {analytics?'Мій прогрес':'Аналітика'} →</Link>
+        {analytics?'Мій прогрес':'Аналітика'}</Link>
     </header>
+    <SectionBoard
+      lead={{icon:'plans',label:'Стратегічні блоки тижня',value:blocks+' із '+week.blocks,hint:'По '+week.minutes+' хв · План дня',
+        progress:week.blocks?100*blocks/week.blocks:undefined,href:'/life'}}
+      first={{icon:'done',label:'Виконано за тиждень',value:completed.length,href:'/life/tasks'}}
+      second={{icon:'time',label:'Важкі зміни',value:shifts,hint:'Цього тижня'}}/>
     {!analytics&&snapshot.body.journal?.some(e=>e.kind==='win'&&!e.archived)&&<section className={styles.panel}>
       <h2 className={styles.sectionTitle}>Останні досягнення</h2>
       {snapshot.body.journal.filter(e=>e.kind==='win'&&!e.archived).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,3).map(e=>
@@ -64,17 +70,11 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
       </div>
     </section>}
     <Growth body={snapshot.body} revision={snapshot.revision} report={snapshot.report} date={date} analytics={analytics}/>
-    <section className={styles.panel}>
-      <h2 className={styles.sectionTitle}>{analytics?'Мінімуми тижня':'Досягнення цього тижня'}</h2>
-      <div className="my-4 flex flex-wrap gap-x-8 gap-y-3 tabular-nums">
-        <span>Завершено задач · <strong>{completed.length}</strong></span>
-        <span>Важких змін · <strong>{shifts}</strong></span>
-        <span>Стратегічні блоки · <strong>{blocks} з {week.blocks}</strong> по {week.minutes} хв</span>
-      </div>
-      {!analytics && completed.slice(0,5).map(task=>
+    {!analytics&&completed.length>0&&<section className={styles.panel}>
+      <h2 className={styles.sectionTitle}>Завершені задачі тижня</h2>
+      {completed.slice(0,5).map(task=>
         <Link className="block border-t border-[var(--life-separator)] py-3 hover:underline" key={task.id} href={'/life/tasks/'+task.id}>✓ {task.title}</Link>)}
-      <Link href="/life" className="inline-flex min-h-12 items-center font-semibold text-[var(--life-accent)]">До плану дня →</Link>
-    </section>
+    </section>}
     {snapshot.body.visions?.some(v=>v.priority) && <section className={styles.panel}>
       <h2 className={styles.sectionTitle}>Пріоритети й дії</h2>
       {snapshot.body.visions.filter(v=>v.priority).map(v=>{
@@ -83,7 +83,7 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
         const marks=snapshot.body.habits.filter(h=>(h.area??'personal')===v.area)
           .reduce((n,h)=>n+thisWeek(h.days,date),0);
         return <div key={v.area} className="mt-3 border-t border-[var(--life-separator)] py-3">
-          <Link href={'/life/habits?area='+v.area} className="font-semibold text-[var(--life-accent)]">{areaNames[v.area]} →</Link>
+          <Link href={'/life/habits?area='+v.area} className={styles.destination}>{areaNames[v.area]}</Link>
           <p>Відміток звичок · {marks}{goal?' · Завершено пов’язаних задач · '+count:''}</p>
           {!marks&&!count && <p>Цього тижня немає записаних дій за пріоритетом. Перевір повноту записів і навантаження.</p>}
           {v.reflection&&<p className={styles.muted}>{v.reflection}</p>}
@@ -109,9 +109,9 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
             <h3 className="font-semibold">{p.name}</h3>
             <p className={styles.muted}>{rows.length?'Готово · '+done+' з '+rows.length:'Поки без задач'}{idle?' · Тиждень без змін':''}</p>
           </div>
-          <Link className="flex min-h-12 items-center text-[var(--life-accent)] hover:underline"
+          <Link className={styles.destination}
             href={next?'/life/tasks/'+next.id:'/life/plans#project-'+p.id}>
-            {next?'Наступна дія · '+next.title:'Визначити наступну дію'} →
+            {next?'Наступна дія · '+next.title:'Визначити наступну дію'}
           </Link>
         </article>;
       })}

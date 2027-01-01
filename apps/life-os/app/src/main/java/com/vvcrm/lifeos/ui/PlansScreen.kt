@@ -58,6 +58,12 @@ internal fun PlansScreen(state:LifeUiState,vm:LifeViewModel,go:(String)->Unit){
     val enabled=!state.saving && !state.loading
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Rhythm.spaceLg),
         verticalArrangement=Arrangement.spacedBy(Rhythm.spaceMd)) {
+        val aims = body.items.filter { it.archived == archive && !it.done }
+        SectionBoard(com.vvcrm.lifeos.ui.theme.RhythmSection.Plans, if (archive) "Архів" else "Цілі й проєкти",
+            "Проєкти · " + projects.count { (it.archivedAt != null) == archive },
+            SectionStat("Незавершені цілі", aims.count { it.kind == "goal" }.toString()) { switchTo("goal") },
+            SectionStat("Мрії в роботі", aims.count { it.kind == "dream" }.toString()) { switchTo("dream") }
+        ) { switchTo("project") }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             listOf("project" to "Проєкти","goal" to "Цілі","dream" to "Мрії","tree" to "Дерево").forEach { (id,label) ->
                 FilterChip(view==id,{switchTo(id)},{Text(label)})

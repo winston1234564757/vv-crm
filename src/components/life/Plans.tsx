@@ -1,5 +1,6 @@
 'use client';
 
+import { SectionBoard } from '@/components/life/SectionBoard';
 import {useState,useTransition,useRef,useEffect,type ReactNode} from 'react';
 import Link from 'next/link';
 import rhythm from '@/components/life/rhythm.module.css';
@@ -104,7 +105,7 @@ function ProjectExpenses({day,project}:{day:DayPlan;project:LifeProjectRow}){
         const entry=rows.find(e=>e.id===id),paid=day.expenses?.[id];
         if(!entry||!paid)return null;
         return <Link className="flex flex-wrap justify-between gap-x-3 py-2 hover:underline" key={id} href={'/life/areas?entry='+id}>
-          <span>{entry.title} ↗</span><span>{paid.day} · {formatMinor(paid.amount)}</span>
+          <span>{entry.title}</span><span>{paid.day} · {formatMinor(paid.amount)}</span>
         </Link>;
       })}
     </details>}
@@ -158,12 +159,18 @@ export function Plans({day,projects,tasks}:Props){
     if(!fd.get('id'))fd.set('id',crypto.randomUUID());
     start(async()=>{const r=await method({},fd);if(r.ok&&method===createProjectAction)select(String(fd.get("id")));notify(r.ok?'Збережено':r.error||Object.values(r.fieldErrors??{})[0]||'Перевір поля');});
   }
+  const aims=b.items.filter(i=>i.archived===archive&&!i.done);
   return <div data-life-area="plans" className="mx-auto max-w-5xl space-y-5">
     <header className="flex flex-wrap items-center gap-2">
       <h1 className={`${rhythm.screenTitle} mr-auto max-sm:w-full`}>Цілі й проєкти</h1>
       <button type="button" className={link} data-variant="quiet" onClick={()=>tune(true)}>Налаштувати день</button>
       <button type="button" className={link} data-variant={archive?'secondary':'quiet'} onClick={()=>toggle(!archive)}>{archive?'Показати активні':'Архів'}</button>
     </header>
+    <SectionBoard
+      lead={{icon:'plans',label:archive?'Архів':'Цілі й проєкти',value:'Проєкти · '+visible.length,
+        onClick:()=>chooseView('project')}}
+      first={{icon:'me',label:'Незавершені цілі',value:aims.filter(i=>i.kind==='goal').length,onClick:()=>chooseView('goal')}}
+      second={{icon:'progress',label:'Незавершені мрії',value:aims.filter(i=>i.kind==='dream').length,onClick:()=>chooseView('dream')}}/>
     <nav className="flex flex-wrap gap-x-5 border-b border-[var(--life-separator)]" aria-label="Подання планів">
       {(['project','goal','dream','tree'] as const).map((mode,i)=>
         <button key={mode} type="button" aria-pressed={view===mode} onClick={()=>chooseView(mode)}
@@ -184,13 +191,13 @@ export function Plans({day,projects,tasks}:Props){
           {goals.map(goal=><div key={goal.id} className="ml-2 border-l-2 border-[var(--life-separator)] pl-4">
             <button className="min-h-12 text-left font-medium" onClick={()=>set(goal)}>{goal.title} · {day.progress[goal.id]}%</button>
             {visible.filter(p=>goal.projects.includes(p.id)).map(p=>
-              <button key={p.id} className="ml-3 block min-h-11 text-left text-[var(--life-accent)] hover:underline"
-                onClick={()=>chooseProject(p.id)}>{p.name} →</button>)}
+              <button key={p.id} className={rhythm.destination}
+                onClick={()=>chooseProject(p.id)}>{p.name}</button>)}
           </div>)}
         </section>;
       })}
       {visible.filter(p=>!b.items.some(i=>i.archived===archive&&i.projects.includes(p.id))).map(p=>
-        <button key={p.id} className="block min-h-11 text-left text-[var(--life-accent)]" onClick={()=>chooseProject(p.id)}>{p.name} →</button>)}
+        <button key={p.id} className={rhythm.destination} onClick={()=>chooseProject(p.id)}>{p.name}</button>)}
       {!visible.length&&!b.items.some(i=>i.archived===archive)&&<p>Тут з’являться мрії, цілі та проєкти.</p>}
     </div>}
     {(['dream','goal'] as const).filter(kind=>view===kind).map(kind=><section key={kind}>
@@ -245,13 +252,13 @@ export function Plans({day,projects,tasks}:Props){
       {!visible.length&&<p>Тут поки немає проєктів.</p>}
       {visible.filter(p=>p.id===selected?.id).map(p=><section className={card} key={p.id} id={'project-'+p.id}>
         <button className="float-right min-h-11 px-2 text-sm" type="button" onClick={()=>expand(!expanded)}>{expanded?'Показати список':'Розгорнути'}</button>
-        <h3 className="text-lg font-semibold"><Link href={'/life/tasks?project_id='+p.id}>{p.name} ↗</Link></h3>
+        <h3 className="text-lg font-semibold"><Link href={'/life/tasks?project_id='+p.id}>{p.name}</Link></h3>
         <ProjectReadiness current={p.passport} tasks={tasks.filter(t=>t.project_id===p.id)} />
         <ProjectExpenses day={day} project={p}/>
         <ProjectHistory day={day} id={p.id} projects={projects} tasks={tasks} busy={busy||pending} save={save}/>
         {b.items.filter(i=>i.projects.includes(p.id)).map(i=><button key={i.id} className="block text-left text-sm hover:underline" onClick={()=>set(i)}>Ціль · {i.title}</button>)}
         {tasks.filter(t=>t.project_id===p.id&&t.status==='todo').slice(0,3).map(t=><Link key={t.id} href={'/life/tasks/'+t.id} className="block border-t border-[var(--life-separator)] py-3 text-sm hover:underline">○ {t.title}</Link>)}
-        <Link className="block py-2 text-sm font-medium text-[var(--life-accent)]" href={'/life/tasks?project_id='+p.id+'&status=all'}>Усі задачі · {tasks.filter(t=>t.project_id===p.id).length} →</Link>
+        <Link className={rhythm.destination} href={'/life/tasks?project_id='+p.id+'&status=all'}>Усі задачі · {tasks.filter(t=>t.project_id===p.id).length}</Link>
         <details><summary className="cursor-pointer py-2 text-sm font-semibold">Редагувати проєкт</summary>
         <form action={fd=>submit(fd,updateProjectAction)} className="flex gap-2"><input name="id" type="hidden" value={p.id}/><input className={field} required maxLength={200} name="name" defaultValue={p.name} aria-label="Назва проєкту"/><button disabled={busy} className={link} data-variant="quiet">Зберегти</button></form>
         {!archive&&<form action={fd=>submit(fd,createQuickTaskAction)} className="flex gap-2"><input name="project_id" type="hidden" value={p.id}/><input name="title" placeholder="Задача на сьогодні" maxLength={500} required className={field}/><button disabled={busy} className={link} data-variant="quiet">Додати</button></form>}

@@ -78,7 +78,7 @@ export default function LifeAppDownloadPage() {
               Life OS (Android)
             </h1>
             <p className="text-sm text-[#475569]">
-              Версія 1.9.2 · Показники дня, швидкі дії та найближчі зустрічі на головній
+              Версія 1.9.3 · Показники й швидкі дії в усіх розділах Life OS
             </p>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import rhythm from '@/components/life/rhythm.module.css';
 import { requireLifePageUser } from '@/lib/life/auth';
@@ -8,20 +9,17 @@ export default async function LifeSettingsPage() {
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
   return (
-    <div data-life-area="settings" className="mx-auto max-w-2xl space-y-4">
+    <div data-life-area="settings" className="mx-auto max-w-5xl space-y-4">
       <h1 className={rhythm.screenTitle}>Налаштування</h1>
+      <SectionBoard
+        lead={{icon:'settings',label:'Особистий простір',value:'Налаштувати день',hint:'Віджети та пріоритети',href:'/life/plans'}}
+        first={{icon:'time',label:'Часовий пояс',value:settings.timezone}}
+        second={{icon:'today',label:'Сьогодні',value:dateInTimeZone(settings.timezone).split('-').reverse().join('.')}}/>
+      <div className="grid gap-4 md:grid-cols-2">
       <dl className={`${rhythm.panel} divide-y divide-[var(--life-separator)] text-sm`}>
         <div className="flex justify-between gap-4 py-3">
           <dt className="text-[#64748B]">Email</dt>
           <dd className="min-w-0 break-all text-right">{user.email}</dd>
-        </div>
-        <div className="flex justify-between gap-4 py-3">
-          <dt className="text-[#64748B]">Часовий пояс</dt>
-          <dd>{settings.timezone}</dd>
-        </div>
-        <div className="flex justify-between gap-4 py-3">
-          <dt className="text-[#64748B]">Сьогодні</dt>
-          <dd>{dateInTimeZone(settings.timezone)}</dd>
         </div>
         <div className="flex justify-between gap-4 py-3">
           <dt className="text-[#64748B]">Тиждень починається</dt>
@@ -31,7 +29,7 @@ export default async function LifeSettingsPage() {
       <div className={rhythm.panel}>
         <h2 className={rhythm.sectionTitle}>Android-застосунок</h2>
         <p className="mt-1 text-xs text-[#64748B]">
-          Встановіть Life OS APK через QR-код або пряме завантаження.
+          Встанови Life OS APK через QR-код або пряме завантаження.
         </p>
         <Link
           href="/life-app"
@@ -40,9 +38,7 @@ export default async function LifeSettingsPage() {
           Відкрити сторінку встановлення
         </Link>
       </div>
-      <p className="text-xs text-[#64748B]">
-        Редагування налаштувань, експорт і зміна пароля — поза Фазою 1 (див. спеку).
-      </p>
+      </div>
     </div>
   );
 }

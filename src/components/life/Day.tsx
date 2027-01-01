@@ -1,4 +1,5 @@
 'use client';
+import {DayCommitments} from './EntryActions';
 import {DayDashboard} from './DayDashboard';
 import type {DayEvent} from '@/lib/life/domain/dashboard';
 import {AreaBoard} from './AreaBoard';
@@ -93,6 +94,8 @@ export function Day({events=[],day,profile,wallet:w,label,count,first,firstId,ch
     <DayDashboard day={day} wallet={w} label={label} count={count} conditions={conditions}
       quiet={quiet} events={events} busy={pending} error={error} save={save} configure={()=>tune(true)}
       brief={()=>showBriefing(true)} entry={entry}>{children}</DayDashboard>
+    <DayCommitments rows={areas} entries={b.journal??[]} today={day.date} disabled={pending}
+      mark={row=>save({...b,journal:b.journal?.map(e=>e.id===row.id?row:e)})}/>
     {error&&<p role="alert">{error}</p>}
     {!quiet && <div className="empty:hidden mb-4">
       <EveningReview timezone={timezone} date={day.date} completed={day.completed} remaining={count}
