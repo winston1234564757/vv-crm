@@ -237,18 +237,36 @@ create index if not exists life_task_templates_user_tier_idx
   on public.life_task_templates (user_id, complexity_tier, sort_order)
   where deleted_at is null and archived_at is null;
 
-drop trigger if exists set_updated_at_life_task_templates on public.life_task_templates;
-create trigger set_updated_at_life_task_templates
-  before update on public.life_task_templates
-  for each row execute function public.trigger_set_updated_at();
+do $$
+begin
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'set_updated_at_life_task_templates'
+      and tgrelid = 'public.life_task_templates'::regclass
+  ) then
+    create trigger set_updated_at_life_task_templates
+      before update on public.life_task_templates
+      for each row execute function public.trigger_set_updated_at();
+  end if;
+end $$;
 
 alter table public.life_task_templates enable row level security;
 revoke all on public.life_task_templates from public, anon, authenticated;
 grant select, insert, update, delete on public.life_task_templates to authenticated;
-drop policy if exists life_task_templates_owner_all on public.life_task_templates;
-create policy life_task_templates_owner_all
-  on public.life_task_templates
-  for all
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'life_task_templates'
+      and policyname = 'life_task_templates_owner_all'
+  ) then
+    create policy life_task_templates_owner_all
+      on public.life_task_templates
+      for all
+      to authenticated
+      using ((select auth.uid()) = user_id)
+      with check ((select auth.uid()) = user_id);
+  end if;
+end $$;

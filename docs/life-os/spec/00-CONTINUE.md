@@ -1,5 +1,18 @@
 # Передача контексту · 30.12.2026
 
+## 01.01.2027 · 109 · Завершено Етап 1 (Задачі 1–8): Глобальні режими OS, 3-рівневі Задачі + 4-год Моноліти, Шаблони між клієнтами, Elastic Habits і жива SQL-міграція
+
+Повністю реалізовано та верифіковано **Етап 1** плану `2027-01-01-life-os-hierarchy-modes.md` у режимі Native TDD:
+
+- **Жива БД Supabase (`oihiryfvnsxdchwymbge`):** застосовано строго адитивну міграцію `20270102000000_life_v2_hierarchy_tiers.sql` (`apply_migration` `success: true`, перевірено всі 27 нових колонок і таблицю `life_task_templates` + RLS через `information_schema.columns`).
+- **Глобальний перемикач 5 режимів OS:** `LifeModeProvider` + `GlobalModeSwitcher` у `LifeShell` (сайдбар ПК + sticky-шапка телефону), `setTodayModeAction` із `revalidatePath('/life', 'layout')`, 5×5 матриця переходів покрита тестами, `TodayWorkspace` синхронізовано 1:1.
+- **Рушій `day-focus.ts`:** реалізовано всі правила пріоритету §5.1.1 (`shop 20 хв` із хованням Tier 2/3 у спойлер «Поза зміною», `deep` із пріоритетом Монолітів/Фокусу над дрібним Tier 1, `heavy_shift` із пробиттям лише `ACTIVE` і критичних `priority=3`, `rest` із хованням лише `area='shop'`).
+- **Задачі 3 рівнів + 4-год Моноліти + `GlobalFocusTimer`:** `TierDurationPicker` (`Швидка / Фокус / Моноліт`, вільний ввід `4г / 1.5г / 90хв`), `MonolithProgressStrip` (`+30 хв / +1 год / Таймер` + підказка «Завершити задачу?»), зарахування реальних `elapsedMinutes` у задачу з Undo.
+- **Шаблони між клієнтами:** `life_task_templates` (3 рівні, 7 універсальних базових пресетів, 1-клік «Зроблено зараз», вкладка «Шаблони» у `/life/tasks` і закріплена стрічка на `/life` у режимі `shop`).
+- **AAA Elastic Habits:** замінено legacy `PersonalPage` на [HabitsWorkspace.tsx](file:///c:/Users/Vitossik/vv-crm/src/components/life/habits/HabitsWorkspace.tsx) (`/life/habits`) + 1-клікові `М / Н / М+` на `/life` + V2-звички в `WeeklyReview`, підтримка `kind='limit'` із економією та тижнево-свідомих стріків (`weekly_target < 7`).
+- **Верифікація Етапу 1:** `vitest` `51/51` (`294/294` PASS), `tsc --noEmit` exit 0, `eslint` 0 помилок / 0 попереджень, `impeccable --json` `[]`, `WINDOW_CONFIRM=0`.
+- **Наступний крок:** Етап 2 (Задачі 9–10) — стратегічний верх `/life/plans` (3 рівні Мрій, Цілей 4/12/52 тиж. + WOOP + прямі задачі + індикатори звичок, Проєкти з `area`) → фінальна верифікація й незалежний code review всієї гілки.
+
 ## 01.01.2027 · 108 · Затверджено специфікацію й план реалізації: 6-рівнева ієрархія × 3 рівні складності, 4-год моноліти, Elastic Habits і глобальний перемикач 5 режимів OS
 
 Пройдено повний цикл `brainstorming` (дослідження GTD Horizons / PPV / 12 Week Year / Deep Work / Elastic Habits / WOOP + незалежний **Builder Check** проти кодової бази) і сформовано покроковий план реалізації (`writing-plans`).
