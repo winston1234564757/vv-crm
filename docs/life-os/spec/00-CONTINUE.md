@@ -1,5 +1,23 @@
 # Передача контексту · 30.12.2026
 
+## 01.01.2027 · 110 · Завершено Етап 2 (Задачі 9–10) + Незалежне Whole-Branch Code Review (pro) + TDD Fix Pass — 100% READY
+
+Повністю реалізовано та верифіковано **обидва етапи (Задачі 1–10)** плану `2027-01-01-life-os-hierarchy-modes.md` плюс пройдено **незалежне рев'ю всієї гілки `7536c04..9cd4672`** (модель `pro`) і закрито всі Critical та Important знахідки через TDD RED → GREEN:
+
+- **Етап 2 (Стратегічний верх `/life/plans` та Проєкти):**
+  - 3-рівневі **Мрії** (`Бажання 1р.` · `Велика віха 1–3р.` · `Трансформація 3–10р.`), спокійні індикатори рівнів (`●` / `●●` / `●●●`), WOOP (`Перешкода` + `План Якщо → То`) і бюджет на Tier 3.
+  - 3-рівневі **Цілі** (`Ціль-місяць · 4 тиж.` · `Спринт · 12 тиж.` · `Ціль року · 52 тиж.`), фільтр спринтів (`Усі · 4 тиж. · 12 тиж. · Рік`), прямі задачі (`life_tasks.aim_id`) без обов'язкового проєкту з дедуплікацією `aim_id ∪ life_aim_projects` у `computeAimProgressMap`, WOOP на Tier 3 та display-only індикатори стабільності Elastic Habits на картках і в шторці Цілі.
+  - 3-рівневі **Проєкти** (`Міні-проєкт` · `Стандартний` · `Комплексний`) + вибір сфери `area` (в `PlansV2Workspace` та `ProjectManager` + `createProjectAction`/`updateProjectAction`), прихований за замовчуванням Паспорт на Tier 1.
+- **Фікс-пас після незалежного Whole-Branch Code Review (`e5d5705`, 2 Critical + 14 Important, усі RED → GREEN):**
+  - **C1 (`TodayWorkspace`):** `resolveFocusTimerTarget` — «Швидка заміна · 10 хв» передає явний `{ id, title }` нової задачі, «Свідома пауза» передає `null` (таймер більше не записує хвилини в стару задачу).
+  - **C2 (`HabitsWorkspace` & `PlansV2Workspace`):** `parseOptionalMoneyInput` — невалідна сума (`100 грн`, `-50`) блокує збереження з inline-помилкою (`aria-invalid` + `aria-describedby`), а не стирає ціну/бюджет у `null`.
+  - **I1–I3 (Elastic Habits):** `WeeklyReview` (`/life/progress`, `/life/analytics`) переведено з legacy `body.habits` на V2 `countCompletedHabitsForWeekByArea`; єдине вікно історії `habitStreakWindowStart` (ISO-понеділок ≥182 дн.) у всіх 4 сторінках; `selectBestHabitStreak` нормалізує тижні (`×7`) проти днів.
+  - **I4–I5, I13 (Режими OS & Вікно 20 хв):** `aimAreaById` прокинуто на `/life` і `/life/tasks` для ізоляції `shop`-цілей у `rest`; `partitionTasksForMode` зберігає `ACTIVE` таймблоки видимими у `shop`/`deep`/`heavy_shift`; «Між клієнтами» вирівняно до `≤20 хв` (`fitsShopWindow` + `between-clients`), швидке додавання на `/life` успадковує `defaultTaskDraftForMode(mode)`.
+  - **I6–I12 + Recurring V2:** суворий `isMissingTaskTemplatesTableError` (`42P01 | PGRST205`); `seqRef` захист від гонки в `LifeModeContext`; перевірка `blockRes.ok` + Undo ритм-блоку + `emitStopFocusTimer` у `GlobalFocusTimer`; fallback на `AIM_LEGACY_COLUMNS` у `createAim`/`updateAim`; ownership-перевірки `assertOwnedAim`/`assertOwnedProject` і заборона `aim_id` на підзадачах; `aria-describedby` підказка формату в `TierDurationPicker`; optimistic CAS + `appliedDelta` Undo біля ліміту `10080` хв у `logTaskMinutes`; перенесення V2-полів у повторюваних задачах (`buildNextRecurringTaskRow`).
+- **Свіжа фінальна верифікація:** `npx.cmd vitest run src/lib/__tests__/life-` → **51/51 файлів, 307/307 тестів PASS**; `npx.cmd tsc --noEmit` → exit 0; `eslint` → 0 помилок / 0 попереджень; `impeccable --json` → `[]`; `npm run build` → exit 0 (`72/72` сторінок); жива міграція Supabase `oihiryfvnsxdchwymbge` застосована й підтверджена.
+- **Стан гілки та релізу:** гілка `life-os-m1` містить 12 локальних комітів (`7536c04..HEAD`), ще не запушена в `origin/life-os-m1` і не задеплоєна на прод (`https://mobimarket-ua.vercel.app` досі на `c2e8c59`).
+- **Наступний крок:** очікуємо рішення власника (`finishing-a-development-branch`: пуш + деплой на прод, PR або локальний перегляд).
+
 ## 01.01.2027 · 109 · Завершено Етап 1 (Задачі 1–8): Глобальні режими OS, 3-рівневі Задачі + 4-год Моноліти, Шаблони між клієнтами, Elastic Habits і жива SQL-міграція
 
 Повністю реалізовано та верифіковано **Етап 1** плану `2027-01-01-life-os-hierarchy-modes.md` у режимі Native TDD:
