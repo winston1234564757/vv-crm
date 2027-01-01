@@ -20,6 +20,7 @@ import {
 } from '@/lib/life/domain/today-view';
 import { initialRhythm, thisWeek } from '@/lib/life/domain/week';
 import { listAimsWithLinks } from '@/lib/life/services/aims';
+import { listOpenDueAreaKeys } from '@/lib/life/services/areas';
 import { listDebts } from '@/lib/life/services/debts';
 import {
   listAccountsAndTransactionsWithRunning,
@@ -67,6 +68,7 @@ export default async function LifeTodayPage() {
     habitsData,
     aimsData,
     templates,
+    openDueAreaKeys,
   ] = await Promise.all([
     listTasks(supabase, user.id),
     listProjects(supabase, user.id),
@@ -82,6 +84,7 @@ export default async function LifeTodayPage() {
     listHabitsWithLogs(supabase, user.id, habitsFrom, today).catch(() => ({ habits: [], logs: [] })),
     listAimsWithLinks(supabase, user.id).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
     listTaskTemplates(supabase, user.id).catch(() => []),
+    listOpenDueAreaKeys(supabase, user.id, today).catch(() => []),
   ]);
 
   const openTasks = allTasks.filter((t) => !t.deleted_at && t.status === 'todo');
@@ -141,11 +144,12 @@ export default async function LifeTodayPage() {
       }
     : null;
 
-  const areasWithAttention = new Set<string>(
-    (day.areaOverview ?? [])
+  const areasWithAttention = new Set<string>([
+    ...(day.areaOverview ?? [])
       .filter((row) => row.today > 0 || row.overdue > 0)
       .map((row) => (row.area === 'money' ? 'finance' : row.area)),
-  );
+    ...openDueAreaKeys,
+  ]);
   const areaBadges: TodayAreaBadge[] = AREA_ORDER.map((item) => ({
     key: item.key,
     label: item.label,
