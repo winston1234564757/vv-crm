@@ -3,6 +3,8 @@ import { taskCreateSchema, taskUpdateSchema } from '@/lib/life/validation/tasks'
 import { aimCreateSchema, mapLegacyPlanItemsToAims } from '@/lib/life/services/aims';
 import { habitCreateSchema } from '@/lib/life/services/habits';
 import { taskCollectionCreateSchema } from '@/lib/life/services/task-collections';
+import { buildNextRecurringTaskRow } from '@/lib/life/services/tasks';
+import type { LifeTaskRow } from '@/lib/life/domain/tasks';
 
 describe('V2 task validation fields', () => {
   const validId = '11111111-1111-4111-8111-111111111111';
@@ -118,5 +120,58 @@ describe('mapLegacyPlanItemsToAims fallback', () => {
     expect(
       habitCreateSchema.safeParse({ title: 'Вода 2 л', kind: 'boolean', area: 'health', target_value: 7 }).success,
     ).toBe(true);
+  });
+
+  it('preserves V2 complexity_tier, aim_id, duration, interruptible and area on next recurring task while resetting logged_minutes (Review Recurring)', () => {
+    const completed: LifeTaskRow = {
+      id: 't-prev',
+      user_id: 'u-1',
+      project_id: 'p-1',
+      parent_task_id: null,
+      title: 'Ревізія складу',
+      notes: 'Перевірити залишки',
+      status: 'done',
+      priority: 2,
+      due_date: '2027-01-01',
+      remind_at: null,
+      scheduled_start: null,
+      scheduled_end: null,
+      recurrence_rule: { freq: 'weekly', interval: 1 },
+      recurrence_series_id: 's-1',
+      recurrence_anchor_date: '2027-01-01',
+      completed_at: '2027-01-01T12:00:00Z',
+      sort_order: 3,
+      estimated_minutes: 240,
+      interruptible: false,
+      area: 'shop',
+      energy_level: 3,
+      waiting_on: 'Постачальник',
+      depends_on_task_id: 't-dep',
+      complexity_tier: 3,
+      logged_minutes: 180,
+      aim_id: 'a-1',
+      created_at: '2026-12-20T00:00:00Z',
+      updated_at: '2027-01-01T12:00:00Z',
+      deleted_at: null,
+    };
+
+    const next = buildNextRecurringTaskRow({
+      updated: completed,
+      userId: 'u-1',
+      nextDue: '2027-01-08',
+      effectiveRule: { freq: 'weekly', interval: 1 },
+      effectiveSeries: 's-1',
+      effectiveAnchor: '2027-01-01',
+      now: '2027-01-01T12:00:00Z',
+    });
+
+    expect(next.v2Row.complexity_tier).toBe(3);
+    expect(next.v2Row.aim_id).toBe('a-1');
+    expect(next.v2Row.estimated_minutes).toBe(240);
+    expect(next.v2Row.interruptible).toBe(false);
+    expect(next.v2Row.area).toBe('shop');
+    expect(next.v2Row.energy_level).toBe(3);
+    expect(next.v2Row.logged_minutes).toBe(0);
+    expect(next.v2Row.waiting_on).toBeNull();
   });
 });

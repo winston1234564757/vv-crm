@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition, type KeyboardEvent } from 'react';
+import { useId, useMemo, useState, useTransition, type KeyboardEvent } from 'react';
 import {
   Check,
   Flame,
@@ -28,6 +28,7 @@ import {
   HABIT_TIER_LABELS,
   isHabitLogCompleted,
   resolveDefaultHabitTier,
+  selectBestHabitStreak,
   type HabitTierLevel,
 } from '@/lib/life/domain/habits-elastic';
 import {
@@ -36,7 +37,7 @@ import {
   TIER_LABELS,
   type ComplexityTier,
 } from '@/lib/life/domain/hierarchy';
-import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
+import { formatMinor, parseOptionalMoneyInput } from '@/lib/life/domain/money';
 import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type {
   HabitKind,
@@ -211,16 +212,19 @@ export function HabitsWorkspace({ habits, logs, goals, today, initialArea }: Pro
     });
   }, [enriched, tierFilter, areaFilter]);
 
+  const costErrorId = useId();
+  const [costError, setCostError] = useState<string | null>(null);
   const doneTodayCount = enriched.filter((e) => e.doneToday).length;
-  const bestStreak = enriched.reduce(
-    (best, item) => (item.streak.count > best.count ? item.streak : best),
-    { count: 0, unit: 'days' as 'days' | 'weeks', currentWeekDone: 0, weeklyTarget: 7 },
+  const bestStreak = useMemo(
+    () => selectBestHabitStreak(enriched.map((item) => item.streak)),
+    [enriched],
   );
   const totalSavingsMinor = enriched.reduce((sum, item) => sum + item.savingsMinor, 0);
 
   function openCreateDrawer() {
     setForm(emptyFormState());
     setFormError(null);
+    setCostError(null);
     setConfirmDelete(false);
     setDrawerOpen(true);
   }
@@ -228,6 +232,7 @@ export function HabitsWorkspace({ habits, logs, goals, today, initialArea }: Pro
   function openEditDrawer(habit: LifeHabitRow) {
     setForm(formFromHabit(habit));
     setFormError(null);
+    setCostError(null);
     setConfirmDelete(false);
     setDrawerOpen(true);
   }
@@ -316,7 +321,14 @@ export function HabitsWorkspace({ habits, logs, goals, today, initialArea }: Pro
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 20);
-    const costMinor = form.cost_uah.trim() ? parseMoneyToMinor(form.cost_uah) : null;
+    const parsedCost = parseOptionalMoneyInput(form.cost_uah);
+    if (!parsedCost.ok) {
+      setCostError(parsedCost.error);
+      setFormError(parsedCost.error);
+      return;
+    }
+    setCostError(null);
+    const costMinor = parsedCost.minor;
 
     const payload = {
       title: form.title.trim(),
@@ -917,10 +929,22 @@ export function HabitsWorkspace({ habits, logs, goals, today, initialArea }: Pro
                     <input
                       type="text"
                       value={form.cost_uah}
-                      onChange={(e) => setForm((f) => ({ ...f, cost_uah: e.target.value }))}
+                      aria-invalid={costError ? true : undefined}
+                      aria-describedby={costError ? costErrorId : undefined}
+                      onChange={(e) => {
+                        setForm((f) => ({ ...f, cost_uah: e.target.value }));
+                        if (costError) setCostError(null);
+                      }}
                       placeholder="напр. 75"
-                      className="min-h-9 w-full rounded-[10px] bg-white px-2.5 text-[13px] text-[#141518] tabular-nums"
+                      className={`min-h-9 w-full rounded-[10px] bg-white px-2.5 text-[13px] text-[#141518] tabular-nums ${
+                        costError ? 'ring-2 ring-[var(--life-error)]' : ''
+                      }`}
                     />
+                    {costError ? (
+                      <span id={costErrorId} role="alert" className="block text-[11px] text-[var(--life-error)]">
+                        {costError}
+                      </span>
+                    ) : null}
                   </label>
                 ) : null}
               </div>

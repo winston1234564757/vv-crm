@@ -65,28 +65,38 @@ export function LifeModeProvider({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const [override, setOverride] = useState<{ base: DayFocusMode; value: DayFocusMode } | null>(
-    null,
-  );
+  const seqRef = useRef(0);
+  const [override, setOverride] = useState<{
+    seq: number;
+    base: DayFocusMode;
+    value: DayFocusMode;
+    settled: boolean;
+  } | null>(null);
   const [pending, startTransition] = useTransition();
   const mode: DayFocusMode =
-    override && override.base === initialMode ? override.value : initialMode;
+    override && (!override.settled || override.base === initialMode)
+      ? override.value
+      : initialMode;
 
   const setMode = useCallback(
     (next: DayFocusMode) => {
       if (next === mode) return;
-      setOverride({ base: initialMode, value: next });
+      const seq = seqRef.current + 1;
+      seqRef.current = seq;
+      setOverride({ seq, base: initialMode, value: next, settled: false });
 
       startTransition(async () => {
         const res = await setTodayModeAction(next, today);
+        if (seq !== seqRef.current) return;
         if (!res.ok) {
-          setOverride(null);
+          setOverride((prev) => (prev?.seq === seq ? null : prev));
           emitLifeToast({
             message: res.error ?? 'Не вдалося перемкнути режим Life OS',
             tone: 'error',
           });
           return;
         }
+        setOverride((prev) => (prev?.seq === seq ? { ...prev, settled: true } : prev));
         emitLifeToast({
           message: `Режим OS: ${OS_MODE_META[next].label}`,
           tone: 'default',

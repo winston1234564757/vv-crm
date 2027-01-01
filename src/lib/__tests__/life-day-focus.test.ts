@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../tests/fixtures/life-os/day-focus.json';
 import {
+  fitsShopWindow,
   partitionTasksForMode,
   selectDayFocus,
   type DayFocusMode,
@@ -215,5 +216,59 @@ describe('selectDayFocus (unified day & next-action engine)', () => {
     expect(partitioned.visible.map((t) => t.id)).toEqual(['t-untagged', 't-home']);
     expect(partitioned.tucked.map((t) => t.id)).toEqual(['t-shop-area', 't-shop-proj']);
     expect(partitioned.tuckedLabel).toBe('Робоче · приховано у вихідний');
+  });
+
+  it('tucks tasks inheriting shop area via aim_id in rest mode (Review I4)', () => {
+    const aimAreaById = new Map<string, string | null>([['aim-shop', 'shop']]);
+    const tasks: DayFocusTask[] = [
+      { id: 't-aim-shop', title: 'Оновити прайс', area: null, project_id: null, aim_id: 'aim-shop' },
+      { id: 't-untagged', title: 'Прогулянка', area: null, project_id: null, aim_id: null },
+    ];
+    const partitioned = partitionTasksForMode({
+      tasks,
+      mode: 'rest',
+      today: '2027-01-01',
+      aimAreaById,
+    });
+    expect(partitioned.visible.map((t) => t.id)).toEqual(['t-untagged']);
+    expect(partitioned.tucked.map((t) => t.id)).toEqual(['t-aim-shop']);
+  });
+
+  it('keeps ACTIVE scheduled time-blocks visible in heavy_shift, shop, and deep modes (Review I5)', () => {
+    const nowMs = Date.parse('2027-01-01T10:30:00Z');
+    const tasks: DayFocusTask[] = [
+      {
+        id: 't-active',
+        title: 'Поточний 90-хв слот',
+        complexity_tier: 2,
+        estimated_minutes: 90,
+        priority: 1,
+        due_date: '2027-01-01',
+        scheduled_start: '2027-01-01T10:00:00Z',
+        scheduled_end: '2027-01-01T11:30:00Z',
+      },
+      {
+        id: 't-normal',
+        title: 'Звичайна 60-хв задача',
+        complexity_tier: 2,
+        estimated_minutes: 60,
+        priority: 1,
+        due_date: '2027-01-01',
+      },
+    ];
+
+    expect(
+      partitionTasksForMode({ tasks, mode: 'heavy_shift', today: '2027-01-01', nowMs }).visible.map((t) => t.id),
+    ).toEqual(['t-active']);
+    expect(
+      partitionTasksForMode({ tasks, mode: 'shop', today: '2027-01-01', nowMs }).visible.map((t) => t.id),
+    ).toEqual(['t-active']);
+  });
+
+  it('fitsShopWindow aligns quick tasks strictly to <=20m Tier 1 and excludes 45m interruptible tasks (Review I13)', () => {
+    expect(fitsShopWindow({ id: '1', title: 'Швидка 15хв', complexity_tier: 1, estimated_minutes: 15 }, 20)).toBe(true);
+    expect(
+      fitsShopWindow({ id: '2', title: 'Довга 45хв', complexity_tier: 2, estimated_minutes: 45, interruptible: true }, 20),
+    ).toBe(false);
   });
 });

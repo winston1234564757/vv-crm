@@ -9,7 +9,7 @@ import { requireLifePageUser } from '@/lib/life/auth';
 import { computeAimProgressMap } from '@/lib/life/domain/aims';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
 import type { UrgentPaymentAlert } from '@/lib/life/domain/day-focus';
-import { addDaysIso } from '@/lib/life/domain/recurrence';
+import { habitStreakWindowStart } from '@/lib/life/domain/habits-elastic';
 import {
   computeDebtsTodaySummary,
   computeHabitsTodaySummary,
@@ -54,7 +54,7 @@ export default async function LifeTodayPage() {
   const timezone = settings.timezone;
   const now = new Date();
   const today = dateInTimeZone(timezone, now);
-  const habitsFrom = addDaysIso(today, -59);
+  const habitsFrom = habitStreakWindowStart(today);
 
   const [
     allTasks,
@@ -184,6 +184,7 @@ export default async function LifeTodayPage() {
       rhythmBlocksTarget={weekRhythm.blocks}
       rhythmMinutes={weekRhythm.minutes}
       aims={aimsPreview}
+      aimAreaEntries={aimsData.aims.map((a) => [a.id, a.area ?? null] as const)}
       areaBadges={areaBadges}
       templates={templates}
     />

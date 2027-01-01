@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useState, useTransition, type CSSProperties, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -43,7 +43,7 @@ import {
   TIER_LABELS,
   type ComplexityTier,
 } from '@/lib/life/domain/hierarchy';
-import { formatMinor, parseMoneyToMinor } from '@/lib/life/domain/money';
+import { formatMinor, parseOptionalMoneyInput } from '@/lib/life/domain/money';
 import type { DayPlan } from '@/lib/life/services/plan';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 import {
@@ -370,21 +370,30 @@ export function PlansV2Workspace({
     return dreams.filter((d) => (d.horizon_years ?? 3) === target);
   }, [dreams, horizonFilter]);
 
+  const aimCostErrorId = useId();
+  const [aimCostError, setAimCostError] = useState<string | null>(null);
+
   function openAimDrawer(aim: LifeAimRow) {
     setFeedback(null);
+    setAimCostError(null);
     setDrawerAim(draftFromAim(aim, linksByAim.get(aim.id) ?? []));
   }
 
   function handleSaveDrawerAim() {
     if (!drawerAim) return;
     setFeedback(null);
+    const parsedCost = parseOptionalMoneyInput(drawerAim.estimated_cost_uah);
+    if (!parsedCost.ok) {
+      setAimCostError(parsedCost.error);
+      setFeedback({ tone: 'error', text: parsedCost.error });
+      return;
+    }
+    setAimCostError(null);
     const parsedTarget = drawerAim.target_value.trim() ? Number(drawerAim.target_value) : null;
     const parsedCurrent = drawerAim.current_value.trim() ? Number(drawerAim.current_value) : 0;
 
     startTransition(async () => {
-      const estimatedCostMinor = drawerAim.estimated_cost_uah.trim()
-        ? parseMoneyToMinor(drawerAim.estimated_cost_uah)
-        : null;
+      const estimatedCostMinor = parsedCost.minor;
       const res = await saveAimV2Action({
         id: drawerAim.id,
         isNew: drawerAim.isNew,
@@ -1886,12 +1895,22 @@ export function PlansV2Workspace({
                     <input
                       type="text"
                       value={drawerAim.estimated_cost_uah}
-                      onChange={(e) =>
-                        setDrawerAim({ ...drawerAim, estimated_cost_uah: e.target.value })
-                      }
+                      aria-invalid={aimCostError ? true : undefined}
+                      aria-describedby={aimCostError ? aimCostErrorId : undefined}
+                      onChange={(e) => {
+                        setDrawerAim({ ...drawerAim, estimated_cost_uah: e.target.value });
+                        if (aimCostError) setAimCostError(null);
+                      }}
                       placeholder="напр. 150000"
-                      className="min-h-9 w-full rounded-[10px] bg-white px-3 text-[13.5px] font-medium text-[#141518] tabular-nums"
+                      className={`min-h-9 w-full rounded-[10px] bg-white px-3 text-[13.5px] font-medium text-[#141518] tabular-nums ${
+                        aimCostError ? 'ring-2 ring-[var(--life-error)]' : ''
+                      }`}
                     />
+                    {aimCostError ? (
+                      <span id={aimCostErrorId} role="alert" className="block text-[11px] text-[var(--life-error)]">
+                        {aimCostError}
+                      </span>
+                    ) : null}
                   </label>
                 )}
               </div>

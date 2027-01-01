@@ -34,13 +34,33 @@ export const taskTemplateCreateSchema = z.object({
 
 export type TaskTemplateCreateInput = z.infer<typeof taskTemplateCreateSchema>;
 
-function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
+export function isMissingTaskTemplatesTableError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
   if (!error) return false;
-  return (
-    error.code === '42P01' ||
-    error.code === 'PGRST205' ||
-    /life_task_templates/i.test(error.message ?? '')
-  );
+  return error.code === '42P01' || error.code === 'PGRST205';
+}
+
+const isMissingTableError = isMissingTaskTemplatesTableError;
+
+async function assertOwnedProject(
+  supabase: LifeSupabase,
+  userId: string,
+  projectId: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from('life_projects')
+    .select('id')
+    .eq('id', projectId)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Обраний проєкт не знайдено', 400, {
+      project_id: 'Обраний проєкт не знайдено',
+    });
+  }
 }
 
 function normalizeTemplate(raw: Record<string, unknown>): LifeTaskTemplateRow {
@@ -100,6 +120,9 @@ export async function createTaskTemplate(
   rawInput: TaskTemplateCreateInput,
 ): Promise<LifeTaskTemplateRow> {
   const input = taskTemplateCreateSchema.parse(rawInput);
+  if (input.project_id) {
+    await assertOwnedProject(supabase, userId, input.project_id);
+  }
   const tier: ComplexityTier = input.complexity_tier ?? 1;
   const now = new Date().toISOString();
 

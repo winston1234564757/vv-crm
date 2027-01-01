@@ -1,7 +1,7 @@
 import { HabitsWorkspace } from '@/components/life/habits/HabitsWorkspace';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
-import { addDaysIso } from '@/lib/life/domain/recurrence';
+import { habitStreakWindowStart } from '@/lib/life/domain/habits-elastic';
 import { listAimsWithLinks } from '@/lib/life/services/aims';
 import { listHabitsWithLogs } from '@/lib/life/services/habits';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
@@ -17,7 +17,7 @@ export default async function HabitsPage({
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
   const today = dateInTimeZone(settings.timezone);
-  const historyFrom = addDaysIso(today, -84);
+  const historyFrom = habitStreakWindowStart(today);
 
   const [{ habits, logs }, aimsData] = await Promise.all([
     listHabitsWithLogs(supabase, user.id, historyFrom, today),

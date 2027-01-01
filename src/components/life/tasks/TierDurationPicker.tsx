@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useId, useState, type KeyboardEvent } from 'react';
 import { CheckCircle2, Mountain, Play, Target, Zap } from 'lucide-react';
 import {
   computeMonolithProgress,
@@ -72,6 +72,7 @@ export function TierDurationPicker({
 }) {
   const [customText, setCustomText] = useState('');
   const [customError, setCustomError] = useState(false);
+  const customErrorId = useId();
   const presets = TASK_TIER_PRESETS[tier];
 
   function applyCustom() {
@@ -190,6 +191,7 @@ export function TierDurationPicker({
             onKeyDown={handleCustomKeyDown}
             aria-label="Своя тривалість (наприклад 4г або 90хв)"
             aria-invalid={customError || undefined}
+            aria-describedby={customError ? customErrorId : undefined}
             placeholder={
               minutes && !presets.includes(minutes)
                 ? formatDurationUk(minutes)
@@ -205,6 +207,11 @@ export function TierDurationPicker({
           />
         </div>
       </div>
+      {customError ? (
+        <p id={customErrorId} role="alert" className="text-[11.5px] font-medium text-[var(--life-error)]">
+          Формат: 4г, 1.5 год, 1г 30хв, 90хв або число 1..1440 хв
+        </p>
+      ) : null}
     </div>
   );
 }

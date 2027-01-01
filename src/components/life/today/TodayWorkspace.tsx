@@ -43,17 +43,20 @@ import { QuickTransactionDrawer } from '@/components/life/finance/QuickTransacti
 import { TaskDetailDrawer } from '@/components/life/tasks/TaskDetailDrawer';
 import { ShopTemplatesStrip } from '@/components/life/tasks/TaskTemplatesPanel';
 import { formatTimeBlockRange } from '@/components/life/tasks/types';
-import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
+import { emitStartFocusTimer, emitStopFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
 import { AREA_BENTO_THEMES } from '@/lib/life/domain/aims';
 import {
+  fitsShopWindow,
   selectDayFocus,
   type DayFocusMode,
   type StuckOption,
   type UrgentPaymentAlert,
 } from '@/lib/life/domain/day-focus';
+import { resolveFocusTimerTarget } from '@/lib/life/domain/focus-timer';
+import { defaultTaskDraftForMode } from '@/lib/life/domain/hierarchy';
 import type { LifeAccountRow, LifeCategoryRow, LifeTransactionRow } from '@/lib/life/domain/finance';
 import { splitMinorParts } from '@/lib/life/domain/finance-view';
 import { formatMinor } from '@/lib/life/domain/money';
@@ -124,6 +127,7 @@ type Props = {
   rhythmBlocksTarget: number;
   rhythmMinutes: number;
   aims: TodayAimPreview[];
+  aimAreaEntries?: readonly (readonly [string, string | null])[];
   areaBadges: TodayAreaBadge[];
   templates?: LifeTaskTemplateRow[];
 };
@@ -254,6 +258,7 @@ export function TodayWorkspace({
   rhythmBlocksTarget,
   rhythmMinutes,
   aims,
+  aimAreaEntries = [],
   areaBadges,
   templates = [],
 }: Props) {
@@ -333,13 +338,12 @@ export function TodayWorkspace({
     () => openRootTasks.filter((t) => t.due_date === today),
     [openRootTasks, today],
   );
+  const aimAreaById = useMemo(
+    () => new Map<string, string | null>(aimAreaEntries),
+    [aimAreaEntries],
+  );
   const quickClientTasks = useMemo(
-    () =>
-      openRootTasks.filter(
-        (t) =>
-          t.interruptible ||
-          (typeof t.estimated_minutes === 'number' && t.estimated_minutes <= 10),
-      ),
+    () => openRootTasks.filter((t) => fitsShopWindow(t, 20)),
     [openRootTasks],
   );
   const noDateTasks = useMemo(
@@ -364,8 +368,9 @@ export function TodayWorkspace({
       availableMinutes: mode === 'shop' ? 20 : 45,
       urgentPayment,
       projectAreaById: new Map(projects.map((p) => [p.id, p.area ?? null])),
+      aimAreaById,
     });
-  }, [allTasks, projects, stoppedProjectIds, skipIds, initialTime, timezone, mode, showQuietQueue, urgentPayment]);
+  }, [allTasks, projects, stoppedProjectIds, skipIds, initialTime, timezone, mode, showQuietQueue, urgentPayment, aimAreaById]);
 
   const activeFocusTask = useMemo(() => {
     if (forcedFocusId) {
@@ -379,8 +384,14 @@ export function TodayWorkspace({
   const selectedTask = selectedTaskId ? taskMap.get(selectedTaskId) ?? null : null;
   const tomorrow = addDaysIso(today, 1);
 
-  function startCountdown(label: string, minutes: number, nowMs: number) {
+  function startCountdown(
+    label: string,
+    minutes: number,
+    nowMs: number,
+    overrideTarget?: { id: string; title: string } | null,
+  ) {
     const totalSec = minutes * 60;
+    const resolved = resolveFocusTimerTarget(label, activeFocusTask, overrideTarget);
     setTimer({
       label,
       totalSec,
@@ -388,10 +399,10 @@ export function TodayWorkspace({
       remaining: totalSec,
     });
     emitStartFocusTimer({
-      title: activeFocusTask?.title ?? label,
+      title: resolved.title,
       minutes,
       today,
-      taskId: activeFocusTask?.id ?? null,
+      taskId: resolved.taskId,
     });
   }
 
@@ -414,11 +425,15 @@ export function TodayWorkspace({
       return;
     }
     if (opt.kind === 'quick_alt_10m' && opt.taskId) {
+      const target = taskMap.get(opt.taskId);
       setForcedFocusId(opt.taskId);
-      startCountdown('Швидка дія · 10 хв', opt.minutes, nowMs);
+      startCountdown('Швидка дія · 10 хв', opt.minutes, nowMs, {
+        id: opt.taskId,
+        title: target?.title ?? opt.label,
+      });
       return;
     }
-    startCountdown('Свідома пауза · 15 хв', opt.minutes, nowMs);
+    startCountdown('Свідома пауза · 15 хв', opt.minutes, nowMs, null);
   }
 
   function handleCompleteTask(task: LifeTaskRow) {
@@ -452,12 +467,17 @@ export function TodayWorkspace({
     const clean = draftTitle.trim();
     if (!clean || busy) return;
     setFeedback(null);
+    const modeDraft = defaultTaskDraftForMode(mode);
+    const complexityTier = draftQuick ? 1 : modeDraft.complexity_tier;
+    const interruptible = draftQuick ? true : modeDraft.interruptible;
+    const estimatedMinutes = draftQuick ? 10 : modeDraft.estimated_minutes;
     startTransition(async () => {
       const res = await quickCreateTaskInlineAction({
         title: clean,
         dueDate: draftDue,
-        interruptible: draftQuick,
-        estimatedMinutes: draftQuick ? 10 : null,
+        complexityTier,
+        interruptible,
+        estimatedMinutes,
       });
       if (res.ok) {
         setDraftTitle('');
@@ -836,7 +856,10 @@ export function TodayWorkspace({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setTimer(null)}
+                  onClick={() => {
+                    setTimer(null);
+                    emitStopFocusTimer();
+                  }}
                   className="inline-flex min-h-8 items-center gap-1 rounded-full bg-white/18 px-3 text-[12px] font-medium text-white hover:bg-white/25"
                 >
                   <Square className="h-3 w-3" aria-hidden="true" />
@@ -1304,7 +1327,7 @@ export function TodayWorkspace({
                 }`}
               >
                 <Zap className="h-3 w-3" aria-hidden="true" />
-                ≤10 хв між клієнтами
+                ≤20 хв між клієнтами
               </button>
             </div>
           </div>

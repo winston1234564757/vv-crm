@@ -30,7 +30,7 @@ import {
 import { useLifeMode } from '@/components/life/LifeModeContext';
 import { DrawerSheet } from '@/components/life/ui/DrawerSheet';
 import { EmptyState } from '@/components/life/ui/EmptyState';
-import { emitStartFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
+import { emitStartFocusTimer, emitStopFocusTimer } from '@/components/life/ui/GlobalFocusTimer';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import { SegmentedControl } from '@/components/life/ui/SegmentedControl';
 import ui from '@/components/life/ui/ui.module.css';
@@ -72,6 +72,7 @@ type Props = {
   tasks: LifeTaskRow[];
   collections?: SmartTaskCollection[];
   templates?: LifeTaskTemplateRow[];
+  aimAreaEntries?: readonly (readonly [string, string | null])[];
   timezone: string;
   today: string;
   projectId?: string;
@@ -108,6 +109,7 @@ export function TaskBrowser({
   projects,
   collections = [...BUILTIN_SMART_COLLECTIONS],
   templates = [],
+  aimAreaEntries = [],
   timezone,
   today,
   projectId,
@@ -244,6 +246,11 @@ export function TaskBrowser({
     });
   }, [tasks, activeCollection, collectionKey, today, projectFilter, query, projectById]);
 
+  const aimAreaById = useMemo(
+    () => new Map<string, string | null>(aimAreaEntries),
+    [aimAreaEntries],
+  );
+
   const modePartition = useMemo(() => {
     if (collectionKey !== 'all') {
       return { visible: visibleTasks, tucked: [] as LifeTaskRow[], tuckedLabel: null as string | null };
@@ -252,9 +259,11 @@ export function TaskBrowser({
       tasks: visibleTasks,
       mode: osMode,
       today,
+      nowMs: initialTime,
       projectAreaById,
+      aimAreaById,
     });
-  }, [visibleTasks, collectionKey, osMode, today, projectAreaById]);
+  }, [visibleTasks, collectionKey, osMode, today, initialTime, projectAreaById, aimAreaById]);
 
   const listGroups = useMemo(() => {
     if (collectionKey === 'done') {
@@ -311,8 +320,9 @@ export function TaskBrowser({
       mode: effectiveFocusMode,
       availableMinutes: effectiveFocusMode === 'shop' ? 20 : 60,
       projectAreaById,
+      aimAreaById,
     });
-  }, [tasks, focusSkipIds, snapshot, initialTime, timezone, projects, collectionKey, osMode, projectAreaById]);
+  }, [tasks, focusSkipIds, snapshot, initialTime, timezone, projects, collectionKey, osMode, projectAreaById, aimAreaById]);
 
   const focusPrimaryTask = focusResult.primary
     ? taskById.get(focusResult.primary.task.id) ?? null
@@ -361,12 +371,20 @@ export function TaskBrowser({
         setFeedback({ tone: 'error', text: res.error ?? 'Не вдалося додати час.' });
         return;
       }
+      const applied = res.appliedDelta ?? deltaMinutes;
+      if (applied === 0) {
+        emitLifeToast({
+          message: 'Досягнуто ліміт обліку часу задачі (168 год)',
+          tone: 'default',
+        });
+        return;
+      }
       emitLifeToast({
-        message: `+${formatDurationUk(deltaMinutes)} у «${task.title}»`,
+        message: `+${formatDurationUk(applied)} у «${task.title}»`,
         tone: 'ok',
         undoLabel: 'Скасувати',
         onUndo: async () => {
-          await logTaskMinutesAction(task.id, -deltaMinutes);
+          await logTaskMinutesAction(task.id, -applied);
         },
       });
     });
@@ -1330,6 +1348,7 @@ export function TaskBrowser({
                       onClick={() => {
                         setFocusTimerEnd(null);
                         setFocusRemaining(0);
+                        emitStopFocusTimer();
                       }}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/20 px-3.5 text-[13px] font-medium text-white"
                     >

@@ -226,36 +226,49 @@ export async function createAim(
   const preset = getDreamGradientPreset(input.cover_preset, area);
   const now = new Date().toISOString();
 
-  const { data, error } = await supabase
+  const basePayload = {
+    id: input.id ?? crypto.randomUUID(),
+    user_id: userId,
+    kind: input.kind,
+    parent_id: input.parent_id ?? null,
+    title: input.title,
+    description: input.description ?? '',
+    motivation: input.motivation ?? '',
+    area,
+    horizon_years: input.horizon_years ?? null,
+    cover_preset: preset.id,
+    cover_url: input.cover_url ?? null,
+    target_date: input.target_date ?? null,
+    target_value: input.target_value ?? null,
+    current_value: input.current_value ?? 0,
+    unit: input.unit ?? '',
+    estimated_cost_minor: input.estimated_cost_minor ?? null,
+    sinking_fund_id: input.sinking_fund_id ?? null,
+    sort_order: input.sort_order ?? 0,
+    created_at: now,
+    updated_at: now,
+  };
+  const v2Payload = {
+    ...basePayload,
+    complexity_tier: input.complexity_tier ?? 2,
+    sprint_weeks: input.sprint_weeks ?? (input.kind === 'goal' ? 12 : null),
+    obstacle: input.obstacle ?? '',
+    if_then_plan: input.if_then_plan ?? '',
+  };
+
+  const v2Res = await supabase
     .from('life_aims')
-    .insert({
-      id: input.id ?? crypto.randomUUID(),
-      user_id: userId,
-      kind: input.kind,
-      parent_id: input.parent_id ?? null,
-      title: input.title,
-      description: input.description ?? '',
-      motivation: input.motivation ?? '',
-      area,
-      horizon_years: input.horizon_years ?? null,
-      complexity_tier: input.complexity_tier ?? 2,
-      sprint_weeks: input.sprint_weeks ?? (input.kind === 'goal' ? 12 : null),
-      obstacle: input.obstacle ?? '',
-      if_then_plan: input.if_then_plan ?? '',
-      cover_preset: preset.id,
-      cover_url: input.cover_url ?? null,
-      target_date: input.target_date ?? null,
-      target_value: input.target_value ?? null,
-      current_value: input.current_value ?? 0,
-      unit: input.unit ?? '',
-      estimated_cost_minor: input.estimated_cost_minor ?? null,
-      sinking_fund_id: input.sinking_fund_id ?? null,
-      sort_order: input.sort_order ?? 0,
-      created_at: now,
-      updated_at: now,
-    })
+    .insert(v2Payload)
     .select(AIM_COLUMNS)
     .single();
+  const res = isMissingColumnError(v2Res.error)
+    ? await supabase
+        .from('life_aims')
+        .insert(basePayload)
+        .select(AIM_LEGACY_COLUMNS)
+        .single()
+    : v2Res;
+  const { data, error } = res;
 
   if (isMissingTableError(error)) {
     throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію Life OS V2 для таблиці цілей', 503);
@@ -272,38 +285,51 @@ export async function updateAim(
 ): Promise<LifeAimRow> {
   const input = aimUpdateSchema.parse(raw);
   const now = new Date().toISOString();
-  const patch: Record<string, unknown> = { updated_at: now };
+  const legacyPatch: Record<string, unknown> = { updated_at: now };
 
-  if (input.parent_id !== undefined) patch.parent_id = input.parent_id;
-  if (input.title !== undefined) patch.title = input.title;
-  if (input.description !== undefined) patch.description = input.description;
-  if (input.motivation !== undefined) patch.motivation = input.motivation;
-  if (input.area !== undefined) patch.area = input.area;
-  if (input.horizon_years !== undefined) patch.horizon_years = input.horizon_years;
-  if (input.complexity_tier !== undefined) patch.complexity_tier = input.complexity_tier;
-  if (input.sprint_weeks !== undefined) patch.sprint_weeks = input.sprint_weeks;
-  if (input.obstacle !== undefined) patch.obstacle = input.obstacle;
-  if (input.if_then_plan !== undefined) patch.if_then_plan = input.if_then_plan;
-  if (input.cover_preset !== undefined) patch.cover_preset = input.cover_preset;
-  if (input.cover_url !== undefined) patch.cover_url = input.cover_url;
-  if (input.target_date !== undefined) patch.target_date = input.target_date;
-  if (input.target_value !== undefined) patch.target_value = input.target_value;
-  if (input.current_value !== undefined) patch.current_value = input.current_value;
-  if (input.unit !== undefined) patch.unit = input.unit;
-  if (input.estimated_cost_minor !== undefined) patch.estimated_cost_minor = input.estimated_cost_minor;
-  if (input.sinking_fund_id !== undefined) patch.sinking_fund_id = input.sinking_fund_id;
-  if (input.sort_order !== undefined) patch.sort_order = input.sort_order;
-  if (input.done !== undefined) patch.done_at = input.done ? now : null;
-  if (input.archived !== undefined) patch.archived_at = input.archived ? now : null;
+  if (input.parent_id !== undefined) legacyPatch.parent_id = input.parent_id;
+  if (input.title !== undefined) legacyPatch.title = input.title;
+  if (input.description !== undefined) legacyPatch.description = input.description;
+  if (input.motivation !== undefined) legacyPatch.motivation = input.motivation;
+  if (input.area !== undefined) legacyPatch.area = input.area;
+  if (input.horizon_years !== undefined) legacyPatch.horizon_years = input.horizon_years;
+  if (input.cover_preset !== undefined) legacyPatch.cover_preset = input.cover_preset;
+  if (input.cover_url !== undefined) legacyPatch.cover_url = input.cover_url;
+  if (input.target_date !== undefined) legacyPatch.target_date = input.target_date;
+  if (input.target_value !== undefined) legacyPatch.target_value = input.target_value;
+  if (input.current_value !== undefined) legacyPatch.current_value = input.current_value;
+  if (input.unit !== undefined) legacyPatch.unit = input.unit;
+  if (input.estimated_cost_minor !== undefined) legacyPatch.estimated_cost_minor = input.estimated_cost_minor;
+  if (input.sinking_fund_id !== undefined) legacyPatch.sinking_fund_id = input.sinking_fund_id;
+  if (input.sort_order !== undefined) legacyPatch.sort_order = input.sort_order;
+  if (input.done !== undefined) legacyPatch.done_at = input.done ? now : null;
+  if (input.archived !== undefined) legacyPatch.archived_at = input.archived ? now : null;
 
-  const { data, error } = await supabase
+  const v2Patch: Record<string, unknown> = { ...legacyPatch };
+  if (input.complexity_tier !== undefined) v2Patch.complexity_tier = input.complexity_tier;
+  if (input.sprint_weeks !== undefined) v2Patch.sprint_weeks = input.sprint_weeks;
+  if (input.obstacle !== undefined) v2Patch.obstacle = input.obstacle;
+  if (input.if_then_plan !== undefined) v2Patch.if_then_plan = input.if_then_plan;
+
+  const v2Res = await supabase
     .from('life_aims')
-    .update(patch)
+    .update(v2Patch)
     .eq('id', id)
     .eq('user_id', userId)
     .is('deleted_at', null)
     .select(AIM_COLUMNS)
     .maybeSingle();
+  const res = isMissingColumnError(v2Res.error)
+    ? await supabase
+        .from('life_aims')
+        .update(legacyPatch)
+        .eq('id', id)
+        .eq('user_id', userId)
+        .is('deleted_at', null)
+        .select(AIM_LEGACY_COLUMNS)
+        .maybeSingle()
+    : v2Res;
+  const { data, error } = res;
 
   if (isMissingTableError(error)) {
     throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію Life OS V2 для таблиці цілей', 503);

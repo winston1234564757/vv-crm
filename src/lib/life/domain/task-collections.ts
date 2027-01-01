@@ -35,7 +35,7 @@ export const BUILTIN_SMART_COLLECTIONS: readonly SmartTaskCollection[] = [
     builtin: true,
     filters: {
       status: 'todo',
-      maxMinutes: 10,
+      maxMinutes: 20,
       interruptible: true,
       readyOnly: true,
     },

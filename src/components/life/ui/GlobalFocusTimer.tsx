@@ -2,7 +2,10 @@
 
 import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
 import { CheckCircle2, Pause, Play, Timer, X } from 'lucide-react';
-import { logWeeklyRhythmBlockAction } from '@/app/life/(app)/actions';
+import {
+  logWeeklyRhythmBlockAction,
+  undoWeeklyRhythmBlockAction,
+} from '@/app/life/(app)/actions';
 import { logTaskMinutesAction } from '@/app/life/(app)/tasks/actions';
 import { computeElapsedTimerMinutes } from '@/lib/life/domain/focus-timer';
 import { formatDurationUk } from '@/lib/life/domain/hierarchy';
@@ -51,6 +54,11 @@ export function emitStartFocusTimer(input: {
     status: 'running',
   };
   persistTimer(next);
+}
+
+export function emitStopFocusTimer(): void {
+  if (typeof window === 'undefined') return;
+  persistTimer(null);
 }
 
 function subscribeTimer(listener: () => void) {
@@ -168,15 +176,35 @@ export function GlobalFocusTimer() {
           });
           return;
         }
+        const applied = taskRes.appliedDelta ?? minutesToLog;
+        let blockCredited = false;
+        let blockFailed = false;
         if (alsoBlock) {
-          await logWeeklyRhythmBlockAction(targetDay);
+          const blockRes = await logWeeklyRhythmBlockAction(targetDay);
+          blockCredited = blockRes.ok;
+          blockFailed = !blockRes.ok;
+        }
+        if (applied === 0) {
+          emitLifeToast({
+            message: blockCredited
+              ? 'Досягнуто ліміт 168 год у задачі; блок ритму зараховано'
+              : 'Досягнуто максимум обліку часу задачі (168 год)',
+            tone: blockFailed ? 'error' : 'default',
+          });
+          closeTimer();
+          return;
         }
         emitLifeToast({
-          message: `Додано +${formatDurationUk(minutesToLog)} у задачу`,
-          tone: 'ok',
+          message: blockFailed
+            ? `Додано +${formatDurationUk(applied)} у задачу, але блок ритму не збережено`
+            : `Додано +${formatDurationUk(applied)} у задачу`,
+          tone: blockFailed ? 'default' : 'ok',
           undoLabel: 'Скасувати',
           onUndo: async () => {
-            await logTaskMinutesAction(targetTaskId, -minutesToLog);
+            await logTaskMinutesAction(targetTaskId, -applied);
+            if (blockCredited) {
+              await undoWeeklyRhythmBlockAction(targetDay);
+            }
           },
         });
         closeTimer();
@@ -185,7 +213,14 @@ export function GlobalFocusTimer() {
 
       const res = await logWeeklyRhythmBlockAction(targetDay);
       if (res.ok) {
-        emitLifeToast({ message: 'Блок фокусу зараховано в ритм тижня', tone: 'ok' });
+        emitLifeToast({
+          message: 'Блок фокусу зараховано в ритм тижня',
+          tone: 'ok',
+          undoLabel: 'Скасувати',
+          onUndo: async () => {
+            await undoWeeklyRhythmBlockAction(targetDay);
+          },
+        });
         closeTimer();
       } else {
         emitLifeToast({ message: res.error ?? 'Не вдалося зарахувати блок', tone: 'error' });

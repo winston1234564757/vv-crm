@@ -2,7 +2,7 @@ import { requireLifePageUser } from '@/lib/life/auth';
 import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { computeAimHabitBadges, type AimHabitBadge } from '@/lib/life/domain/aims';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
-import { addDaysIso } from '@/lib/life/domain/recurrence';
+import { habitStreakWindowStart } from '@/lib/life/domain/habits-elastic';
 import { loadPlan } from '@/lib/life/services/plan';
 import { listProjects } from '@/lib/life/services/projects';
 import { listTasks } from '@/lib/life/services/tasks';
@@ -16,7 +16,7 @@ export default async function PlansPage() {
     settings: { timezone },
   } = await getOrCreateSettings(supabase, user.id);
   const date = dateInTimeZone(timezone);
-  const habitsFrom = addDaysIso(date, -59);
+  const habitsFrom = habitStreakWindowStart(date);
 
   const [day, aimsData, projects, tasks, habitsData] = await Promise.all([
     loadPlan(supabase, user.id, date, timezone),

@@ -37,7 +37,7 @@ const makeTask = (overrides: Partial<LifeTaskRow>): LifeTaskRow => ({
 });
 
 describe('smart task collections (Q&A 28.6 acceptance criteria)', () => {
-  it('enforces "Між клієнтами": <=10 min, interruptible, not waiting, not blocked, null duration excluded', () => {
+  it('enforces "Між клієнтами": <=20 min, interruptible, not waiting, not blocked, null duration excluded (Review I13)', () => {
     const betweenClients = BUILTIN_SMART_COLLECTIONS.find((c) => c.id === 'between-clients');
     expect(betweenClients).toBeDefined();
 
@@ -45,7 +45,8 @@ describe('smart task collections (Q&A 28.6 acceptance criteria)', () => {
     const tasks: LifeTaskRow[] = [
       blocker,
       makeTask({ id: 'ok-10', title: 'Оновити цінник', estimated_minutes: 10, interruptible: true }),
-      makeTask({ id: 'too-long-11', title: 'Ревізія кабелів', estimated_minutes: 11, interruptible: true }),
+      makeTask({ id: 'ok-20', title: 'Ревізія кабелів', estimated_minutes: 20, interruptible: true }),
+      makeTask({ id: 'too-long-25', title: 'Велике замовлення', estimated_minutes: 25, interruptible: true }),
       makeTask({ id: 'no-estimate', title: 'Без оцінки часу', estimated_minutes: null, interruptible: true }),
       makeTask({ id: 'not-interruptible', title: 'Пайка шлейфа', estimated_minutes: 10, interruptible: false }),
       makeTask({ id: 'waiting', title: 'Чекаю накладну', estimated_minutes: 5, interruptible: true, waiting_on: 'Постачальник' }),
@@ -53,7 +54,7 @@ describe('smart task collections (Q&A 28.6 acceptance criteria)', () => {
     ];
 
     const matched = filterTasksByCollection(tasks, betweenClients!.filters, { today: '2027-01-01' });
-    expect(matched.map((t) => t.id)).toEqual(['ok-10']);
+    expect(matched.map((t) => t.id)).toEqual(['ok-10', 'ok-20']);
   });
 
   it('supports custom filters by area, energy level, waiting status, and priority', () => {

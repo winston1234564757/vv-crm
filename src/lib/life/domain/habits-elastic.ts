@@ -73,16 +73,18 @@ export function isoWeekMonday(isoDate: string): string {
   return addDaysIso(isoDate, offsetToMonday);
 }
 
-export function computeHabitStreak(
-  habit: { weekly_target?: number | null; target_value?: number | null },
-  logs: readonly { logged_on: string; tier_level?: number | null; value?: number | null }[],
-  today: string,
-): {
+export type HabitStreakResult = {
   count: number;
   unit: 'days' | 'weeks';
   currentWeekDone: number;
   weeklyTarget: number;
-} {
+};
+
+export function computeHabitStreak(
+  habit: { weekly_target?: number | null; target_value?: number | null },
+  logs: readonly { logged_on: string; tier_level?: number | null; value?: number | null }[],
+  today: string,
+): HabitStreakResult {
   const rawTarget =
     typeof habit.weekly_target === 'number' && habit.weekly_target >= 1 && habit.weekly_target <= 7
       ? Math.round(habit.weekly_target)
@@ -178,4 +180,64 @@ export function computeLimitSavingsMinor(
     totalMinor += Math.round(avoided * unitCost);
   }
   return totalMinor;
+}
+
+/**
+ * Shared habit log lookback start date aligned to ISO Monday (~26 full weeks back).
+ * Reused across /life, /life/habits, /life/plans, /life/progress & /life/analytics
+ * so streak counts never diverge or break mid-ISO-week across routes.
+ */
+export function habitStreakWindowStart(today: string): string {
+  return isoWeekMonday(addDaysIso(today, -182));
+}
+
+/** Selects the longest active streak normalizing weeks (count * 7) against daily counts. */
+export function selectBestHabitStreak(streaks: readonly HabitStreakResult[]): HabitStreakResult {
+  const empty: HabitStreakResult = {
+    count: 0,
+    unit: 'days',
+    currentWeekDone: 0,
+    weeklyTarget: 7,
+  };
+  let best = empty;
+  let bestDays = 0;
+  for (const item of streaks) {
+    const days = item.unit === 'weeks' ? item.count * 7 : item.count;
+    if (days > bestDays) {
+      best = item;
+      bestDays = days;
+    }
+  }
+  return best;
+}
+
+function normalizeAreaAlias(area: string | null | undefined): string {
+  const raw = (area ?? 'personal').trim().toLowerCase();
+  if (raw === 'money' || raw === 'finance') return 'finance';
+  return raw || 'personal';
+}
+
+/** Counts completed V2 habit logs in the current ISO week for a given life area (normalizing money/finance). */
+export function countCompletedHabitsForWeekByArea(
+  habits: readonly { id: string; area?: string | null }[],
+  logs: readonly { habit_id: string; logged_on: string; tier_level?: number | null; value?: number | null }[],
+  today: string,
+  targetArea: string,
+): number {
+  const target = normalizeAreaAlias(targetArea);
+  const matchingIds = new Set(
+    habits.filter((h) => normalizeAreaAlias(h.area) === target).map((h) => h.id),
+  );
+  if (matchingIds.size === 0) return 0;
+
+  const weekStart = isoWeekMonday(today);
+  const weekEnd = addDaysIso(weekStart, 6);
+  const uniqueHabitDays = new Set<string>();
+  for (const log of logs) {
+    if (!matchingIds.has(log.habit_id)) continue;
+    if (log.logged_on < weekStart || log.logged_on > weekEnd) continue;
+    if (!isHabitLogCompleted(log)) continue;
+    uniqueHabitDays.add(`${log.habit_id}:${log.logged_on}`);
+  }
+  return uniqueHabitDays.size;
 }

@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { LifeApiError } from '@/lib/life/api/response';
-import { clampLoggedMinutes } from '@/lib/life/domain/focus-timer';
+import { clampLoggedMinutes, computeAppliedMinutesDelta } from '@/lib/life/domain/focus-timer';
 import { inferTaskTier } from '@/lib/life/domain/hierarchy';
 import type { RecurrenceRule } from '@/lib/life/domain/recurrence';
 import {
@@ -260,6 +260,9 @@ export async function createTask(
   if (input.depends_on_task_id) {
     await assertValidDependency(supabase, userId, input.depends_on_task_id, input.id);
   }
+  if (parentTaskId === null && input.aim_id) {
+    await assertOwnedAim(supabase, userId, input.aim_id);
+  }
 
   const now = new Date().toISOString();
   const baseRow = {
@@ -423,6 +426,19 @@ export async function updateTask(
       ? patch.parent_task_id !== null
       : existing.parent_task_id !== null;
 
+  if (remainsSubtask) {
+    if (has('aim_id') && input.aim_id !== null) {
+      throw new LifeApiError('VALIDATION_ERROR', 'Підзадача не може напряму привʼязуватись до цілі', 400, {
+        aim_id: 'Привʼяжи до цілі головну задачу, а не підзадачу',
+      });
+    }
+    if (patch.parent_task_id !== undefined && patch.parent_task_id !== null && existing.aim_id) {
+      v2Patch.aim_id = null;
+    }
+  } else if (has('aim_id') && input.aim_id !== null && input.aim_id !== undefined) {
+    await assertOwnedAim(supabase, userId, input.aim_id);
+  }
+
   if (hasProject && !projectOverriddenByParent && remainsSubtask) {
     const requestedProject = input.project_id ?? null;
     if (requestedProject !== existing.project_id) {
@@ -536,37 +552,32 @@ export async function updateTask(
     if (duplicateError) throw duplicateError;
 
     if (!duplicate) {
-      const { data: nextData, error: nextError } = await supabase
+      const nextPayload = buildNextRecurringTaskRow({
+        updated,
+        userId,
+        nextDue,
+        effectiveRule,
+        effectiveSeries,
+        effectiveAnchor,
+        now,
+      });
+      const v2NextRes = await supabase
         .from('life_tasks')
-        .insert({
-          id: crypto.randomUUID(),
-          user_id: userId,
-          project_id: updated.project_id,
-          parent_task_id: updated.parent_task_id,
-          title: updated.title,
-          notes: updated.notes,
-          status: 'todo',
-          priority: updated.priority,
-          due_date: nextDue,
-          remind_at: null,
-          scheduled_start: null,
-          scheduled_end: null,
-          recurrence_rule: effectiveRule,
-          recurrence_series_id: effectiveSeries,
-          recurrence_anchor_date: effectiveAnchor,
-          completed_at: null,
-          sort_order: updated.sort_order,
-          created_at: now,
-          updated_at: now,
-          deleted_at: null,
-        })
-        .select(TASK_COLUMNS)
+        .insert(nextPayload.v2Row)
+        .select(TASK_V2_COLUMNS)
         .single();
+      const { data: nextData, error: nextError } = isMissingColumnError(v2NextRes.error)
+        ? await supabase
+            .from('life_tasks')
+            .insert(nextPayload.baseRow)
+            .select(TASK_COLUMNS)
+            .single()
+        : v2NextRes;
 
       if (nextError) {
         if (nextError.code !== '23505') throw nextError;
       } else {
-        nextTask = nextData as LifeTaskRow;
+        nextTask = nextData as unknown as LifeTaskRow;
       }
     }
   }
@@ -574,29 +585,106 @@ export async function updateTask(
   return { task: updated, next_task: nextTask };
 }
 
+async function assertOwnedAim(
+  supabase: LifeSupabase,
+  userId: string,
+  aimId: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from('life_aims')
+    .select('id')
+    .eq('id', aimId)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (error?.code === '42P01' || error?.code === 'PGRST205') return;
+  if (error) throw error;
+  if (!data) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Обрану ціль не знайдено', 400, {
+      aim_id: 'Обрану ціль не знайдено',
+    });
+  }
+}
+
+export function buildNextRecurringTaskRow(input: {
+  updated: LifeTaskRow;
+  userId: string;
+  nextDue: string;
+  effectiveRule: RecurrenceRule;
+  effectiveSeries: string;
+  effectiveAnchor: string;
+  now: string;
+}) {
+  const { updated, userId, nextDue, effectiveRule, effectiveSeries, effectiveAnchor, now } = input;
+  const baseRow = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    project_id: updated.project_id,
+    parent_task_id: updated.parent_task_id,
+    title: updated.title,
+    notes: updated.notes,
+    status: 'todo' as const,
+    priority: updated.priority,
+    due_date: nextDue,
+    remind_at: null,
+    scheduled_start: null,
+    scheduled_end: null,
+    recurrence_rule: effectiveRule,
+    recurrence_series_id: effectiveSeries,
+    recurrence_anchor_date: effectiveAnchor,
+    completed_at: null,
+    sort_order: updated.sort_order,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+  };
+  const v2Row = {
+    ...baseRow,
+    estimated_minutes: updated.estimated_minutes ?? null,
+    interruptible: updated.interruptible ?? false,
+    area: updated.area ?? null,
+    energy_level: updated.energy_level ?? null,
+    waiting_on: null,
+    depends_on_task_id: null,
+    complexity_tier: updated.complexity_tier ?? 2,
+    logged_minutes: 0,
+    aim_id: updated.parent_task_id === null ? (updated.aim_id ?? null) : null,
+  };
+  return { baseRow, v2Row };
+}
+
 export async function logTaskMinutes(
   supabase: LifeSupabase,
   userId: string,
   id: string,
   deltaMinutes: number,
-): Promise<LifeTaskRow> {
-  const existing = await getOwnedTask(supabase, userId, id);
-  const nextLogged = clampLoggedMinutes(existing.logged_minutes ?? 0, deltaMinutes);
-  const now = new Date().toISOString();
-
-  const { data, error } = await supabase
-    .from('life_tasks')
-    .update({ logged_minutes: nextLogged, updated_at: now })
-    .eq('id', id)
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .select(TASK_V2_COLUMNS)
-    .single();
-  if (isMissingColumnError(error)) {
-    throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію трекінгу часу задач', 503);
+): Promise<{ task: LifeTaskRow; appliedDelta: number }> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const existing = await getOwnedTask(supabase, userId, id);
+    const prevLogged = existing.logged_minutes ?? 0;
+    const { nextLogged, appliedDelta } = computeAppliedMinutesDelta(prevLogged, deltaMinutes);
+    if (appliedDelta === 0) {
+      return { task: existing, appliedDelta: 0 };
+    }
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('life_tasks')
+      .update({ logged_minutes: nextLogged, updated_at: now })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .eq('logged_minutes', prevLogged)
+      .is('deleted_at', null)
+      .select(TASK_V2_COLUMNS)
+      .maybeSingle();
+    if (isMissingColumnError(error)) {
+      throw new LifeApiError('MIGRATION_REQUIRED', 'Потрібно застосувати міграцію трекінгу часу задач', 503);
+    }
+    if (error) throw error;
+    if (data) {
+      return { task: data as unknown as LifeTaskRow, appliedDelta };
+    }
   }
-  if (error) throw error;
-  return data as unknown as LifeTaskRow;
+  throw new LifeApiError('CONFLICT', 'Час задачі щойно оновився в іншій вкладці. Спробуй ще раз.', 409);
 }
 
 export async function deleteTask(supabase: LifeSupabase, userId: string, id: string): Promise<void> {

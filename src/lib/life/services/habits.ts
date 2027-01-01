@@ -230,12 +230,36 @@ export async function listHabitsWithLogs(
   };
 }
 
+async function assertOwnedAim(
+  supabase: LifeSupabase,
+  userId: string,
+  aimId: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from('life_aims')
+    .select('id')
+    .eq('id', aimId)
+    .eq('user_id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (isMissingTableError(error)) return;
+  if (error) throw error;
+  if (!data) {
+    throw new LifeApiError('VALIDATION_ERROR', 'Обрану ціль не знайдено', 400, {
+      linked_aim_id: 'Обрану ціль не знайдено',
+    });
+  }
+}
+
 export async function createHabit(
   supabase: LifeSupabase,
   userId: string,
   raw: unknown,
 ): Promise<LifeHabitRow> {
   const input = habitCreateSchema.parse(raw);
+  if (input.linked_aim_id) {
+    await assertOwnedAim(supabase, userId, input.linked_aim_id);
+  }
   const now = new Date().toISOString();
   const weeklyTarget =
     input.weekly_target ??
@@ -321,7 +345,12 @@ export async function updateHabit(
   if (input.plus_value !== undefined) patch.plus_value = input.plus_value;
   if (input.elite_value !== undefined) patch.elite_value = input.elite_value;
   if (input.steps !== undefined) patch.steps = input.steps;
-  if (input.linked_aim_id !== undefined) patch.linked_aim_id = input.linked_aim_id;
+  if (input.linked_aim_id !== undefined) {
+    if (input.linked_aim_id !== null) {
+      await assertOwnedAim(supabase, userId, input.linked_aim_id);
+    }
+    patch.linked_aim_id = input.linked_aim_id;
+  }
   if (input.sort_order !== undefined) patch.sort_order = input.sort_order;
 
   const { data, error } = await supabase

@@ -7,6 +7,7 @@ import { getOrCreateSettings } from '@/lib/life/services/settings';
 import { listTasks } from '@/lib/life/services/tasks';
 import { listTaskCollections } from '@/lib/life/services/task-collections';
 import { listTaskTemplates } from '@/lib/life/services/task-templates';
+import { listAimsWithLinks } from '@/lib/life/services/aims';
 import { planSnapshot } from '@/lib/life/services/plan';
 
 export const dynamic = 'force-dynamic';
@@ -39,12 +40,13 @@ export default async function LifeTasksPage({
   const { user, supabase } = await requireLifePageUser();
   const { settings } = await getOrCreateSettings(supabase, user.id);
 
-  const [projects, tasks, collections, templates, snapshot] = await Promise.all([
+  const [projects, tasks, collections, templates, snapshot, aimsData] = await Promise.all([
     listProjects(supabase, user.id),
     listTasks(supabase, user.id),
     listTaskCollections(supabase, user.id),
     listTaskTemplates(supabase, user.id),
     planSnapshot(supabase, user.id).catch(() => null),
+    listAimsWithLinks(supabase, user.id).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
   ]);
 
   const timezone = settings.timezone;
@@ -58,6 +60,7 @@ export default async function LifeTasksPage({
       tasks={tasks}
       collections={collections}
       templates={templates}
+      aimAreaEntries={aimsData.aims.map((a) => [a.id, a.area ?? null] as const)}
       today={today}
       timezone={timezone}
       snapshot={snapshot}

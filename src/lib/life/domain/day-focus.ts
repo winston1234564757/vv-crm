@@ -156,7 +156,7 @@ function isBlockedOrWaiting(task: DayFocusTask, allById: ReadonlyMap<string, Day
   return false;
 }
 
-function fitsShopWindow(task: DayFocusTask, availableMinutes: number): boolean {
+export function fitsShopWindow(task: DayFocusTask, availableMinutes: number): boolean {
   const tier = inferTaskTier(task);
   const mins = task.estimated_minutes;
   if (tier === 1) {
@@ -169,6 +169,13 @@ function fitsShopWindow(task: DayFocusTask, availableMinutes: number): boolean {
     mins > 0 &&
     mins <= availableMinutes
   );
+}
+
+function isTaskActiveBlockAt(task: DayFocusTask, nowMs: number | undefined): boolean {
+  if (nowMs === undefined || !task.scheduled_start || !task.scheduled_end) return false;
+  const startMs = Date.parse(task.scheduled_start);
+  const endMs = Date.parse(task.scheduled_end);
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && nowMs < endMs;
 }
 
 function isCriticalTodayOrOverdue(candidate: DayFocusCandidate): boolean {
@@ -184,6 +191,7 @@ export function partitionTasksForMode<T extends DayFocusTask>(input: {
   tasks: readonly T[];
   mode: DayFocusMode;
   today: string;
+  nowMs?: number;
   projectAreaById?: ReadonlyMap<string, string | null>;
   aimAreaById?: ReadonlyMap<string, string | null>;
 }): {
@@ -191,7 +199,7 @@ export function partitionTasksForMode<T extends DayFocusTask>(input: {
   tucked: T[];
   tuckedLabel: string | null;
 } {
-  const { tasks, mode, today, projectAreaById, aimAreaById } = input;
+  const { tasks, mode, today, nowMs, projectAreaById, aimAreaById } = input;
   if (mode === 'steady') {
     return { visible: [...tasks], tucked: [], tuckedLabel: null };
   }
@@ -201,7 +209,7 @@ export function partitionTasksForMode<T extends DayFocusTask>(input: {
 
   if (mode === 'shop') {
     for (const task of tasks) {
-      if (fitsShopWindow(task, 20)) visible.push(task);
+      if (isTaskActiveBlockAt(task, nowMs) || fitsShopWindow(task, 20)) visible.push(task);
       else tucked.push(task);
     }
     return {
@@ -216,7 +224,7 @@ export function partitionTasksForMode<T extends DayFocusTask>(input: {
       const tier = inferTaskTier(task);
       const isOverdueFire =
         (task.priority ?? 0) >= 3 && task.due_date != null && task.due_date < today;
-      if (tier >= 2 || isOverdueFire) visible.push(task);
+      if (isTaskActiveBlockAt(task, nowMs) || tier >= 2 || isOverdueFire) visible.push(task);
       else tucked.push(task);
     }
     return {
@@ -230,7 +238,7 @@ export function partitionTasksForMode<T extends DayFocusTask>(input: {
     for (const task of tasks) {
       const isCritical =
         (task.priority ?? 0) >= 3 && task.due_date != null && task.due_date <= today;
-      if (isCritical) visible.push(task);
+      if (isTaskActiveBlockAt(task, nowMs) || isCritical) visible.push(task);
       else tucked.push(task);
     }
     return {

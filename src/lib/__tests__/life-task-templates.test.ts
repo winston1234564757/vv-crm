@@ -5,6 +5,7 @@ import {
   STARTER_TASK_TEMPLATES,
   type LifeTaskTemplateRow,
 } from '@/lib/life/domain/task-templates';
+import { isMissingTaskTemplatesTableError } from '@/lib/life/services/task-templates';
 
 describe('task-templates domain helpers', () => {
   it('provides 6-8 universal Ukrainian starter templates across all 3 tiers without private data', () => {
@@ -87,5 +88,22 @@ describe('task-templates domain helpers', () => {
     expect(normalizeTemplateSteps('')).toEqual([]);
     const tooMany = Array.from({ length: 40 }, (_, i) => `Крок ${i + 1}`).join('\n');
     expect(normalizeTemplateSteps(tooMany)).toHaveLength(30);
+  });
+
+  it('matches only genuine missing-table Postgres codes in isMissingTaskTemplatesTableError (Review I6)', () => {
+    expect(isMissingTaskTemplatesTableError({ code: '42P01', message: 'relation does not exist' })).toBe(true);
+    expect(isMissingTaskTemplatesTableError({ code: 'PGRST205', message: 'not found in schema cache' })).toBe(true);
+    expect(
+      isMissingTaskTemplatesTableError({
+        code: '23514',
+        message: 'new row for relation "life_task_templates" violates check constraint',
+      }),
+    ).toBe(false);
+    expect(
+      isMissingTaskTemplatesTableError({
+        code: '42501',
+        message: 'permission denied for table life_task_templates',
+      }),
+    ).toBe(false);
   });
 });

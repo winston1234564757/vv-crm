@@ -566,15 +566,15 @@ export async function quickCreateTaskInlineAction(input: {
 export async function logTaskMinutesAction(
   id: string,
   deltaMinutes: number,
-): Promise<{ ok: boolean; loggedMinutes?: number; error?: string }> {
+): Promise<{ ok: boolean; loggedMinutes?: number; appliedDelta?: number; error?: string }> {
   const { user, supabase } = await requireLifePageUser();
   try {
     const validId = parseUuid(id);
     if (!validId) return { ok: false, error: INVALID_ID_MESSAGE };
     const validDelta = z.number().int().min(-1440).max(1440).parse(deltaMinutes);
-    const updated = await logTaskMinutes(supabase, user.id, validId, validDelta);
+    const { task: updated, appliedDelta } = await logTaskMinutes(supabase, user.id, validId, validDelta);
     revalidateTaskPaths(validId);
-    return { ok: true, loggedMinutes: updated.logged_minutes ?? 0 };
+    return { ok: true, loggedMinutes: updated.logged_minutes ?? 0, appliedDelta };
   } catch (error) {
     const res = toActionResult(error);
     return { ok: false, error: res.error };

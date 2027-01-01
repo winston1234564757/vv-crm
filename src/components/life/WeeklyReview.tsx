@@ -2,7 +2,10 @@ import { SectionBoard } from '@/components/life/SectionBoard';
 import Link from 'next/link';
 import { requireLifePageUser } from '@/lib/life/auth';
 import { dateInTimeZone } from '@/lib/life/domain/dates';
-import { addDaysIso } from '@/lib/life/domain/recurrence';
+import {
+  countCompletedHabitsForWeekByArea,
+  habitStreakWindowStart,
+} from '@/lib/life/domain/habits-elastic';
 import { computeHabitsTodaySummary } from '@/lib/life/domain/today-view';
 import { formatMinor } from '@/lib/life/domain/money';
 import { initialRhythm, thisWeek } from '@/lib/life/domain/week';
@@ -29,7 +32,7 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
     listTasks(supabase,user.id),
     analytics ? walletForDay(supabase,user.id,date).catch(()=>null) : null,
     analytics ? loadReserves(supabase,user.id,date).catch(()=>null) : null,
-    listHabitsWithLogs(supabase,user.id,addDaysIso(date,-29),date).catch(()=>({habits:[],logs:[]})),
+    listHabitsWithLogs(supabase,user.id,habitStreakWindowStart(date),date).catch(()=>({habits:[],logs:[]})),
   ]);
   const habitsSummary = computeHabitsTodaySummary(habitsData.habits, habitsData.logs, date);
   const active = projects.filter(p=>!p.archived_at);
@@ -101,8 +104,7 @@ export async function WeeklyReview({analytics}:{analytics:boolean}) {
       {snapshot.body.visions.filter(v=>v.priority).map(v=>{
         const goal=snapshot.body.items.find(i=>i.id===v.goalId);
         const count=completed.filter(t=>t.project_id&&goal?.projects.includes(t.project_id)).length;
-        const marks=snapshot.body.habits.filter(h=>(h.area??'personal')===v.area)
-          .reduce((n,h)=>n+thisWeek(h.days,date),0);
+        const marks=countCompletedHabitsForWeekByArea(habitsData.habits, habitsData.logs, date, v.area);
         return <div key={v.area} className="mt-3 border-t border-[var(--life-separator)] py-3">
           <Link href={'/life/habits?area='+v.area} className={styles.destination}>{areaNames[v.area]}</Link>
           <p>Відміток звичок · {marks}{goal?' · Завершено пов’язаних задач · '+count:''}</p>

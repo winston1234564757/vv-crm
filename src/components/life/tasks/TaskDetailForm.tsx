@@ -133,12 +133,20 @@ export function TaskDetailForm({
         if (res.error) setQuickFeedback(res.error);
         return;
       }
+      const applied = res.appliedDelta ?? deltaMinutes;
+      if (applied === 0) {
+        emitLifeToast({
+          message: 'Досягнуто ліміт обліку часу задачі (168 год)',
+          tone: 'default',
+        });
+        return;
+      }
       emitLifeToast({
-        message: `Записано +${formatDurationUk(deltaMinutes)} у «${task.title}»`,
+        message: `Записано +${formatDurationUk(applied)} у «${task.title}»`,
         tone: 'ok',
         undoLabel: 'Скасувати',
         onUndo: async () => {
-          await logTaskMinutesAction(task.id, -deltaMinutes);
+          await logTaskMinutesAction(task.id, -applied);
           router.refresh();
         },
       });
