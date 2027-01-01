@@ -290,10 +290,10 @@ button.chip:hover:not(:disabled) {
 @media (min-width: 48rem) {
   .sheetDialog {
     inset: 0 0 0 auto;
-    inline-size: min(460px, 92vw);
+    inline-size: min(560px, 92vw);
     block-size: 100svh;
     max-block-size: 100svh;
-    border-radius: 20px 0 0 20px;
+    border-radius: 22px 0 0 22px;
     border-inline-start: 1px solid var(--life-separator);
   }
 

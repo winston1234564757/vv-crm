@@ -1522,6 +1522,36 @@ export function FinanceWorkspace({
                   </span>
                 ))}
             </div>
+            {categories.some((c) => Boolean(c.archived_at)) ? (
+              <div className="mt-3 space-y-1.5 border-t border-[var(--life-separator)] pt-3">
+                <p className="text-[11.5px] font-medium text-[var(--life-text-muted)]">
+                  В архіві (натисни, щоб повернути у вибір категорій)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {categories
+                    .filter((c) => Boolean(c.archived_at))
+                    .map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        disabled={pendingAction}
+                        onClick={() => {
+                          startPendingAction(async () => {
+                            const fd = new FormData();
+                            fd.set('id', cat.id);
+                            fd.set('archived', 'false');
+                            await archiveCategoryAction(fd);
+                          });
+                        }}
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--life-surface-subtle)]/65 px-3 text-[12px] font-medium text-[var(--life-text-muted)] transition-colors hover:bg-[#C9F0C4] hover:text-[#141518] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        {cat.name}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ) : null}
           </section>
         </div>
       )}
