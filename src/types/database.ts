@@ -475,7 +475,8 @@ export type Database = {
           description: string | null
           id: string
           paid_at: string
-          paid_from_safe_id: string
+          paid_from_register_id: string | null
+          paid_from_safe_id: string | null
           receipt_url: string | null
         }
         Insert: {
@@ -486,7 +487,8 @@ export type Database = {
           description?: string | null
           id?: string
           paid_at?: string
-          paid_from_safe_id: string
+          paid_from_register_id?: string | null
+          paid_from_safe_id?: string | null
           receipt_url?: string | null
         }
         Update: {
@@ -497,7 +499,8 @@ export type Database = {
           description?: string | null
           id?: string
           paid_at?: string
-          paid_from_safe_id?: string
+          paid_from_register_id?: string | null
+          paid_from_safe_id?: string | null
           receipt_url?: string | null
         }
         Relationships: [
@@ -2034,6 +2037,12 @@ export type Database = {
           to_id: string | null
           to_type: string
           payment_method: string | null
+          expense_document_id: string | null
+          payout_request_id: string | null
+          profit_before: number | null
+          profit_after: number | null
+          expense_request_id: string | null
+          expense_reversal_of: string | null
           from_balance_before: number | null
           from_balance_after: number | null
           to_balance_before: number | null
@@ -2055,6 +2064,12 @@ export type Database = {
           to_id?: string | null
           to_type: string
           payment_method?: string | null
+          expense_document_id?: string | null
+          payout_request_id?: string | null
+          profit_before?: number | null
+          profit_after?: number | null
+          expense_request_id?: string | null
+          expense_reversal_of?: string | null
           from_balance_before?: number | null
           life_payout_recipient?: string | null
           from_balance_after?: number | null
@@ -2077,6 +2092,12 @@ export type Database = {
           to_id?: string | null
           to_type?: string
           payment_method?: string | null
+          expense_document_id?: string | null
+          payout_request_id?: string | null
+          profit_before?: number | null
+          profit_after?: number | null
+          expense_request_id?: string | null
+          expense_reversal_of?: string | null
           from_balance_before?: number | null
           life_payout_recipient?: string | null
           from_balance_after?: number | null
@@ -2519,6 +2540,8 @@ export type Database = {
           name: string
           passport: Json | null
           color: string | null
+          complexity_tier: number
+          area: string | null
           sort_order: number
           archived_at: string | null
           created_at: string
@@ -2531,6 +2554,8 @@ export type Database = {
           name: string
           passport?: Json | null
           color?: string | null
+          complexity_tier?: number
+          area?: string | null
           sort_order?: number
           archived_at?: string | null
           created_at?: string
@@ -2543,6 +2568,8 @@ export type Database = {
           name?: string
           passport?: Json | null
           color?: string | null
+          complexity_tier?: number
+          area?: string | null
           sort_order?: number
           archived_at?: string | null
           created_at?: string
@@ -2578,6 +2605,9 @@ export type Database = {
           energy_level: number | null
           waiting_on: string | null
           depends_on_task_id: string | null
+          complexity_tier: number
+          logged_minutes: number
+          aim_id: string | null
           created_at: string
           updated_at: string
           deleted_at: string | null
@@ -2608,6 +2638,9 @@ export type Database = {
           energy_level?: number | null
           waiting_on?: string | null
           depends_on_task_id?: string | null
+          complexity_tier?: number
+          logged_minutes?: number
+          aim_id?: string | null
           created_at?: string
           updated_at?: string
           deleted_at?: string | null
@@ -2638,6 +2671,9 @@ export type Database = {
           energy_level?: number | null
           waiting_on?: string | null
           depends_on_task_id?: string | null
+          complexity_tier?: number
+          logged_minutes?: number
+          aim_id?: string | null
           created_at?: string
           updated_at?: string
           deleted_at?: string | null
@@ -3189,6 +3225,10 @@ export type Database = {
           motivation: string
           area: string
           horizon_years: number | null
+          complexity_tier: number
+          sprint_weeks: number | null
+          obstacle: string
+          if_then_plan: string
           cover_preset: string
           cover_url: string | null
           target_date: string | null
@@ -3214,6 +3254,10 @@ export type Database = {
           motivation?: string
           area?: string
           horizon_years?: number | null
+          complexity_tier?: number
+          sprint_weeks?: number | null
+          obstacle?: string
+          if_then_plan?: string
           cover_preset?: string
           cover_url?: string | null
           target_date?: string | null
@@ -3239,6 +3283,10 @@ export type Database = {
           motivation?: string
           area?: string
           horizon_years?: number | null
+          complexity_tier?: number
+          sprint_weeks?: number | null
+          obstacle?: string
+          if_then_plan?: string
           cover_preset?: string
           cover_url?: string | null
           target_date?: string | null
@@ -3369,6 +3417,16 @@ export type Database = {
           unit: string
           cost_per_unit_minor: number | null
           color: string | null
+          complexity_tier: number
+          weekly_target: number
+          mini_label: string
+          plus_label: string
+          elite_label: string
+          mini_value: number | null
+          plus_value: number | null
+          elite_value: number | null
+          steps: Json
+          linked_aim_id: string | null
           sort_order: number
           archived_at: string | null
           created_at: string
@@ -3385,6 +3443,16 @@ export type Database = {
           unit?: string
           cost_per_unit_minor?: number | null
           color?: string | null
+          complexity_tier?: number
+          weekly_target?: number
+          mini_label?: string
+          plus_label?: string
+          elite_label?: string
+          mini_value?: number | null
+          plus_value?: number | null
+          elite_value?: number | null
+          steps?: Json
+          linked_aim_id?: string | null
           sort_order?: number
           archived_at?: string | null
           created_at?: string
@@ -3401,6 +3469,16 @@ export type Database = {
           unit?: string
           cost_per_unit_minor?: number | null
           color?: string | null
+          complexity_tier?: number
+          weekly_target?: number
+          mini_label?: string
+          plus_label?: string
+          elite_label?: string
+          mini_value?: number | null
+          plus_value?: number | null
+          elite_value?: number | null
+          steps?: Json
+          linked_aim_id?: string | null
           sort_order?: number
           archived_at?: string | null
           created_at?: string
@@ -3416,6 +3494,7 @@ export type Database = {
           habit_id: string
           logged_on: string
           value: number
+          tier_level: number
           note: string | null
           created_at: string
           updated_at: string
@@ -3426,6 +3505,7 @@ export type Database = {
           habit_id: string
           logged_on: string
           value?: number
+          tier_level?: number
           note?: string | null
           created_at?: string
           updated_at?: string
@@ -3436,9 +3516,64 @@ export type Database = {
           habit_id?: string
           logged_on?: string
           value?: number
+          tier_level?: number
           note?: string | null
           created_at?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      life_task_templates: {
+        Row: {
+          id: string
+          user_id: string
+          title: string
+          complexity_tier: number
+          estimated_minutes: number
+          interruptible: boolean
+          area: string | null
+          project_id: string | null
+          steps: Json
+          preferred_modes: string[]
+          sort_order: number
+          archived_at: string | null
+          created_at: string
+          updated_at: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id: string
+          user_id: string
+          title: string
+          complexity_tier?: number
+          estimated_minutes?: number
+          interruptible?: boolean
+          area?: string | null
+          project_id?: string | null
+          steps?: Json
+          preferred_modes?: string[]
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          title?: string
+          complexity_tier?: number
+          estimated_minutes?: number
+          interruptible?: boolean
+          area?: string | null
+          project_id?: string | null
+          steps?: Json
+          preferred_modes?: string[]
+          sort_order?: number
+          archived_at?: string | null
+          created_at?: string
+          updated_at?: string
+          deleted_at?: string | null
         }
         Relationships: []
       }
@@ -3723,6 +3858,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      post_crm_owner_payout: {
+        Args: { p_actor: string; p_request: string; p_register: string; p_amount: number; p_description: string; p_self: boolean }
+        Returns: string
+      }
+      post_crm_expense: {
+        Args: { p_actor: string; p_request: string; p_register: string; p_category: string; p_amount: number; p_description: string }
+        Returns: string
+      }
+      reverse_crm_expense: {
+        Args: { p_actor: string; p_transaction: string; p_reason: string }
+        Returns: string
+      }
       mark_all_staff_notifications_read: {
         Args: Record<PropertyKey, never>
         Returns: number

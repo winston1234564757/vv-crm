@@ -30,6 +30,9 @@ export type LifeTaskRow = {
   energy_level?: 1 | 2 | 3 | null;
   waiting_on?: string | null;
   depends_on_task_id?: string | null;
+  complexity_tier?: 1 | 2 | 3;
+  logged_minutes?: number;
+  aim_id?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -41,6 +44,8 @@ export type LifeProjectRow = {
   name: string;
   passport?: ProjectPassport | null;
   color: string | null;
+  complexity_tier?: 1 | 2 | 3;
+  area?: string | null;
   sort_order: number;
   archived_at: string | null;
   created_at: string;
@@ -52,10 +57,13 @@ export const TASK_COLUMNS =
   'id, user_id, project_id, parent_task_id, title, notes, status, priority, due_date, remind_at, scheduled_start, scheduled_end, recurrence_rule, recurrence_series_id, recurrence_anchor_date, completed_at, sort_order, created_at, updated_at, deleted_at, postponement_count, postponement_reason';
 
 export const TASK_V2_COLUMNS =
-  `${TASK_COLUMNS}, estimated_minutes, interruptible, area, energy_level, waiting_on, depends_on_task_id`;
+  `${TASK_COLUMNS}, estimated_minutes, interruptible, area, energy_level, waiting_on, depends_on_task_id, complexity_tier, logged_minutes, aim_id`;
 
 export const PROJECT_COLUMNS =
   'id, user_id, name, color, sort_order, archived_at, created_at, updated_at, deleted_at, passport';
+
+export const PROJECT_V2_COLUMNS =
+  `${PROJECT_COLUMNS}, complexity_tier, area`;
 
 const STATUS_ORDER: Record<LifeTaskStatus, number> = { todo: 0, done: 1, cancelled: 2 };
 

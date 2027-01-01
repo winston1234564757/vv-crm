@@ -51,6 +51,22 @@ describe('projectCreateSchema', () => {
     expect(projectCreateSchema.safeParse({ id: PROJECT_ID, name: 'Дім', sort_order: '3' }).success).toBe(false);
     expect(projectCreateSchema.safeParse({ id: PROJECT_ID, name: 'Дім', color: 42 }).success).toBe(false);
   });
+
+  it('validates complexity_tier and area on project create and update', () => {
+    const created = projectCreateSchema.parse({
+      id: PROJECT_ID,
+      name: 'Магазин',
+      complexity_tier: 1,
+      area: 'shop',
+    });
+    expect(created).toEqual({ id: PROJECT_ID, name: 'Магазин', complexity_tier: 1, area: 'shop' });
+    expect(projectCreateSchema.safeParse({ id: PROJECT_ID, name: 'Магазин', complexity_tier: 4 }).success).toBe(false);
+    expect(projectCreateSchema.safeParse({ id: PROJECT_ID, name: 'Магазин', area: 'invalid_area' }).success).toBe(false);
+    expect(projectUpdateSchema.parse({ complexity_tier: 3, area: null })).toEqual({
+      complexity_tier: 3,
+      area: null,
+    });
+  });
 });
 
 describe('projectUpdateSchema', () => {
@@ -146,6 +162,35 @@ describe('taskCreateSchema', () => {
     expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', parent_task_id: 'bad' }).success).toBe(false);
     expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', notes: 'Деталі' }).success).toBe(true);
     expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', notes: null }).success).toBe(true);
+  });
+
+  it('validates complexity_tier, logged_minutes and aim_id on task create and update', () => {
+    const aimId = '44444444-4444-4444-8444-444444444444';
+    const created = taskCreateSchema.parse({
+      id: TASK_ID,
+      title: 'Велика 4-годинна задача',
+      complexity_tier: 3,
+      estimated_minutes: 240,
+      logged_minutes: 60,
+      aim_id: aimId,
+    });
+    expect(created).toEqual({
+      id: TASK_ID,
+      title: 'Велика 4-годинна задача',
+      complexity_tier: 3,
+      estimated_minutes: 240,
+      logged_minutes: 60,
+      aim_id: aimId,
+    });
+    expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', complexity_tier: 4 }).success).toBe(false);
+    expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', logged_minutes: -1 }).success).toBe(false);
+    expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', logged_minutes: 20000 }).success).toBe(false);
+    expect(taskCreateSchema.safeParse({ id: TASK_ID, title: 'Задача', aim_id: 'bad' }).success).toBe(false);
+    expect(taskUpdateSchema.parse({ complexity_tier: 1, logged_minutes: 90, aim_id: null })).toEqual({
+      complexity_tier: 1,
+      logged_minutes: 90,
+      aim_id: null,
+    });
   });
 
   it('validates ISO datetimes with offset or Z', () => {

@@ -32,6 +32,7 @@ import {
 import type { TaskCollectionFilter } from '@/lib/life/domain/task-collections';
 import {
   idSchema,
+  lifeAreaEnum,
   taskCreateSchema,
   taskStatusSchema,
   taskUpdateSchema,
@@ -204,7 +205,13 @@ function parseTaskForm(
     if (hasField(formData, 'interruptible')) {
       input.interruptible = interruptibleRaw === 'true' || interruptibleRaw === 'on' || interruptibleRaw === '1';
     }
-    if (areaRaw !== '') input.area = areaRaw;
+    if (areaRaw !== '') {
+      const parsedArea = lifeAreaEnum.safeParse(areaRaw);
+      if (!parsedArea.success) {
+        return { ok: false, result: { ok: false, error: VALIDATION_ERROR_MESSAGE, fieldErrors: { area: 'Некоректна сфера життя' } } };
+      }
+      input.area = parsedArea.data;
+    }
     if (energyRaw !== '') input.energy_level = Number(energyRaw) as 1 | 2 | 3;
     if (waitingRaw !== '') input.waiting_on = waitingRaw;
     if (dependsRaw !== '') input.depends_on_task_id = dependsRaw;
@@ -233,7 +240,17 @@ function parseTaskForm(
   if (hasField(formData, 'interruptible')) {
     input.interruptible = interruptibleRaw === 'true' || interruptibleRaw === 'on' || interruptibleRaw === '1';
   }
-  if (hasField(formData, 'area')) input.area = areaRaw === '' ? null : areaRaw;
+  if (hasField(formData, 'area')) {
+    if (areaRaw === '') {
+      input.area = null;
+    } else {
+      const parsedArea = lifeAreaEnum.safeParse(areaRaw);
+      if (!parsedArea.success) {
+        return { ok: false, result: { ok: false, error: VALIDATION_ERROR_MESSAGE, fieldErrors: { area: 'Некоректна сфера життя' } } };
+      }
+      input.area = parsedArea.data;
+    }
+  }
   if (hasField(formData, 'energy_level')) {
     input.energy_level = energyRaw === '' ? null : (Number(energyRaw) as 1 | 2 | 3);
   }

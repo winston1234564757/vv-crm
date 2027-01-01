@@ -54,15 +54,38 @@ const estimatedMinutes = z
   .min(1, 'Тривалість від 1 до 1440 хв')
   .max(1440, 'Тривалість від 1 до 1440 хв');
 
+export const LIFE_AREA_VALUES = [
+  'personal',
+  'money',
+  'finance',
+  'shop',
+  'health',
+  'kitchen',
+  'car',
+  'home',
+  'people',
+  'growth',
+] as const;
+
+export const complexityTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3)], {
+  error: 'Рівень складності від 1 до 3',
+});
+
+export const loggedMinutesSchema = z
+  .number({ error: 'Відпрацьований час має бути числом у хвилинах' })
+  .int('Відпрацьований час має бути цілим числом')
+  .min(0, 'Відпрацьований час від 0 до 10080 хв')
+  .max(10080, 'Відпрацьований час від 0 до 10080 хв');
+
+export const lifeAreaEnum = z.enum(LIFE_AREA_VALUES, {
+  error: 'Некоректна сфера життя',
+});
+
 const energyLevel = z.union([z.literal(1), z.literal(2), z.literal(3)], {
   error: 'Рівень енергії від 1 до 3',
 });
 
-const areaKey = z
-  .string({ error: 'Некоректна сфера' })
-  .trim()
-  .min(1, 'Вкажіть сферу')
-  .max(32, 'Назва сфери задовга');
+const areaKey = lifeAreaEnum;
 
 const waitingOn = z
   .string({ error: 'Некоректний опис очікування' })
@@ -77,6 +100,8 @@ export const projectCreateSchema = z.object({
   name: projectName,
   passport: projectPassportSchema.nullable().optional(),
   color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
+  complexity_tier: complexityTierSchema.optional(),
+  area: lifeAreaEnum.nullable().optional(),
   sort_order: sortOrder.optional(),
 });
 
@@ -85,6 +110,8 @@ export const projectUpdateSchema = z
     name: projectName.optional(),
     passport: projectPassportSchema.nullable().optional(),
     color: z.string({ error: 'Некоректний колір' }).nullable().optional(),
+    complexity_tier: complexityTierSchema.optional(),
+    area: lifeAreaEnum.nullable().optional(),
     sort_order: sortOrder.optional(),
     archived: z.boolean({ error: 'Некоректне значення архіву' }).optional(),
   })
@@ -110,6 +137,9 @@ export const taskCreateSchema = z
     energy_level: energyLevel.nullable().optional(),
     waiting_on: waitingOn.nullable().optional(),
     depends_on_task_id: idSchema.nullable().optional(),
+    complexity_tier: complexityTierSchema.optional(),
+    logged_minutes: loggedMinutesSchema.optional(),
+    aim_id: idSchema.nullable().optional(),
   })
   .superRefine((value, ctx) => {
     const hasStart = value.scheduled_start != null;
@@ -168,6 +198,9 @@ export const taskUpdateSchema = z
     energy_level: energyLevel.nullable().optional(),
     waiting_on: waitingOn.nullable().optional(),
     depends_on_task_id: idSchema.nullable().optional(),
+    complexity_tier: complexityTierSchema.optional(),
+    logged_minutes: loggedMinutesSchema.optional(),
+    aim_id: idSchema.nullable().optional(),
   })
   .partial()
   .superRefine((value, ctx) => {
