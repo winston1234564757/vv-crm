@@ -19,6 +19,7 @@ import {
   resolveKyivGreeting,
 } from '@/lib/life/domain/today-view';
 import { initialRhythm, thisWeek } from '@/lib/life/domain/week';
+import { getLatestDailyPulse, getOrCreateAiSettings } from '@/lib/life/ai/store';
 import { listAimsWithLinks } from '@/lib/life/services/aims';
 import { listOpenDueAreaKeys } from '@/lib/life/services/areas';
 import { listDebts } from '@/lib/life/services/debts';
@@ -69,6 +70,8 @@ export default async function LifeTodayPage() {
     aimsData,
     templates,
     openDueAreaKeys,
+    jorvisPulse,
+    jorvisSettings,
   ] = await Promise.all([
     listTasks(supabase, user.id),
     listProjects(supabase, user.id),
@@ -85,6 +88,8 @@ export default async function LifeTodayPage() {
     listAimsWithLinks(supabase, user.id).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
     listTaskTemplates(supabase, user.id).catch(() => []),
     listOpenDueAreaKeys(supabase, user.id, today).catch(() => []),
+    getLatestDailyPulse(supabase, user.id, today).catch(() => null),
+    getOrCreateAiSettings(supabase, user.id).catch(() => null),
   ]);
 
   const openTasks = allTasks.filter((t) => !t.deleted_at && t.status === 'todo');
@@ -191,6 +196,9 @@ export default async function LifeTodayPage() {
       aimAreaEntries={aimsData.aims.map((a) => [a.id, a.area ?? null] as const)}
       areaBadges={areaBadges}
       templates={templates}
+      jorvisPulse={jorvisPulse}
+      jorvisAutoDailyPulse={jorvisSettings?.auto_daily_pulse ?? true}
+      jorvisShowHomeCard={jorvisSettings?.show_home_card ?? true}
     />
   );
 }

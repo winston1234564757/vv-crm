@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  Bot,
   CalendarCheck,
   ChartNoAxesCombined,
   CircleDollarSign,
@@ -29,6 +30,7 @@ import type { LifeAccountRow, LifeCategoryRow } from '@/lib/life/domain/finance'
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
 import { GlobalModeSwitcher, LifeModeProvider } from './LifeModeContext';
 import { QuickCaptureSheet } from './QuickCaptureSheet';
+import { JorvisQuickDrawer } from './jorvis/JorvisQuickDrawer';
 import { DrawerSheet } from './ui/DrawerSheet';
 import { GlobalFocusTimer } from './ui/GlobalFocusTimer';
 import { LifeToastHost } from './ui/LifeToast';
@@ -42,6 +44,7 @@ const PRIMARY_NAV = [
   { href: '/life/debts', label: 'Борги', short: 'Борги', icon: CircleDollarSign, area: 'debts', dot: '#7c3aed' },
   { href: '/life/areas', label: 'Сфери', short: 'Сфери', icon: LayoutGrid, area: 'areas', dot: '#10b981' },
   { href: '/life/progress', label: 'Прогрес і Я', short: 'Прогрес', icon: Trophy, area: 'progress', dot: '#8b5cf6' },
+  { href: '/life/jorvis', label: 'Джорвіс', short: 'Джорвіс', icon: Bot, area: 'jorvis', dot: '#ff5a1f' },
 ] as const;
 
 const SECONDARY_NAV = [
@@ -102,6 +105,7 @@ export function LifeShell({
 }: Props) {
   const pathname = usePathname();
   const [quickOpen, setQuickOpen] = useState(false);
+  const [jorvisOpen, setJorvisOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editingBar, setEditingBar] = useState(false);
 
@@ -113,6 +117,9 @@ export function LifeShell({
       } else if (e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQuickOpen(true);
+      } else if (e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setJorvisOpen((prev) => !prev);
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -198,6 +205,22 @@ export function LifeShell({
           </span>
           <kbd className="rounded-md bg-[var(--life-surface-subtle)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--life-text-muted)]">
             ⌘K
+          </kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setJorvisOpen(true)}
+          className="mt-2 inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-full bg-[#141518] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-92"
+        >
+          <span className="inline-flex items-center gap-2">
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#FF5A1F] text-[9.5px] font-bold text-white">
+              ДЖ
+            </span>
+            Спитати Джорвіса
+          </span>
+          <kbd className="rounded-md bg-white/14 px-1.5 py-0.5 text-[10px] font-medium text-white/75">
+            Alt+J
           </kbd>
         </button>
 
@@ -317,6 +340,14 @@ export function LifeShell({
             <GlobalModeSwitcher variant="mobile" />
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setJorvisOpen(true)}
+              aria-label="Спитати Джорвіса"
+              className="grid h-10 w-10 place-items-center rounded-full bg-[#141518] text-[11px] font-bold text-white shadow-[0_4px_12px_-4px_rgba(20,21,24,0.45)]"
+            >
+              ДЖ
+            </button>
             <Link
               href="/life/search"
               aria-label="Пошук"
@@ -397,6 +428,13 @@ export function LifeShell({
           categories={quickCategories}
           projects={quickProjects}
           purchases={purchases}
+        />
+
+        {/* Global Jorvis Quick Drawer (accessible from any screen via button or Alt+J) */}
+        <JorvisQuickDrawer
+          open={jorvisOpen}
+          onClose={() => setJorvisOpen(false)}
+          contextRoute={pathname}
         />
 
         {/* Native Top-Layer DrawerSheet for Full Menu */}

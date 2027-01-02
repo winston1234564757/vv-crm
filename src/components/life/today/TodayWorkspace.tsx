@@ -40,6 +40,7 @@ import {
   quickCreateTaskInlineAction,
 } from '@/app/life/(app)/tasks/actions';
 import { QuickTransactionDrawer } from '@/components/life/finance/QuickTransactionDrawer';
+import { JorvisPulseCard } from '@/components/life/jorvis/JorvisPulseCard';
 import { TaskDetailDrawer } from '@/components/life/tasks/TaskDetailDrawer';
 import { ShopTemplatesStrip } from '@/components/life/tasks/TaskTemplatesPanel';
 import { formatTimeBlockRange } from '@/components/life/tasks/types';
@@ -69,6 +70,7 @@ import { addDaysIso } from '@/lib/life/domain/recurrence';
 import type { LifeProjectRow, LifeTaskRow } from '@/lib/life/domain/tasks';
 import type { LifeTaskTemplateRow } from '@/lib/life/domain/task-templates';
 import type { TodayDebtsSummary, TodayHabitsSummary } from '@/lib/life/domain/today-view';
+import type { JorvisInsightRow } from '@/lib/life/ai/types';
 import type { WeatherSnapshot } from '@/lib/life/services/weather';
 
 type AccountWithBalance = LifeAccountRow & { balance_minor: number };
@@ -130,6 +132,9 @@ type Props = {
   aimAreaEntries?: readonly (readonly [string, string | null])[];
   areaBadges: TodayAreaBadge[];
   templates?: LifeTaskTemplateRow[];
+  jorvisPulse?: JorvisInsightRow | null;
+  jorvisAutoDailyPulse?: boolean;
+  jorvisShowHomeCard?: boolean;
 };
 
 const FOCUS_REASON_UK: Record<string, string> = {
@@ -261,6 +266,9 @@ export function TodayWorkspace({
   aimAreaEntries = [],
   areaBadges,
   templates = [],
+  jorvisPulse = null,
+  jorvisAutoDailyPulse = true,
+  jorvisShowHomeCard = true,
 }: Props) {
   const router = useRouter();
   const composerInputRef = useRef<HTMLInputElement>(null);
@@ -1218,6 +1226,13 @@ export function TodayWorkspace({
           </article>
         </div>
       </section>
+
+      {/* JORVIS LIVE DAILY PULSE CARD (0ms SSR from cache, background refresh) */}
+      <JorvisPulseCard
+        initialPulse={jorvisPulse}
+        autoDailyPulse={jorvisAutoDailyPulse}
+        showHomeCard={jorvisShowHomeCard}
+      />
 
       {/* 4. ASYMMETRIC ROW 2 (7 + 5): ACTIONABLE TODAY PLAN + RHYTHM / AIMS / EVENING / AREAS */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">

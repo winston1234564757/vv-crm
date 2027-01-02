@@ -1,5 +1,30 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 119 · Реалізовано локально F9 «Джорвіс» — персональний ШІ-наставник («старший брат»), 100% доступ до Life OS, 1-тап автоматизація контенту та постійна аналітика (Gemini API)
+
+За прямим рішенням власника спроєктовано ([дизайн-специфікація](../../superpowers/specs/2027-01-02-life-os-jorvis-design.md)) і повністю реалізовано **Етап 1 Джорвіса** (Підхід 1 + Варіант 1 «1-тап картка-пакет», 0 змін у CRM-файлах, `src/types/database.ts` та `src/lib/utils/gemini.ts` недоторкані):
+
+- **База даних Supabase (1 чиста адитивна міграція, 17-та в Life OS):**
+  - `supabase/migrations/20270102180000_life_jorvis_ai.sql` застосована в `oihiryfvnsxdchwymbge`: `life_ai_settings`, `life_ai_threads`, `life_ai_messages`, `life_ai_memory`, `life_ai_insights` — на кожній підтверджено `rls_enabled = true`, оптимізована owner-only політика `(select auth.uid()) = user_id` (плюс перевірка належності `thread_id` на `life_ai_messages`), `anon_select = false`, часткові індекси та `updated_at`-тригери.
+- **Ядро Джорвіса (`src/lib/life/ai/*`, офіційний `@google/genai@3.12.0`):**
+  - **2-рівневий 100% доступ до Life OS:** гарячий повний зріз у кожному запиті (`context-builder.ts` — режим OS, профіль «Я», баланси/вільні гроші/борги/витрати/MobiMarket, усі Мрії/Цілі/Проєкти, топ задачі з `postponement_count` і причинами, шаблони, звички Elastic, 7д сну/кроків Mi Fitness, Вхідні, 9 сфер, правила дня, пам’ять Джорвіса) + **6 серверних Read-інструментів** (`tools.ts`: `inspect_finance_deep` із симуляцією екстра-платежу по боргах, `inspect_tasks_and_stalls`, `inspect_habits_and_health`, `inspect_areas_deep` + 54 рецепти, `search_journal_and_notes`, `inspect_priority_mirror`).
+  - **Особистість і 3 режими тону (`prompts.ts`):** `Старший брат` (дефолт: живий фактовий підйоб + чесна мотивація без води й приниження), `Стратег`, `Спокійний` + авто-захист `heavy_shift` (Q&A 27.5 — без тиску за стратегічні задачі у важку зміну) та заборона вигадувати цифри.
+  - **Контент-двигун `propose_actions` (`proposals.ts`, `action-executor.ts`):** 13 типів дій (Мрії, Цілі, Проєкти + `life_aim_projects`, Задачі з підзадачами, Оновлення/тайм-лог задач, Шаблони ≤20 хв, Звички Elastic, Картки й події 9 сфер, Нотатки/Вхідні, Правила дня, Витрати/Доходи у цілих копійках з авто-резолвом категорій, Пам’ять). Топологічне сортування дерева `ref_id` (`Мрія → Ціль → Проєкт → Задачі`) та детермінована ідемпотентність UUID при повторному кліку.
+  - **Stateless Gemini клієнт (`gemini-client.ts`):** `@google/genai`, `LIFE_OS_GEMINI_MODEL` (дефолт `gemini-helium` із прозорим fallback `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` / `gemini-2.5-flash` при 404), SSE-стримінг із 5-кроковим tool-loop, 0 збереження особистих діалогів на серверах Google.
+- **10 захищених API-маршрутів (`/api/life/jorvis/*`, тепер 53 `/api/life/*`):** `threads`, `threads/[id]`, `chat` (SSE), `actions/apply`, `actions/dismiss`, `insights`, `insights/[id]`, `memory`, `memory/[id]`, `settings` — усі на `lifeOwner(request)` (HttpOnly cookies + CSRF Origin + Bearer).
+- **Craft Edition UI (`src/components/life/jorvis/*`, працює на ПК і одразу в Android `2.1.1` WebView з диктуванням):**
+  - Студія **`/life/jorvis`** (`JorvisWorkspace.tsx` — Obsidian Hero + 3 тони + `Чат` / `Прожарка й Інсайти` / `Пам’ять про мене` + 1-тап `ActionProposalCard.tsx` із чекбоксами й бейджем «Гроші»).
+  - Глобальна шторка **`JorvisQuickDrawer.tsx`** у `LifeShell.tsx` (доступна з будь-якої сторінки, `Alt+J` та кругла кнопка `ДЖ` у мобільному хедері).
+  - Жива картка **`JorvisPulseCard.tsx`** на головній `/life` (0 мс затримки SSR із кешу `life_ai_insights`, фонове оновлення з 6-год кешем).
+- **Свіжа верифікація (100% GREEN):**
+  - Web Vitest (`life-`): **58/58 файлів, 345/345 тестів PASS** (вкл. 6/6 нових TDD-тестів у `src/lib/__tests__/life-jorvis-ai.test.ts`).
+  - `tsc --noEmit`: **0 помилок**; `eslint` (28 файлів): **0 помилок, 0 попереджень**; `impeccable --json`: **`[]`**; `FORBIDDEN_COUNT=0`; `npm run build` (`next build --webpack`): **exit 0 (`69/69` сторінок)**.
+- **Стан релізу й чесні межі:**
+  - Усі зміни локальні в гілці `life-os-m1` (ще не закомічені й не викачені на прод — `https://mobimarket-ua.vercel.app` залишається на `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR` Android `2.1.1` + F8). Паралельні незакомічені файли CRM недоторкані.
+  - `GEMINI_API_KEY` уже налаштований на Vercel (`Development / Preview / Production`), але в локальному `.env.local` рядок був порожній — тому живий виклик реального Gemini API на твоєму акаунті ще не виконувався (пройдемо одразу після деплою або підтягування ключа локально).
+- **Застосовані скіли:** `product-manager`, `traceability-audit`, `brainstorming`, `ai-sdk`, `build-agents`, `gemini-api-dev` (щойно встановлено з `google-gemini/gemini-skills` в `~\.agents\skills\gemini-api-dev`), `supabase-postgres-best-practices`, `life-os-finance`, `test-driven-development`, `impeccable` (`docs/life-os/design`), локальна документація Next.js 16 `route.md`.
+- **Наступний крок (і критерій завершення):** отримати підтвердження власника на коміт + push у `origin/life-os-m1` та прод-деплой через чистий detached worktree (або локальний тест із підтягнутим `GEMINI_API_KEY`), перевірити живий діалог, 1-тап створення дерева *Ціль → Проєкт → Задачі* і «Жорстку прожарку» на реальному акаунті.
+
 ## 02.01.2027 · 118 · Завершено F8: Rhythm 2.0 Craft Edition для `/life/inbox`, `/life/notes` та `/life/search` (закрито останні 3 legacy-сторінки V1)
 
 Власник помітив, що `/life/inbox` і `/life/notes` (а також `/life/search`) ще залишалися на старому легасі `JournalPage` / `Journal.tsx` із битими V1-посиланнями (`/life/areas?view=...`) і записом цілей у старий `body.items`. Усі три маршрути повністю переведено на **Rhythm 2.0 Craft Edition V2** (0 нових SQL-міграцій, 100% сумісність із журналом і Android-віджетами `2.1.1`):

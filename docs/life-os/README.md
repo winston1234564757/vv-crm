@@ -1,5 +1,11 @@
 # Life OS · єдина точка входу
 
+## 02.01.2027 · 119 · Локально готово до релізу: F9 «Джорвіс» (ШІ-наставник «старший брат», 100% доступ до Life OS, 1-тап автоматизація контенту)
+
+- **Статус:** реалізовано й перевірено локально в `life-os-m1` (ще не пушили й не викатували на прод; поточний прод — `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`, `2.1.1` + F8).
+- **Що додано:** 5 таблиць `life_ai_*` у Supabase (`20270102180000_life_jorvis_ai.sql`, owner-only RLS застосовано), 2-рівневий мозок на `@google/genai@3.12.0` (гарячий 100% зріз + 6 Read-інструментів), 13 типів дій у 1-тап картці-пакеті (`Мрія → Ціль → Проєкт → Задачі`, витрати в копійках, звички, 9 сфер, правила дня), 10 захищених маршрутів `/api/life/jorvis/*` (SSE-стримінг), студія **`/life/jorvis`** (`Чат · Прожарка й Інсайти · Пам’ять про мене`), глобальна шторка `Alt+J` у `LifeShell` та жива картка `JorvisPulseCard` на `/life` (автоматично працює і в Android `2.1.1` WebView).
+- **Докази:** Web Vitest **58/58 (345/345)**, `tsc` 0, `eslint` 0, `impeccable` `[]`, `FORBIDDEN_COUNT=0`, `next build` **69/69** · [Дизайн-специфікація](../superpowers/specs/2027-01-02-life-os-jorvis-design.md) · [Checkpoint 119](spec/00-CONTINUE.md).
+
 ## 02.01.2027 · 118 · Опубліковано на проді: Android 2.1.1 (22) + F8 Craft Edition (`/life/inbox`, `/life/notes`, `/life/search`)
 
 - **Прод-деплой:** **`dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`** (`READY`, **[`https://mobimarket-ua.vercel.app`](https://mobimarket-ua.vercel.app)**, попередній — `dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`), коміти **`d17aed9`** + **`14dcae1`** у `origin/life-os-m1`, 0 CRM-файлів (`WORKTREE_DIRTY_COUNT=0`, runtime error logs `0`).
