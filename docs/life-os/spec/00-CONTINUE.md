@@ -1,5 +1,19 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 120 · Продакшн-хотфікс F9 Джорвіса: `503/429` retry + Flash failover + відновлення обрізаного JSON + 1-рядкова кнопка сайдбара
+
+За першим живим тестом власника на проді усунено два реальні інциденти Gemini API та візуальну дрібницю в `LifeShell.tsx`:
+
+- **`f460b75` (`dpl_xSaVMunMo8Fg9D8vyh3k71SdS5dx`):**
+  - Піднято `maxOutputTokens` (`8192` для Прожарки/Тижневого розбору, `2048` для Пульсу дня, `4096` для чату) + `thinkingBudget` guard для `gemini-2.5-*`, фільтр `!part.thought` у стримінгу чату та 3-рівневий `parseInsightModelOutput` із відновленням обрізаного JSON + retry без thinking при порожній відповіді (закрило `Unexpected end of JSON input`).
+  - Кнопку **`Джорвіс Alt+J`** у сайдбарі `LifeShell.tsx` вирівняно в один рівний рядок (`whitespace-nowrap`).
+- **`387cec7` (`dpl_3dj5RtiN5hJ12aWcvtfVHYoTg9rA`, поточний прод):**
+  - Додано 1-разовий retry (`1.2 с`) + автоматичне перемикання по всьому пулу Flash-моделей (`gemini-helium` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-2.5-flash` → `gemini-2.5-flash-lite`) при `404`, **`503 UNAVAILABLE / high demand`** та `429` — як у чаті, так і в Прожарці/Інсайтах.
+  - Сирі JSON-помилки Google замінено на чисті українські повідомлення (`mapGeminiError`).
+- **Свіжа верифікація:** `life-jorvis-ai.test.ts` **10/10 PASS** (регресії на обрізаний JSON, `503 UNAVAILABLE` failover і чисті помилки), `eslint` **0**, Vercel Production build **69/69 (`DEPLOY_EXIT=0`, `WORKTREE_DIRTY_COUNT=0`)**, 0 CRM-файлів зачеплено.
+- **Поточний стан прода (`02.01.2027`):** `https://mobimarket-ua.vercel.app` → **`dpl_3dj5RtiN5hJ12aWcvtfVHYoTg9rA`** (`READY`, попередній — `dpl_xSaVMunMo8Fg9D8vyh3k71SdS5dx`), релізний код F9 `2aa42c3` + `f460b75` + `387cec7`, 53 маршрути `/api/life/*`, 17 міграцій Supabase, Android APK `2.1.1 (22)` незмінний (`2 762 428` байт).
+- **Наступний крок (і критерій завершення):** власник тестує на живому проді [`https://mobimarket-ua.vercel.app/life/jorvis`](https://mobimarket-ua.vercel.app/life/jorvis) (і в Android `2.1.1` WebView): «Жорстку прожарку», живий чат із 1-тап карткою дій (`Мрія → Ціль → Проєкт → Задачі` / витрата), вкладку «Пам’ять про мене» та картку Пульсу на `/life`, і дає фідбек для тюнінгу або наступного кроку (напр. Етап 2 — нативна кнопка Джорвіса у віджеті Android `2.2` або фічі з V2.5).
+
 ## 02.01.2027 · 119 · Опубліковано на проді F9 «Джорвіс» — персональний ШІ-наставник («старший брат»), 100% доступ до Life OS, 1-тап автоматизація контенту та постійна аналітика (Gemini API)
 
 За прямим рішенням власника спроєктовано ([дизайн-специфікація](../../superpowers/specs/2027-01-02-life-os-jorvis-design.md)) і повністю реалізовано **Етап 1 Джорвіса** (Підхід 1 + Варіант 1 «1-тап картка-пакет», 0 змін у CRM-файлах, `src/types/database.ts` та `src/lib/utils/gemini.ts` недоторкані):
