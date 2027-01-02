@@ -137,13 +137,18 @@ export async function updatePart(id: string, prevState: ActionState | null, form
       origin_type: formData.get("origin_type") || null,
       payment_due_date: formData.get("payment_due_date") || null,
     };
-    const parsed = partSchema.parse(data);
+    // Defaults for new parts must never mark a deferred debt paid during edits.
+    const parsed = partSchema.omit({ status: true, payment_status: true }).parse(data);
     // `payment_method` описує платіж, а не деталь — колонки під нього в `parts`
     // немає, тож у запис він не їде.
     const { payment_method: _method, ...partFields } = parsed;
     void _method;
     const supabase = await createClient();
-    const { error } = await supabase.from("parts").update(partFields).eq("id", id);
+    const version = formData.get("expected_updated_at");
+    if (typeof version !== "string" || !version) throw new Error("Оновіть картку деталі");
+    const { data: updated, error } = await supabase.from("parts").update(partFields)
+      .eq("id", id).eq("updated_at", version).select("id").maybeSingle();
+    if (!error && !updated) throw new Error("Деталь змінилася. Оновіть картку перед збереженням");
     if (error) throw error;
 
     // Отримуємо поточного користувача для транзакцій
@@ -317,152 +322,6 @@ export async function bulkUpdatePartsTtn(ids: string[], ttn: string | null): Pro
 
     if (error) throw error;
     revalidatePath("/admin/parts");
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: parseError(err) };
-  }
-}
-
-// ============================================================
-// RECEIVE PART FROM TRANSIT — marks part as received on warehouse
-// ============================================================
-export async function receivePartFromTransit(
-  partId: string,
-  quantity: number,
-  safeId?: string | null,
-  paymentStatus: "paid" | "deferred" = "paid",
-  paymentDueDate?: string | null,
-  /* Спосіб оплати не має значення за замовчуванням «готівка» просто так:
-     ця дія викликається з інтерфейсу, де його питають, і сейф має дві
-     половини — списати треба з тієї, якою справді заплатили. */
-  paymentMethod: "cash" | "cashless" = "cash",
-): Promise<ActionState> {
-  try {
-    const { user } = await requireRole(MONEY_ROLES);
-    const supabase = await createClient();
-
-    // 1. Get part details
-    const { data: part, error: partErr } = await supabase
-      .from("parts")
-      .select("id, name, cost_price, status")
-      .eq("id", partId)
-      .single();
-    if (partErr || !part) throw new Error("Деталь не знайдено");
-
-    if (part.status === "in_stock") {
-      throw new Error("Ця деталь вже на складі");
-    }
-
-    // 2. Call RPC to mark as received and increment stock
-    const { error: rpcErr } = await supabase.rpc("receive_part_transit", {
-      p_part_id: partId,
-      p_quantity: quantity,
-    });
-    if (rpcErr) throw rpcErr;
-
-    // 3. Handle payment status
-    if (paymentStatus === "deferred") {
-      const debtAmount = part.cost_price * quantity;
-      const { error: updateErr } = await supabase
-        .from("parts")
-        .update({
-          payment_status: "deferred",
-          payment_due_date: paymentDueDate || null,
-          debt_amount: debtAmount
-        })
-        .eq("id", partId);
-      if (updateErr) throw updateErr;
-    } else if (safeId) {
-      const totalCost = part.cost_price * quantity;
-      if (totalCost > 0) {
-        const description = `Прийняття деталі на склад: ${part.name} (${quantity} шт.)`;
-        const { error: deductErr } = await supabase.rpc("purchase_inventory_item", {
-          item_type: "part",
-          item_id: partId,
-          safe_id: safeId,
-          amount: totalCost,
-          description,
-          user_id: user.id,
-          payment_method: paymentMethod,
-        });
-        if (deductErr) throw deductErr;
-      }
-    }
-
-    revalidatePath("/admin/parts");
-    revalidatePath("/admin");
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: parseError(err) };
-  }
-}
-
-// ============================================================
-// PAY DEFERRED PART — pays off supplier debt for a part from a safe
-// ============================================================
-export async function payDeferredPartAction(
-  partId: string,
-  safeId: string,
-  /* Спосіб оплати не має значення за замовчуванням «готівка» просто так:
-     ця дія викликається з інтерфейсу, де його питають, і сейф має дві
-     половини — списати треба з тієї, якою справді заплатили. */
-  paymentMethod: "cash" | "cashless" = "cash",
-): Promise<ActionState> {
-  try {
-    const { user } = await requireRole(MONEY_ROLES);
-    const supabase = await createClient();
-
-    // 1. Get part details
-    const { data: part, error: partErr } = await supabase
-      .from("parts")
-      .select("id, name, cost_price, payment_status, debt_amount, supplier_id")
-      .eq("id", partId)
-      .single();
-    if (partErr || !part) throw new Error("Деталь не знайдено");
-
-    if (part.payment_status !== "deferred" || part.debt_amount <= 0) {
-      throw new Error("Ця деталь не має відстроченого платежу або вже оплачена");
-    }
-
-    // 2. Check safe balance
-    const { data: safe, error: safeErr } = await supabase
-      .from("safes")
-      .select("id, name, balance")
-      .eq("id", safeId)
-      .single();
-    if (safeErr || !safe) throw new Error("Сейф не знайдено");
-
-    if (safe.balance < part.debt_amount) {
-      throw new Error(`Недостатньо коштів на сейфі "${safe.name}". Доступно: ${safe.balance} грн, потрібно: ${part.debt_amount} грн`);
-    }
-
-    // 3. Deduct from safe and register transaction atomically
-    const description = `Оплата боргу за деталь: ${part.name}`;
-    const { error: rpcErr } = await supabase.rpc("purchase_inventory_item", {
-      item_type: "part",
-      item_id: partId,
-      safe_id: safeId,
-      amount: part.debt_amount,
-      description,
-      user_id: user.id,
-      payment_method: paymentMethod,
-    });
-    if (rpcErr) throw rpcErr;
-
-    // 4. Update part status
-    const { error: updateErr } = await supabase
-      .from("parts")
-      .update({
-        payment_status: "paid",
-        paid_from_safe_id: safeId,
-        paid_at: new Date().toISOString(),
-        debt_amount: 0
-      })
-      .eq("id", partId);
-    if (updateErr) throw updateErr;
-
-    revalidatePath("/admin/parts");
-    revalidatePath("/admin");
     return { success: true };
   } catch (err) {
     return { success: false, error: parseError(err) };

@@ -1,3 +1,4 @@
+import {verifyReceipts,receiptMigration} from "./receipts.mjs";
 import {verifySales,salesMigration} from "./sales.mjs";
 // Run from repository root. Never connect to an existing database.
 import assert from "node:assert/strict";
@@ -161,10 +162,13 @@ try {
   assert.equal(await sql("select bool_and((value->>'other')::boolean) from settings"),"t");
   console.log("PASS owner only, payout rollback, retries and competing withdrawals across registers");
   await verifySales({sql,file,temporary,owner,seller,cash,bank,payout});
+  await verifyReceipts({sql,file,temporary,owner,manager,seller});
   const dump=join(temporary,"fixture.dump");
   await command("pg_dump",...connection,"-Fc","-f",dump,"postgres");
   await sql("create database restored");
   await command("pg_restore",...connection,"--exit-on-error","-d","restored",dump);
+  const journal="select jsonb_agg(to_jsonb(x) order by id) from crm_inventory_receipts x";
+  assert.equal(await psql("-d","restored","-c",journal),await sql(journal));
   assert.equal(await psql("-d","restored","-c",snapshot),await sql(snapshot));
   assert.equal(await psql("-d","restored","-c",post(request)),tx);
   assert.equal(await psql("-d","restored","-c",payout(pk)),paid[0]);
@@ -175,6 +179,7 @@ try {
     const input = readFileSync(0, "utf8").trim();
     if (!/^[0-9a-f]+$/i.test(input)) throw Error("Expected a hex-encoded snapshot");
     const tables = JSON.parse(Buffer.from(input,"hex").toString("utf8"));
+    const hasInventory = tables.some(row=>row.t==="safes");
     const hasSales = tables.some(row=>row.t==="sales");
     const snapshotSchema = tables
       .find(row=>row.t==="transactions")?.cols ?? "";
@@ -187,7 +192,8 @@ try {
       migrations.push(readFileSync(payoutMigration,"utf8"));
       additions.push("payout_request_id","profit_before","profit_after");
     }
-    if(hasSales) migrations.push(readFileSync(salesMigration,"utf8"));
+    if(hasInventory) migrations.push(readFileSync(receiptMigration,"utf8"));
+    else if(hasSales) migrations.push(readFileSync(salesMigration,"utf8"));
     await sql("create database recovery_check");
     const script = `set timezone='UTC';
       create table profiles(id uuid primary key, role text not null);
@@ -195,9 +201,9 @@ try {
         convert_from(decode('${input}','hex'),'UTF8')::jsonb
       ) as rowset(t text,cols text,rows jsonb);
       do $$ declare item record; begin
-        if (select count(distinct t) from backup)<>${hasSales ? 16 : 5} then raise exception 'snapshot incomplete'; end if;
+        if (select count(distinct t) from backup)<>${hasInventory ? 22 : hasSales ? 16 : 5} then raise exception 'snapshot incomplete'; end if;
         for item in select * from backup loop
-          if item.t not in ('transactions','expenses','expense_categories','cash_registers','settings','sales','payment_splits','sale_items','devices','accessories','parts','services','client_orders','shop_promotions','partners','customers')
+          if item.t not in ('transactions','expenses','expense_categories','cash_registers','settings','sales','payment_splits','sale_items','devices','accessories','parts','services','client_orders','shop_promotions','partners','customers','safes','inventory_movements','purchases','purchase_items','crm_sale_funds','crm_fund_history')
             or item.cols !~ '^[][a-z0-9_ ,"()]+$' then raise exception 'unsupported schema'; end if;
           execute format('create table public.%I (%s, primary key(id))',item.t,item.cols);
           execute format('insert into public.%I select * from jsonb_populate_recordset(null::public.%I,$1)',item.t,item.t)
@@ -207,7 +213,7 @@ try {
       ${migrations.join("\n")}
       do $$ declare item record; actual jsonb; begin
         for item in select * from backup loop
-          execute format('select coalesce(jsonb_agg((to_jsonb(x) - $1) order by id),''[]'') from public.%I x',item.t)
+          execute format('select coalesce(jsonb_agg((to_jsonb(x) - $1) order by id::text),''[]'') from public.%I x',item.t)
             into actual using string_to_array('${additions.join(",")}',',');
           if actual is distinct from item.rows then raise exception 'history changed'; end if;
         end loop;

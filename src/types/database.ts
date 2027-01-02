@@ -3858,6 +3858,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      post_crm_inventory_receipt: {
+        Args: {
+          p_actor: string; p_request: string; p_kind: string; p_item: string
+          p_quantity: number; p_amount: number; p_mode: string
+          p_safe: string | null; p_method: string | null; p_due: string | null; p_note: string | null
+        }
+        Returns: string
+      }
       post_crm_sale: {
         Args: { p_actor: string; p_request: string; p_kind: string; p_input: Json }
         Returns: string

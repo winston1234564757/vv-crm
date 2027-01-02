@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { IconSearch, IconEdit, IconDelete, IconWarning } from "@/components/icons";
-import { deletePart, bulkUpdatePartsTtn, receivePartFromTransit, payDeferredPartAction, returnPartToSupplier } from "@/lib/actions/parts";
+import { ReceiptPaymentFields, useReceiptForm } from "@/components/forms/ReceiptPayment";
+import { deletePart, bulkUpdatePartsTtn, returnPartToSupplier } from "@/lib/actions/parts";
 import Drawer from "@/components/ui/Drawer";
 import { PartForm } from "@/components/forms/PartForm";
 import { PartDetailView } from "@/components/PartDetailView";
@@ -46,16 +47,11 @@ export function PartsTable({
 
   // Receive from transit modal state
   const [receivePart, setReceivePart] = useState<PartRow | null>(null);
-  const [receiveQty, setReceiveQty] = useState(1);
-  const [isReceiving, setIsReceiving] = useState(false);
-  const [selectedSafeId, setSelectedSafeId] = useState<string>("");
-  const [receivePaymentStatus, setReceivePaymentStatus] = useState<"paid" | "deferred">("paid");
-  const [receiveDueDate, setReceiveDueDate] = useState<string>("");
-
-  // Pay supplier debt state
+  const [receiveQty, setReceiveQty] = useState("1");
   const [payingPart, setPayingPart] = useState<PartRow | null>(null);
-  const [isPayingDebt, setIsPayingDebt] = useState(false);
-  const [paySafeId, setPaySafeId] = useState<string>("");
+  const receipt = useReceiptForm();
+  const quantity = Number(receiveQty);
+  const total = (receivePart?.cost_price ?? 0) * quantity;
 
   // Return to supplier state
   const [returnPart, setReturnPart] = useState<PartRow | null>(null);
@@ -84,22 +80,7 @@ export function PartsTable({
     );
   }
   async function handleReceive() {
-    if (!receivePart) return;
-    setIsReceiving(true);
-    const res = await receivePartFromTransit(
-      receivePart.id,
-      receiveQty,
-      receivePaymentStatus === "paid" ? (selectedSafeId || null) : null,
-      receivePaymentStatus,
-      receivePaymentStatus === "deferred" ? receiveDueDate : null
-    );
-    setIsReceiving(false);
-    if (res.success) {
-      setReceivePart(null);
-    } else {
-      setError(res.error ?? "Помилка прийомки");
-      setReceivePart(null);
-    }
+    if (receivePart && await receipt.submit("part", receivePart.id, total, quantity)) setReceivePart(null);
   }
 
   async function handleDelete(id: string) {
@@ -283,12 +264,9 @@ export function PartsTable({
                     {p.status === "transit" && (
                       <button
                         onClick={() => { 
-                          setReceivePart(p); 
-                          setReceiveQty(1); 
-                          setReceivePaymentStatus("paid");
-                          setReceiveDueDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
-                          const opexSafe = safes.find(s => s.type === "opex" || s.name.toLowerCase().includes("opex"));
-                          setSelectedSafeId(opexSafe ? opexSafe.id : (safes[0]?.id || ""));
+                          setReceivePart(p);
+                          setReceiveQty("1");
+                          receipt.reset(p.cost_price);
                         }}
                         className="flex h-8 items-center gap-1.5 px-3 rounded-xl bg-emerald/10 hover:bg-emerald/20 text-emerald text-xs font-semibold transition-colors cursor-pointer"
                       >
@@ -299,7 +277,7 @@ export function PartsTable({
                       <button
                         onClick={() => {
                           setPayingPart(p);
-                          setPaySafeId(safes.find(s => s.type === "opex" || s.name.toLowerCase().includes("opex"))?.id ?? safes[0]?.id ?? "");
+                          receipt.reset(p.debt_amount);
                         }}
                         className="flex h-8 items-center gap-1.5 px-3 rounded-xl bg-rose/10 hover:bg-rose/20 text-rose text-xs font-semibold transition-colors cursor-pointer"
                       >
@@ -437,12 +415,9 @@ export function PartsTable({
                           {p.status === "transit" && (
                             <button
                               onClick={() => { 
-                                setReceivePart(p); 
-                                setReceiveQty(1); 
-                                setReceivePaymentStatus("paid");
-                                setReceiveDueDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
-                                const opexSafe = safes.find(s => s.type === "opex" || s.name.toLowerCase().includes("opex"));
-                                setSelectedSafeId(opexSafe ? opexSafe.id : (safes[0]?.id || ""));
+                                setReceivePart(p);
+                                setReceiveQty("1");
+                                receipt.reset(p.cost_price);
                               }}
                               className="btn-press rounded-lg bg-emerald/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald transition-colors hover:bg-emerald/20 cursor-pointer whitespace-nowrap"
                             >
@@ -453,7 +428,7 @@ export function PartsTable({
                             <button
                               onClick={() => {
                                 setPayingPart(p);
-                                setPaySafeId(safes.find(s => s.type === "opex" || s.name.toLowerCase().includes("opex"))?.id ?? safes[0]?.id ?? "");
+                                receipt.reset(p.debt_amount);
                               }}
                               className="btn-press rounded-lg bg-rose/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose transition-colors hover:bg-rose/20 cursor-pointer whitespace-nowrap"
                             >
@@ -526,97 +501,28 @@ export function PartsTable({
       {/* Receive from transit modal */}
       {receivePart && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 animate-entry">
-          <div className="mx-4 w-full max-w-sm rounded-2xl bg-surface p-6 shadow-2xl">
+          <div className="mx-4 w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface p-6 shadow-2xl">
             <h3 className="text-base font-bold text-text-primary mb-1 tracking-tight">✅ Прийняти на склад</h3>
             <p className="text-sm text-text-secondary mb-4 leading-snug">{receivePart.name}</p>
  
             <div className="space-y-3">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-text-secondary">Кількість одиниць що прийняються</label>
+                <label className="mb-1.5 block text-xs font-medium text-text-secondary">Кількість одиниць</label>
                 <input
                   type="number"
                   min="1"
+                  disabled={receipt.pending}
                   value={receiveQty}
-                  onChange={(e) => setReceiveQty(parseInt(e.target.value) || 1)}
+                  onChange={(e) => setReceiveQty(e.target.value)}
                   className="w-full rounded-xl border border-warm-border px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40"
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-text-secondary">Спосіб оплати при прийомці</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setReceivePaymentStatus("paid")}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      receivePaymentStatus === "paid"
-                        ? "border-violet bg-violet/5 text-violet"
-                        : "border-warm-border bg-warm-surface text-text-secondary hover:border-border-strong"
-                    }`}
-                  >
-                    <span>💳</span>
-                    <span>Оплатити зараз</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceivePaymentStatus("deferred")}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      receivePaymentStatus === "deferred"
-                        ? "border-rose bg-rose/5 text-rose"
-                        : "border-warm-border bg-warm-surface text-text-secondary hover:border-border-strong"
-                    }`}
-                  >
-                    <span>📅</span>
-                    <span>Відкладена оплата</span>
-                  </button>
-                </div>
-              </div>
+              <ReceiptPaymentFields form={receipt} kind="part" safes={safes} amount={total} />
 
-              {receivePaymentStatus === "paid" && safes.length > 0 && (
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-text-secondary font-semibold">Сейф для списання коштів</label>
-                  <select
-                    value={selectedSafeId}
-                    onChange={(e) => setSelectedSafeId(e.target.value)}
-                    className="w-full rounded-xl border border-warm-border bg-surface px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40 cursor-pointer"
-                  >
-                    <option value="">Не списувати (без оплати)</option>
-                    {safes.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.balance.toLocaleString()} ₴)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {receivePaymentStatus === "deferred" && (
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-text-secondary font-semibold">Дата оплати постачальнику</label>
-                  <input
-                    type="date"
-                    value={receiveDueDate}
-                    onChange={(e) => setReceiveDueDate(e.target.value)}
-                    required
-                    className="w-full rounded-xl border border-warm-border px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40"
-                  />
-                </div>
-              )}
- 
-              <div className="rounded-xl bg-emerald/5 border border-emerald/20 p-3 text-xs text-text-secondary">
-                <p className="font-medium text-text-primary mb-0.5">Сума прийомки</p>
-                <p className="text-sm font-bold text-emerald">{(receivePart.cost_price * receiveQty).toLocaleString()} грн</p>
-                <p className="mt-1 text-[10px] text-text-secondary">
-                  {receivePaymentStatus === "deferred"
-                    ? "Буде сформовано заборгованість постачальнику. Кошти з сейфів зараз не списуються."
-                    : selectedSafeId 
-                      ? "Гроші будуть списані з обраного сейфу автоматично, буде створено фінансову транзакцію." 
-                      : "Списання коштів вимкнено. Гроші з сейфів не будуть списані."}
-                </p>
-              </div>
- 
               <div className="flex gap-2 pt-1">
                 <button
+                  disabled={receipt.pending}
                   onClick={() => setReceivePart(null)}
                   className="flex-1 rounded-xl border border-warm-border py-2.5 text-sm text-text-secondary hover:bg-warm-surface transition-colors cursor-pointer"
                 >
@@ -624,10 +530,10 @@ export function PartsTable({
                 </button>
                 <button
                   onClick={handleReceive}
-                  disabled={isReceiving}
+                  disabled={!receipt.valid(total, quantity)}
                   className="flex-1 rounded-xl bg-emerald py-2.5 text-sm font-semibold text-white hover:bg-emerald/90 disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  {isReceiving ? "Приймаю..." : "Прийняти на склад"}
+                  {receipt.pending ? "Приймаю..." : "Прийняти на склад"}
                 </button>
               </div>
             </div>
@@ -638,7 +544,7 @@ export function PartsTable({
       {/* Pay debt modal */}
       {payingPart && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 animate-entry">
-          <div className="mx-4 w-full max-w-sm rounded-2xl bg-surface p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+          <div className="mx-4 w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             <h3 className="text-base font-bold text-text-primary mb-1 tracking-tight">💳 Оплатити борг постачальнику</h3>
             <p className="text-sm text-text-secondary mb-4 leading-snug">{payingPart.name}</p>
 
@@ -655,25 +561,11 @@ export function PartsTable({
                 )}
               </div>
 
-              {safes.length > 0 && (
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-text-secondary font-semibold">Оплатити з сейфу</label>
-                  <select
-                    value={paySafeId}
-                    onChange={(e) => setPaySafeId(e.target.value)}
-                    className="w-full rounded-xl border border-warm-border bg-surface px-4 py-2.5 text-sm text-text-primary outline-none focus:border-violet/40 cursor-pointer"
-                  >
-                    {safes.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.balance.toLocaleString()} ₴)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <ReceiptPaymentFields form={receipt} kind="debt" safes={safes} amount={payingPart.debt_amount} />
 
               <div className="flex gap-2 pt-2">
                 <button
+                  disabled={receipt.pending}
                   onClick={() => setPayingPart(null)}
                   className="flex-1 rounded-xl border border-warm-border py-2.5 text-sm text-text-secondary hover:bg-warm-surface transition-colors cursor-pointer"
                 >
@@ -681,20 +573,12 @@ export function PartsTable({
                 </button>
                 <button
                   onClick={async () => {
-                    if (!paySafeId) return;
-                    setIsPayingDebt(true);
-                    const res = await payDeferredPartAction(payingPart.id, paySafeId);
-                    setIsPayingDebt(false);
-                    if (res.success) {
-                      setPayingPart(null);
-                    } else {
-                      setError(res.error ?? "Помилка оплати боргу");
-                    }
+                    if (await receipt.submit("debt", payingPart.id, payingPart.debt_amount)) setPayingPart(null);
                   }}
-                  disabled={isPayingDebt || !paySafeId}
+                  disabled={!receipt.valid(payingPart.debt_amount)}
                   className="flex-1 rounded-xl bg-violet py-2.5 text-sm font-semibold text-white hover:bg-violet-hover disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  {isPayingDebt ? "Оплата..." : "Сплатити"}
+                  {receipt.pending ? "Оплата..." : "Сплатити"}
                 </button>
               </div>
             </div>

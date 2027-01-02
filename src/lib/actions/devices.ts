@@ -377,7 +377,9 @@ export async function updateDeviceStatus(
     const { error } = await supabase
       .from("devices")
       .update(updatePayload)
-      .eq("id", id);
+      .eq("id", id)
+      .neq("status", "transit")
+      .select("id").single();
 
     if (error) throw error;
 
@@ -399,6 +401,10 @@ export async function bulkUpdateDevicesStatus(
 ): Promise<ActionState> {
   try {
     const supabase = await createClient();
+    const { data: transit, error: lookupError } = await supabase.from("devices")
+      .select("id").in("id", ids).eq("status", "transit").limit(1);
+    if (lookupError) throw lookupError;
+    if (transit?.length) throw new Error("Прийміть пристрої в дорозі окремо через кнопку «Прийняти»");
     const updatePayload: DeviceUpdate = { status };
     if (status === "service") {
       updatePayload.needs_repair = true;
@@ -408,7 +414,8 @@ export async function bulkUpdateDevicesStatus(
     const { error } = await supabase
       .from("devices")
       .update(updatePayload)
-      .in("id", ids);
+      .in("id", ids)
+      .neq("status", "transit");
 
     if (error) throw error;
 
@@ -496,72 +503,6 @@ export async function bulkUpdateDevicesTtn(ids: string[], ttn: string): Promise<
     return { success: false, error: parseError(err) };
   }
 }
-
-export async function receiveDeviceFromTransit(
-  deviceId: string,
-  safeId?: string | null,
-  /* Спосіб оплати не має значення за замовчуванням «готівка» просто так:
-     ця дія викликається з інтерфейсу, де його питають, і сейф має дві
-     половини — списати треба з тієї, якою справді заплатили. */
-  paymentMethod: "cash" | "cashless" = "cash",
-): Promise<ActionState> {
-  try {
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) throw new Error("Unauthorized: " + (authError?.message || ""));
-
-    // 1. Отримуємо дані про пристрій
-    const { data: device, error: devErr } = await supabase
-      .from("devices")
-      .select("id, brand, model, status, cost_price")
-      .eq("id", deviceId)
-      .single();
-
-    if (devErr || !device) throw new Error("Пристрій не знайдено");
-    if (device.status !== "transit") {
-      throw new Error("Пристрій не перебуває в дорозі (transit)");
-    }
-
-    // 2. Оновлюємо статус пристрою на складі
-    const { error: updateErr } = await supabase
-      .from("devices")
-      .update({ status: "in_stock" })
-      .eq("id", deviceId);
-
-    if (updateErr) throw updateErr;
-
-    // 3. Якщо вказано сейф та ціна закупівлі більша за 0, списуємо кошти
-    if (safeId) {
-      const amount = device.cost_price;
-      if (amount > 0) {
-        const description = `Прийняття пристрою на склад: ${device.brand} ${device.model}`;
-        const { error: deductErr } = await supabase.rpc("purchase_inventory_item", {
-          item_type: "device",
-          item_id: deviceId,
-          safe_id: safeId,
-          amount: amount,
-          description,
-          user_id: user.id,
-          payment_method: paymentMethod,
-        });
-        if (deductErr) throw deductErr;
-      }
-    }
-
-    revalidatePath("/admin/devices");
-    revalidatePath("/admin");
-    revalidatePath("/admin/repairs");
-    invalidateShopCache(["catalog"]);
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: parseError(err) };
-  }
-}
-
-
-
-
-
 
 export async function updateDevice(id: string, prevState: ActionState | null, formData: FormData): Promise<ActionState> {
   try {
@@ -904,4 +845,3 @@ export async function attachPartToDevice(deviceId: string, partId: string, quant
     return { success: false, error: parseError(err) };
   }
 }
-

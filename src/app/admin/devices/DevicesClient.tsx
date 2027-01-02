@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import type { Database } from "@/types/database";
 
 import { ListPageShell } from "@/components/list/ListPageShell";
 import { useListQuery } from "@/components/list/useListQuery";
 import { Tabs, type TabItem } from "@/components/ui/Tabs";
 import { Toolbar, SearchField } from "@/components/ui/Toolbar";
+import { ReceiptPaymentFields, useReceiptForm } from "@/components/forms/ReceiptPayment";
 import { Select } from "@/components/ui/Select";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -28,7 +29,6 @@ import {
   updateDevicePrice,
   bulkUpdateDevicesStatus,
   bulkUpdateDevicesTtn,
-  receiveDeviceFromTransit,
 } from "@/lib/actions/devices";
 import { createWarehouseRepair } from "@/lib/actions/repairs";
 import { Textarea } from "@/components/ui/Textarea";
@@ -102,7 +102,7 @@ export function DevicesClient({
   const [sellingDevice, setSellingDevice] = useState<DeviceWithRepairs | null>(null);
   const [receivingDevice, setReceivingDevice] = useState<DeviceWithRepairs | null>(null);
   const [deletingDevice, setDeletingDevice] = useState<DeviceWithRepairs | null>(null);
-  const [selectedSafeId, setSelectedSafeId] = useState("");
+  const receipt = useReceiptForm();
 
   // Quick repricing modal state
   const [repricingDevice, setRepricingDevice] = useState<DeviceWithRepairs | null>(null);
@@ -135,9 +135,14 @@ export function DevicesClient({
    * this, so searching for a sold device while standing on "В наявності" shows
    * "Архів (1)" rather than an empty screen that reads as "it does not exist".
    */
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const base = useMemo(() => {
     const q = query.search.trim().toLowerCase();
-    const nowMs = Date.now();
 
     const filtered = rows.filter((d) => {
       if (q) {
@@ -166,7 +171,7 @@ export function DevicesClient({
 
       if (query.filters.period !== "all") {
         const updated = new Date(d.updated_at).getTime();
-        const now = new Date();
+        const now = new Date(nowMs);
         const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
         const day = 24 * 60 * 60 * 1000;
         if (query.filters.period === "today" && updated < startOfToday) return false;
@@ -200,7 +205,7 @@ export function DevicesClient({
       // default "newest"
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [rows, query.search, query.filters]);
+  }, [rows, query.search, query.filters, nowMs]);
 
   const counts = useMemo(() => {
     const c: Record<Segment, number> = {
@@ -283,7 +288,7 @@ export function DevicesClient({
               variant="secondary"
               onClick={() => {
                 setReceivingDevice(d);
-                setSelectedSafeId("");
+                receipt.reset(d.cost_price);
               }}
             >
               Прийняти
@@ -774,7 +779,7 @@ export function DevicesClient({
       {/* Прийом із дороги — рухає гроші з сейфа */}
       <Modal
         isOpen={!!receivingDevice}
-        onClose={() => setReceivingDevice(null)}
+        onClose={() => { if (!receipt.pending) setReceivingDevice(null); }}
         title="Прийняти пристрій на склад"
         description={
           receivingDevice ? `${receivingDevice.brand} ${receivingDevice.model}` : undefined
@@ -782,39 +787,28 @@ export function DevicesClient({
         size="sm"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setReceivingDevice(null)}>
+            <Button variant="ghost" disabled={receipt.pending} onClick={() => setReceivingDevice(null)}>
               Скасувати
             </Button>
             <Button
-              isLoading={isPending}
-              onClick={() =>
-                receivingDevice &&
-                run(
-                  () => receiveDeviceFromTransit(receivingDevice.id, selectedSafeId || null),
-                  () => setReceivingDevice(null),
-                )
-              }
+              isLoading={receipt.pending}
+              disabled={!receivingDevice || !!receivingDevice.purchase_id || !receipt.valid(receivingDevice.cost_price)}
+              onClick={async () => {
+                if (receivingDevice && await receipt.submit("device", receivingDevice.id, receivingDevice.cost_price)) {
+                  setReceivingDevice(null);
+                }
+              }}
             >
               Прийняти
             </Button>
           </>
         }
       >
-        {safes.length > 0 && (
-          <Select
-            label="Сейф для списання коштів"
-            value={selectedSafeId}
-            onChange={(e) => setSelectedSafeId(e.target.value)}
-            hint="Собівартість буде списана з обраного сейфа."
-          >
-            <option value="">Не списувати</option>
-            {safes.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        )}
+        {receivingDevice && (receivingDevice.purchase_id ? (
+          <p>Цей пристрій належить до поставки. Прийміть її в розділі «Закупівлі».</p>
+        ) : (
+          <ReceiptPaymentFields form={receipt} kind="device" safes={safes} amount={receivingDevice.cost_price} />
+        ))}
       </Modal>
 
       {/* Складський ремонт — два поля, бо клієнта, гарантії й квитанції тут немає */}

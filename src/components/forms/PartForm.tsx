@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useEffect, useState, useRef } from "react";
-import { PaymentMethodPicker } from "@/components/ui/PaymentMethodPicker";
 import {
   PaymentSourcePicker,
   spendableRegisters,
@@ -79,6 +78,7 @@ export function PartForm({
   return (
     <>
       <form ref={formRef} action={formAction} onSubmit={handleSubmit} className="space-y-4 p-2">
+        {part && <input type="hidden" name="expected_updated_at" value={part.updated_at} />}
         {adjustmentData && pendingAdjustment && (
           <>
             <input type="hidden" name="adjustment_action" value={adjustmentData.action} />
@@ -301,7 +301,7 @@ export function PartForm({
         itemName={part?.name || "Деталь"}
         oldCost={pendingAdjustment.oldCost}
         newCost={pendingAdjustment.newCost}
-        safes={safes as any}
+        safes={safes}
         registers={registers}
         isPending={pending}
       />
