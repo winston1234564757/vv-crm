@@ -1,5 +1,16 @@
 # Стан проєкту, шлях до релізу та відкриті рішення
 
+## 02.01.2027 · 118 · Опубліковано на проді: Android 2.1.1 (22) + F8 Craft Edition (`/life/inbox`, `/life/notes`, `/life/search`)
+
+Випущено на продакшн патч **Android `2.1.1 (22)`** (після `2.1.0 (21)` живих інтерактивних віджетів) разом із **F8** (повний переїзд останніх 3 сторінок V1 на Rhythm 2.0 Craft Edition).
+
+- **GitHub:** `origin/life-os-m1`, коміти **`d17aed9`** (Android `2.1.1`) + **`14dcae1`** (F8 Craft `/life/inbox`, `/life/notes`, `/life/search`), 0 CRM-файлів (попередній прод `2.1.0` — `d09afae` / `dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`).
+- **Vercel Production:** **`dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`** (`READY`, аліас **`https://mobimarket-ua.vercel.app`**, зібрано з чистого detached worktree `WORKTREE_DIRTY_COUNT=0`, `vercel logs --level error --since 15m` → 0 помилок).
+- **Android APK:** `public/downloads/life-os.apk` (`com.vvcrm.lifeos`, `2.1.1 (22)`), розмір **`2 762 428` байт**, SHA-256 **`5147e23ca14e26abee19865de79672e846de8b9e6ec74dfd86e4eb5a84a6e881`** (`SHA_MATCH=True` на завантаженому з прода файлі; debug-підпис збережено для безшовного оновлення поверх `2.1.0`).
+- **Ключові результати (`2.1.0 → 2.1.1` + F8):** 8 живих інтерактивних Craft Bento віджетів (відкриті суми без маскування, 10-хв автооновлення, 1-тап дії на місці + `HabitsWidget`, перероблені `MoneyWidget` і `TodayWidget` без порожніх вертикальних зон); прозорий Compose-оверлей `QuickWidgetSheetActivity` із 20+ витратами / 5 доходами + `+ Своя`, думками/задачами й Keystore-офлайн-чергою; 4 нові V2 Widget API (43 `/api/life/*`); та F8 Craft Edition `/life/inbox` (GTD-тріаж у `life_tasks` і V2 `life_aims`), `/life/notes` і `/life/search` (реальні V2-таблиці).
+- **Перевірки:** `vitest life-` **57/57 (339/339 PASS)**, `tsc --noEmit` 0, `eslint` 0, `impeccable --json` `[]`, `FORBIDDEN_COUNT=0`, `next build` 69/69, Gradle `:app:testDebugUnitTest :app:assembleRelease` **28/28 сьютів (81/81 PASS) + R8 SUCCESS**, живий прод smoke (`GET /life-app 200 v2.1.1`, `SHA_MATCH=True`, `/life/inbox|notes|search 307`, `/api/life/* 401/403`, 0 помилок у логах). Деталі: [QA 2.1.0 / 2.1.1](../qa/2027-01-02-android-v21-interactive-widgets.md) · [Checkpoint 118](00-CONTINUE.md).
+- **Наступний крок:** ручна перевірка Android `2.1.1 (22)` і F8 на фізичному телефоні власника та подальші точкові покращення в новому свіжому чаті з Чекпоінта 118.
+
 ## 02.01.2027 · 114 · Опубліковано Life OS V2 + Android 2.0.0 (20) — усі фази F0–F7 на проді
 
 Повний випуск **Life OS V2 (Rhythm 2.0 Craft Edition, фази F0–F7)** на вебі та Android **`2.0.0` (`versionCode = 20`)**.

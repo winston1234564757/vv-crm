@@ -1,8 +1,8 @@
 # П’ять етапів після 1.8.0
 
-## 02.01.2027 · 115 · Історичний етап закрито й замінено релізом Life OS V2 (F0–F7 + Android 2.0.0)
+## 02.01.2027 · 118 · Історичний етап закрито й замінено релізом Life OS V2 (F0–F8 + Android 2.1.1 (22))
 
-Увесь функціональний обсяг етапів 1.8.0–1.9.3 перенесено з `life_plans.body` JSONB у чисті реляційні таблиці Supabase з RLS (`20270101120000_life_v2_tables.sql`, `20270101120100_life_media_bucket.sql`, `20270102000000_life_v2_hierarchy_tiers.sql`), перебудовано в дизайн-каноні **Rhythm 2.0 Craft Edition** та випущено на продакшн як **Life OS V2 + Android 2.0.0 (20)** (`cfb4eab`, `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`). Цей документ збережено як історичну карту трасування рішень 85–88; актуальний план і статус — у [PLAN-V2-RESET.md](../PLAN-V2-RESET.md), [00-CONTINUE.md](00-CONTINUE.md) та [QA F7](../qa/2027-01-02-f7-android-v2-release.md).
+Увесь функціональний обсяг етапів 1.8.0–1.9.3 перенесено з `life_plans.body` JSONB у чисті реляційні таблиці Supabase з RLS (`20270101120000_life_v2_tables.sql`, `20270101120100_life_media_bucket.sql`, `20270102000000_life_v2_hierarchy_tiers.sql`), повністю перебудовано в дизайн-каноні **Rhythm 2.0 Craft Edition (F0–F8 включно з `/life/inbox`, `/life/notes`, `/life/search`)** та випущено на продакшн як **Life OS V2 + Android `2.1.1 (22)`** з 8 живими інтерактивними Craft Bento віджетами (`d17aed9` + `14dcae1`, `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`). Цей документ збережено як історичну карту трасування рішень 85–88; актуальний план і статус — у [PLAN-V2-RESET.md](../PLAN-V2-RESET.md), [00-CONTINUE.md](00-CONTINUE.md) та [QA 2.1.0 / 2.1.1](../qa/2027-01-02-android-v21-interactive-widgets.md).
 
 ## 31.12.2026 · 88 · Випущено
 

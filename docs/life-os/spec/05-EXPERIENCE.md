@@ -1,13 +1,14 @@
 # «Сьогодні» · інтерфейс і показники
 
-## 02.01.2027 · 115 · Rhythm 2.0 Craft Edition + Android 2.0.0 на проді
+## 02.01.2027 · 118 · 100% Rhythm 2.0 Craft Edition (F0–F8) + Craft Bento віджети Android 2.1.1 (22) на проді
 
-Дизайн-канон **Rhythm 2.0 Craft Edition** (`docs/life-os/design/DESIGN.md`) та всі чотири рішення **Q&A 92.1** повністю реалізовані й викачені на прод (`https://mobimarket-ua.vercel.app`, `cfb4eab`, `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`, `impeccable --json` → `[]`):
+Дизайн-канон **Rhythm 2.0 Craft Edition** (`docs/life-os/design/DESIGN.md`) і всі рішення **Q&A 92.1** та `02.01.2027` реалізовані **на 100% маршрутів Life OS без жодної legacy V1 сторінки** та викачені на прод (`https://mobimarket-ua.vercel.app`, `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`, `impeccable --json` → `[]`, `FORBIDDEN_COUNT=0`):
 
 - **«Сьогодні» (`/life` → `TodayWorkspace.tsx`):** чистий Craft Bento без панорами `town.webp` і M0-хвоста; читання ≤5 с: Obsidian Hero з 1 фокусною дією дня (`selectDayFocus`) і кнопкою «Я застряг», пульс грошей / виторгу CRM (7 дн.) / звичок / боргів, закріплені шаблони між клієнтами в режимі `shop`, тижневий мінімум із Undo та Вечірній підсумок угорі з 18:00.
-- **Швидкий захват і фідбек без тертя:** `QuickCaptureSheet` (`Витрата | Дохід | Задача | Думка`) на `+` і `⌘K` / `Alt+N` без втрати контексту сторінки, наскрізний `GlobalFocusTimer`, глобальні тости `LifeToastHost` із Undo, 0 `window.confirm()`, доступний контраст WCAG AA (`--life-text-subtle: #636872`).
-- **Навігація (`LifeShell.tsx`):** сайдбар ПК і dark dock на 390px, «Борги» в головній навігації, глобальний перемикач 5 режимів OS, 9 сфер із власними безрамковими кольоровими плашками `AREA_BENTO_THEMES`.
-- **Android 2.0.0 (`apps/life-os`):** 100% ідентичний інтерфейс Craft Edition V2 у захищеному WebView (`CraftWebAppScreen.kt`) поверх HttpOnly cookie-мосту + нативна шторка «Пристрій» (`NativeControlsSheet.kt`), Craft-екран входу (`LoginScreen.kt`), Craft Offline Companion (`OfflineCraftScreen.kt`), оновлений інсталятор `/life-app` (v2.0.0) та 7 віджетів із deep-link роутингом (`WebRouteMapper.kt`). Ручна перевірка на фізичному телефоні власника — наступний крок ([QA F7](../qa/2027-01-02-f7-android-v2-release.md)).
+- **Вхідні, Нотатки й Пошук F8 (`/life/inbox`, `/life/notes`, `/life/search`):** Obsidian Hero / Spotlight, 1-рядковий інлайн-запис + 1-тап GTD-розбір, 2-колонкова Craft-сітка нотаток із 9 сферами `AREA_BENTO_THEMES`, «Цього дня раніше», редактор у `DrawerSheet` із диктуванням і фото/PDF/голосом (`JournalMedia`), 0 `window.confirm()`.
+- **Швидкий захват і фідбек без тертя:** `QuickCaptureSheet` (`Витрата | Дохід | Задача | Думка`) на `+` і `⌘K` / `Alt+N`, наскрізний `GlobalFocusTimer`, глобальні тости `LifeToastHost` із Undo, доступний контраст WCAG AA (`--life-text-subtle: #636872`).
+- **Навігація (`LifeShell.tsx`):** сайдбар ПК і dark dock на 390px, «Борги» в головній навігації, глобальний перемикач 5 режимів OS, 9 сфер із безрамковими кольоровими плашками `AREA_BENTO_THEMES`.
+- **Android `2.1.1 (22)` (`apps/life-os`):** 100% ідентичний інтерфейс Craft Edition V2 у захищеному WebView (`CraftWebAppScreen.kt`), нативна шторка «Пристрій» (`NativeControlsSheet.kt`), Craft Offline Companion (`OfflineCraftScreen.kt`), інсталятор `/life-app` (`v2.1.1`), **8 живих інтерактивних Craft Bento віджетів** (`MoneyWidget` із dark-glass `↻` та 2 темними плитками; `TodayWidget` із 3 кольоровими плитками й 1-тап звичками; `HabitsWidget`, `CaptureWidget`, `NextActionWidget`, `GoalsWidget`, `StuckWidget`, `UniversalWidget`) та прозорий Compose-оверлей `QuickWidgetSheetActivity` поверх робочого столу. Ручне приймання `2.1.1` + F8 — у [QA-звіті](../qa/2027-01-02-android-v21-interactive-widgets.md).
 
 ## 01.01.2027 · 92 · Рішення 92.1
 

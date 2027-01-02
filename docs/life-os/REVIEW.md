@@ -1,5 +1,16 @@
 # Life OS · контрольна карта рішень
 
+## 02.01.2027 · 116–118 · Затверджені й реалізовані рішення щодо інтерактивних віджетів Android 2.1.x та F8 (`/life/inbox`, `/life/notes`, `/life/search`)
+
+Усі прямі рішення власника від `02.01.2027` реалізовані й **опубліковані на проді** (`https://mobimarket-ua.vercel.app`, `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`, коміти `d17aed9` + `14dcae1`):
+
+1. **Підхід A для живих віджетів Android (`2.1.0 → 2.1.1`):** нативні Craft `RemoteViews` XML + `BroadcastReceiver` (`goAsync`) + `WorkManager` + прозорий Compose-оверлей `QuickWidgetSheetActivity` поверх робочого столу (без Jetpack Glance), зі збереженням усіх 7 існуючих класів віджетів + 8-й **`HabitsWidget`** («Звички сьогодні»).
+2. **Відкриті суми на робочому столі (оновлює Q&A 24.3 / W01):** за прямим рішенням власника (`«Нє, приватність не треба»`) суми на `MoneyWidget` і `TodayWidget` відображаються одразу без маскування (`allowHome = true`); при `logout()` увесь стан віджетів очищається повністю.
+3. **10-хвилинне автооновлення віджетів:** самопереплановуваний 10-хв `OneTimeWorkRequest` + 15-хв `PeriodicWorkRequest` страховка в `WidgetSyncWorker` (через `SessionCoordinator`) + миттєвий refresh після кожної 1-тап дії, `onResume` і `HealthSyncWorker`.
+4. **Повний каталог категорій + Craft Bento візуал (`2.1.1 (22)`):** швидка витрата/дохід із віджета показує повний 20-позиційний каталог витрат і 5 доходів + кнопку **`+ Своя`** (з авто-створенням категорії через `POST /api/life/categories` онлайн або в Keystore-черзі в офлайні); `MoneyWidget` і `TodayWidget` переведено на щільний Craft Bento без порожніх вертикальних зон (dark-glass `↻`, 2 темні плитки фінансів/боргів, 3 кольорові плитки метрик + 1-тап звички на `TodayWidget`).
+5. **F8 — 100% покриття Craft Edition (`/life/inbox`, `/life/notes`, `/life/search`):** прибрано останні 3 сторінки на старому `Journal.tsx`; Вхідні мають інлайн-запис і 1-тап GTD-розбір у `life_tasks` / Нотатки / V2 `life_aims` / Архів; Нотатки — вкладки, 9 сфер, «Цього дня раніше» і `DrawerSheet` із `JournalMedia`; Пошук — живий пошук по всіх реальних V2-таблицях.
+6. **Деталі й докази:** [Checkpoint 118](spec/00-CONTINUE.md), [QA-звіт 2.1.0 / 2.1.1](qa/2027-01-02-android-v21-interactive-widgets.md), [Специфікація віджетів](../superpowers/specs/2027-01-02-life-os-interactive-widgets-design.md).
+
 ## 02.01.2027 · 114 · Затверджені й реалізовані рішення Life OS V2 (F0–F7, Android 2.0.0)
 
 Усі ключові продуктові та візуальні рішення від 01–02.01.2027 затверджені власником і **повністю реалізовані на проді** (`https://mobimarket-ua.vercel.app`, `cfb4eab`, `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`):

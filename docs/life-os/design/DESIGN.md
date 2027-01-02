@@ -74,7 +74,7 @@ motion:
 
 # Дизайн-система Life OS · Rhythm 2.0 Craft Edition (Канон V2)
 
-> **Статус:** **ЗАТВЕРДЖЕНО ВЛАСНИКОМ** `01.01.2027` і **ВПРОВАДЖЕНО НА ПРОДІ У ВСІХ ФАЗАХ F0–F7** (`02.01.2027`, Web V2 + Android `2.0.0 (20)`).
+> **Статус:** **ЗАТВЕРДЖЕНО ВЛАСНИКОМ** `01.01.2027` і **ВПРОВАДЖЕНО НА ПРОДІ НА 100% МАРШРУТІВ (F0–F8 + Android `2.1.1 (22)` Craft Bento віджети)** (`02.01.2027`, `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`).
 > **Обов’язковість:** Це єдиний чинний візуальний стандарт для всіх подальших змін у Life OS (Web і Android).
 > **Для `impeccable`:** завжди використовувати `IMPECCABLE_CONTEXT_DIR=docs/life-os/design` і проганяти `npx impeccable --json <files>` → очікуваний результат `[]`.
 
@@ -85,7 +85,7 @@ motion:
 
 ### Живі джерела правди в коді
 - Глобальні токени (Web): `src/app/life/life-theme.module.css`
-- Токени Craft Edition (Android 2.0.0): `apps/life-os/app/src/main/java/com/vvcrm/lifeos/ui/theme/Rhythm.kt`, `Theme.kt`
+- Токени Craft Edition (Android `2.1.1`): `apps/life-os/app/src/main/java/com/vvcrm/lifeos/ui/theme/Rhythm.kt`, `Theme.kt`, Craft Bento віджети `apps/life-os/app/src/main/res/layout/life_widget_*_layout.xml` та `drawable/life_widget_*.xml`
 - UI-кіт і матеріали: `src/components/life/ui/ui.module.css`, `SegmentedControl.tsx`, `DrawerSheet.tsx`, `EmptyState.tsx`, `Chip.tsx`
 - Оболонка навігації (ПК + мобільний док + 5 режимів OS): `src/components/life/LifeShell.tsx`, `GlobalModeSwitcher.tsx`
 - Палітра 9 сфер і 12 OKLCH-градієнтів: `src/lib/life/domain/aims.ts` (`AREA_BENTO_THEMES`, `DREAM_GRADIENT_PRESETS`)
