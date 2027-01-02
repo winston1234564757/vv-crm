@@ -206,6 +206,12 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
         return RemoteViews(context.packageName, R.layout.life_widget_today_layout).apply {
             setOnClickPendingIntent(R.id.widget_root, LifeShortcutIntents.pending(context, LifeDestination.Today))
             setOnClickPendingIntent(R.id.today_refresh, WidgetActionReceiver.refreshIntent(context, base + 1))
+            setOnClickPendingIntent(R.id.today_tile_money, LifeShortcutIntents.pending(context, LifeDestination.Finance))
+            setOnClickPendingIntent(R.id.today_tile_health, LifeShortcutIntents.pending(context, LifeDestination.Today))
+            setOnClickPendingIntent(
+                R.id.today_tile_inbox,
+                QuickWidgetSheetActivity.pendingIntent(context, QuickWidgetSheetActivity.MODE_INBOX, base + 6),
+            )
             setOnClickPendingIntent(
                 R.id.today_btn_expense,
                 QuickWidgetSheetActivity.pendingIntent(context, QuickWidgetSheetActivity.MODE_EXPENSE, base + 4),
@@ -221,7 +227,11 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
                 setTextViewText(R.id.today_task_title, "Увійди в Life OS")
                 setTextViewText(R.id.today_task_sub, "Торкнись, щоб відкрити застосунок")
                 setViewVisibility(R.id.today_btn_done, View.GONE)
-                setTextViewText(R.id.today_pulse_line, "Синхронізація кожні 10 хв")
+                setTextViewText(R.id.today_money_lbl, "Гроші")
+                setTextViewText(R.id.today_money_val, "—")
+                setTextViewText(R.id.today_health_val, "—")
+                setTextViewText(R.id.today_inbox_val, "0")
+                setViewVisibility(R.id.today_habits_row, View.GONE)
                 return@apply
             }
 
@@ -235,35 +245,77 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
 
             val task = WidgetLogic.resolveDisplayedTask(data.focus, snap.altTaskIndex)
             if (task == null) {
-                setTextViewText(R.id.today_task_title, "Немає термінових справ")
-                setTextViewText(R.id.today_task_sub, "Додай думку або задачу нижче")
-                setViewVisibility(R.id.today_btn_done, View.GONE)
+                setTextViewText(R.id.today_task_title, "Усе головне зроблено")
+                setTextViewText(R.id.today_task_sub, "Натисни + щоб додати справу")
+                setViewVisibility(R.id.today_btn_done, View.VISIBLE)
+                setTextViewText(R.id.today_btn_done, "+")
+                setOnClickPendingIntent(
+                    R.id.today_btn_done,
+                    QuickWidgetSheetActivity.pendingIntent(context, QuickWidgetSheetActivity.MODE_TASK, base + 3),
+                )
             } else {
                 setTextViewText(R.id.today_task_title, task.title)
                 val effort = WidgetLogic.formatTaskEffort(task)
                 setTextViewText(R.id.today_task_sub, effort.ifBlank { "Головна справа зараз" })
                 setViewVisibility(R.id.today_btn_done, View.VISIBLE)
+                setTextViewText(R.id.today_btn_done, "✓")
                 setOnClickPendingIntent(
                     R.id.today_btn_done,
                     WidgetActionReceiver.completeTaskIntent(context, base + 3, task.id),
                 )
             }
 
-            val moneyPart = when {
-                data.money.freeUntilNextMinor != null -> "Вільно ${WidgetLogic.formatCompactMoney(data.money.freeUntilNextMinor)}"
-                data.money.balanceMinor != null -> "Баланс ${WidgetLogic.formatCompactMoney(data.money.balanceMinor)}"
-                else -> "Гроші —"
-            }
-            val pulse = buildString {
-                append(moneyPart)
-                if (data.health.stepsToday != null && data.health.stepsToday > 0) {
-                    append(" · ${data.health.stepsToday} кр.")
-                } else {
-                    append(" · Вхідні ${data.inboxCount}")
+            // 3 Bento tiles
+            val hasFree = data.money.freeUntilNextMinor != null
+            setTextViewText(R.id.today_money_lbl, if (hasFree) "Вільно" else "Баланс")
+            setTextViewText(
+                R.id.today_money_val,
+                (data.money.freeUntilNextMinor ?: data.money.balanceMinor)?.let { WidgetLogic.formatCompactMoney(it) } ?: "—",
+            )
+            setTextViewText(
+                R.id.today_health_val,
+                data.health.stepsToday?.let { "$it" } ?: "—",
+            )
+            setTextViewText(
+                R.id.today_inbox_val,
+                if (snap.offlineQueueCount > 0) "${data.inboxCount}+${snap.offlineQueueCount}" else "${data.inboxCount}",
+            )
+
+            // 1-tap Habits strip inside Today widget (up to 2 active habits)
+            val habits = data.habits.items
+            if (habits.isEmpty()) {
+                setViewVisibility(R.id.today_habits_row, View.GONE)
+            } else {
+                setViewVisibility(R.id.today_habits_row, View.VISIBLE)
+                val slots = listOf(R.id.today_habit_0, R.id.today_habit_1)
+                for (i in 0 until 2) {
+                    val h = habits.getOrNull(i)
+                    if (h == null) {
+                        setViewVisibility(slots[i], View.GONE)
+                    } else {
+                        setViewVisibility(slots[i], View.VISIBLE)
+                        val badge = WidgetLogic.habitTierShortLabel(h.complexityTier, h.kind, h.tierLevel)
+                        val prefix = if (h.tierLevel > 0) "$badge " else "○ "
+                        setTextViewText(slots[i], "$prefix${h.title}")
+                        setInt(
+                            slots[i],
+                            "setBackgroundResource",
+                            if (h.tierLevel > 0) R.drawable.life_widget_pill_green else R.drawable.life_widget_pill_soft,
+                        )
+                        setOnClickPendingIntent(
+                            slots[i],
+                            WidgetActionReceiver.cycleHabitIntent(
+                                context = context,
+                                reqCode = base + 8 + i,
+                                habitId = h.id,
+                                complexityTier = h.complexityTier,
+                                kind = h.kind,
+                                currentTier = h.tierLevel,
+                            ),
+                        )
+                    }
                 }
-                if (snap.offlineQueueCount > 0) append(" · Черга ${snap.offlineQueueCount}")
             }
-            setTextViewText(R.id.today_pulse_line, pulse)
         }
     }
 
@@ -286,7 +338,9 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
                 setTextViewText(R.id.money_label, "Гроші сьогодні")
                 setTextViewText(R.id.money_updated, "")
                 setTextViewText(R.id.money_amount, "Увійди в Life OS")
-                setTextViewText(R.id.money_spent_today, "")
+                setTextViewText(R.id.money_spent_today, "—")
+                setTextViewText(R.id.money_secondary_label, "Найближчий платіж")
+                setTextViewText(R.id.money_secondary_value, "—")
                 return@apply
             }
 
@@ -312,8 +366,32 @@ internal abstract class LifeWidgetProvider(private val widget: LifeWidget) : App
             )
             setTextViewText(
                 R.id.money_spent_today,
-                if (money.spentTodayMinor > 0L) "Сьогодні −${WidgetLogic.formatCompactMoney(money.spentTodayMinor)}" else "Сьогодні 0 ₴",
+                if (money.spentTodayMinor > 0L) "−${WidgetLogic.formatCompactMoney(money.spentTodayMinor)}" else "0 ₴",
             )
+
+            // Right bento tile: show alternative metric, debt total, or next payment date
+            when {
+                nextDate.isNotBlank() -> {
+                    setTextViewText(R.id.money_secondary_label, "Платіж $nextDate")
+                    val altVal = if (showForecast) money.balanceMinor else money.freeUntilNextMinor
+                    setTextViewText(
+                        R.id.money_secondary_value,
+                        altVal?.let { WidgetLogic.formatCompactMoney(it) } ?: "За планом",
+                    )
+                }
+                money.totalDebtMinor > 0L -> {
+                    setTextViewText(R.id.money_secondary_label, "Залишок боргів")
+                    setTextViewText(R.id.money_secondary_value, WidgetLogic.formatCompactMoney(money.totalDebtMinor))
+                }
+                else -> {
+                    setTextViewText(R.id.money_secondary_label, if (showForecast) "Загальний баланс" else "Платежі")
+                    setTextViewText(
+                        R.id.money_secondary_value,
+                        if (showForecast && money.balanceMinor != null) WidgetLogic.formatCompactMoney(money.balanceMinor) else "Без прострочень",
+                    )
+                }
+            }
+
             setTextViewText(
                 R.id.money_btn_switch,
                 if (showForecast) "⇄ Баланс" else "⇄ Вільно",

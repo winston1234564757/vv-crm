@@ -80,3 +80,38 @@
 ## Рішення
 
 **GO — опубліковано на проді (`2.1.0 (21)`)** — усі 55 веб-сьютів (331 тест), 28 Android-сьютів (80 тестів), `tsc`, `eslint`, `impeccable`, `next build` (69/69), R8 `:app:assembleRelease` та живий прод-деплой `dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU` пройшли без єдиної помилки (`SHA_MATCH=True`, runtime logs clean). Очікує ручного приймання на фізичному телефоні власника.
+
+---
+
+## Патч 2.1.1 (`versionCode = 22`) — Повний каталог категорій (20+ витрат / 5 доходів + «+ Своя») і Craft Bento редизайн віджетів
+
+- **Дата:** 02.01.2027
+- **Підстава:** фідбек власника після встановлення `2.1.0` на фізичному телефоні (HyperOS):
+  1. У формі швидкої витрати показувалась лише одна категорія `Продукти` (бо `life_categories` містить лише вже використані категорії).
+  2. На `MoneyWidget` і `TodayWidget` залишалась помітна порожня вертикальна зона та надто контрастна біла кнопка `↻` на темному фоні.
+- **APK:** `public/downloads/life-os.apk`
+  - **Версія:** `versionName = 2.1.1`, `versionCode = 22`
+  - **Розмір:** `2 762 428` байт (~2.63 МБ)
+  - **SHA-256:** `5147e23ca14e26abee19865de79672e846de8b9e6ec74dfd86e4eb5a84a6e881`
+- **Стан релізу:** готовий локальний коміт у `life-os-m1`, очікує підтвердження власника на push + прод-деплой.
+
+### Свіжі автотести й збірки (`2.1.1`)
+
+| Перевірка | Команда | Результат |
+|---|---|---|
+| Web Vitest (усі Life OS тести) | `npx.cmd vitest run src/lib/__tests__/life-` | **PASS** — 56/56 файлів, 332/332 тестів (`VITEST_ALL_EXIT=0`), вкл. новий `life-widget-summary.test.ts` |
+| TypeScript | `npx.cmd tsc --noEmit` | **PASS** — 0 помилок (`TSC_EXIT=0`) |
+| ESLint (змінені файли + тест) | `npx.cmd eslint src/lib/life/services/widget-summary.ts src/app/life-app/page.tsx src/lib/__tests__/life-widget-summary.test.ts` | **PASS** — 0 помилок (`ESLINT_EXIT=0`) |
+| Impeccable (`/life-app`) | `IMPECCABLE_CONTEXT_DIR=docs/life-os/design npx.cmd --yes impeccable --json src/app/life-app/page.tsx` | **PASS** — `[]` (`IMPECCABLE_EXIT=0`) |
+| Next.js production build | `npm.cmd run build` (`next build --webpack`) | **PASS** — 69/69 сторінок (`NEXT_BUILD_EXIT=0`) |
+| Android unit tests | `.\gradlew.bat :app:testDebugUnitTest` | **PASS** — 28/28 сьютів, 81/81 тестів, 0 failures (вкл. `mergeCategoriesWithCatalog`) |
+| Android release APK (R8) | `.\gradlew.bat :app:assembleRelease` | **PASS** — `BUILD SUCCESSFUL` (`GRADLE_211_EXIT=0`), `2 762 428` байт |
+
+### Що перевірити власнику після оновлення до `2.1.1`
+
+1. Натиснути **`− Витрата`** (і **`+ Дохід`**) на віджеті → переконатися, що відображається 2-рядна палітра з усіма 20 категоріями витрат (5 доходів) + кнопка **`+ Своя`**, а вибір нової пресет-категорії (наприклад `Кава` або `Пальне`) автоматично створює її і зберігає транзакцію.
+2. Оцінити оновлений візуал **`MoneyWidget`** (темна скляна `↻`, 2 темні bento-плитки «Витрати сьогодні» + «Платіж / Залишок боргів / Баланс») та **`TodayWidget`** (3 кольорові bento-плитки «Гроші / Кроки / Вхідні» + 1-тап рядок активних звичок без порожньої зони).
+
+### Рішення (`2.1.1`)
+
+**GO для прод-деплою** після підтвердження власника.

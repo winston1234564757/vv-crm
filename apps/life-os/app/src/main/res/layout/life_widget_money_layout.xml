@@ -5,8 +5,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/life_widget_surface_dark"
     android:orientation="vertical"
-    android:padding="13dp">
+    android:padding="14dp">
 
+    <!-- Top header row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -22,68 +23,124 @@
             android:maxLines="1"
             android:text="Вільно до платежу"
             android:textColor="#C8DFFE"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/money_updated"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
+            android:layout_marginEnd="8dp"
             android:text=""
-            android:textColor="#9AA3B5"
+            android:textColor="#8E96A8"
             android:textSize="11sp" />
 
         <TextView
             android:id="@+id/money_refresh"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:background="@drawable/life_widget_pill_soft"
+            android:background="@drawable/life_widget_pill_dark_glass"
             android:contentDescription="Оновити"
             android:gravity="center"
             android:text="↻"
-            android:textColor="#141518"
+            android:textColor="#E8ECF4"
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <LinearLayout
+    <!-- Big Hero Amount -->
+    <TextView
+        android:id="@+id/money_amount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="bottom"
-        android:orientation="horizontal">
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="0 ₴"
+        android:textColor="#FCFCFA"
+        android:textSize="28sp"
+        android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/money_amount"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="— ₴"
-            android:textColor="#FCFCFA"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/money_spent_today"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Сьогодні: 0 ₴"
-            android:textColor="#FFDF91"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
+    <!-- Middle 2-col dark Bento metrics (fills middle height cleanly) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:layout_weight="1"
-        android:gravity="bottom"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/life_widget_card_dark_tile"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Витрати сьогодні"
+                android:textColor="#9AA3B5"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/money_spent_today"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="0 ₴"
+                android:textColor="#FFDF91"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/life_widget_card_dark_tile"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp">
+
+            <TextView
+                android:id="@+id/money_secondary_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Найближчий платіж"
+                android:textColor="#9AA3B5"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/money_secondary_value"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="—"
+                android:textColor="#C8DFFE"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom Action Pills -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
 
         <TextView
@@ -114,7 +171,7 @@
             android:paddingHorizontal="6dp"
             android:text="− Витрата"
             android:textColor="#FCFCFA"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -122,7 +179,7 @@
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_marginStart="6dp"
-            android:layout_weight="0.85"
+            android:layout_weight="0.9"
             android:background="@drawable/life_widget_pill_green"
             android:ellipsize="end"
             android:gravity="center"

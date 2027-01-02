@@ -6,15 +6,18 @@ import {
   type DayFocusTask,
   type UrgentPaymentAlert,
 } from '@/lib/life/domain/day-focus';
+import { expenseOptions, incomeOptions } from '@/lib/life/domain/expense-options';
 import { habitStreakWindowStart } from '@/lib/life/domain/habits-elastic';
 import { inferTaskTier } from '@/lib/life/domain/hierarchy';
 import {
+  computeDebtsTodaySummary,
   computeHabitsTodaySummary,
   computeSevenDayExpenses,
   resolveInitialDayMode,
 } from '@/lib/life/domain/today-view';
 import { listAimsWithLinks } from '@/lib/life/services/aims';
 import { listMeasurements } from '@/lib/life/services/areas';
+import { listDebts } from '@/lib/life/services/debts';
 import {
   listAccountsAndTransactionsWithRunning,
   listCategories,
@@ -60,6 +63,11 @@ export type WidgetRefItem = {
   name: string;
 };
 
+export type WidgetCategoryOption = {
+  id: string | null;
+  name: string;
+};
+
 export type WidgetSummaryResponse = {
   generated_at: string;
   today: string;
@@ -79,6 +87,7 @@ export type WidgetSummaryResponse = {
     free_until_next_minor: number | null;
     next_payment_date: string | null;
     spent_today_minor: number;
+    total_debt_minor: number;
     overdue_payments_count: number;
     has_accounts: boolean;
   };
@@ -95,8 +104,8 @@ export type WidgetSummaryResponse = {
   inbox_count: number;
   quick_capture: {
     accounts: WidgetRefItem[];
-    expense_categories: WidgetRefItem[];
-    income_categories: WidgetRefItem[];
+    expense_categories: WidgetCategoryOption[];
+    income_categories: WidgetCategoryOption[];
   };
 };
 
@@ -144,6 +153,7 @@ export async function buildWidgetSummary(
     ledger,
     categories,
     reserves,
+    debts,
     habitsData,
     aimsData,
     todayMeasurements,
@@ -156,8 +166,9 @@ export async function buildWidgetSummary(
       limit: 150,
       requireComplete: true,
     }).catch(() => ({ accounts: [], transactions: [], futureTransactions: [] })),
-    listCategories(supabase, userId, false).catch(() => []),
+    listCategories(supabase, userId, true).catch(() => []),
     loadReserves(supabase, userId, today).catch(() => null),
+    listDebts(supabase, userId, { asOf: today }).catch(() => []),
     listHabitsWithLogs(supabase, userId, habitsFrom, today).catch(() => ({ habits: [], logs: [] })),
     listAimsWithLinks(supabase, userId).catch(() => ({ aims: [], links: [], source: 'v2' as const })),
     listMeasurements(supabase, userId, today, today).catch(() => []),
@@ -259,35 +270,26 @@ export async function buildWidgetSummary(
     (entry) => entry.kind === 'thought' && !entry.archived && !entry.completed,
   ).length;
 
-  // Rank active expense/income categories by recent transaction usage so daily ones appear first
-  const categoryUsage = new Map<string, number>();
-  for (const tx of ledger.transactions) {
-    if (tx.category_id && !tx.deleted_at) {
-      categoryUsage.set(tx.category_id, (categoryUsage.get(tx.category_id) ?? 0) + 1);
-    }
-  }
-
   const activeAccounts: WidgetRefItem[] = ledger.accounts
     .filter((a) => !a.archived_at)
     .slice(0, 6)
     .map((a) => ({ id: a.id, name: a.name }));
 
-  const sortByUsage = (a: { id: string; name: string }, b: { id: string; name: string }) => {
-    const diff = (categoryUsage.get(b.id) ?? 0) - (categoryUsage.get(a.id) ?? 0);
-    return diff !== 0 ? diff : a.name.localeCompare(b.name, 'uk');
-  };
+  const postedCategoryIds = ledger.transactions
+    .filter((tx) => !tx.deleted_at)
+    .map((tx) => tx.category_id);
 
-  const expenseCategories: WidgetRefItem[] = categories
-    .filter((c) => c.kind === 'expense' && !c.archived_at && !c.is_system)
-    .sort(sortByUsage)
-    .slice(0, 8)
-    .map((c) => ({ id: c.id, name: c.name }));
+  const expenseCategories: WidgetCategoryOption[] = expenseOptions(
+    categories,
+    postedCategoryIds,
+  ).map((opt) => ({ id: opt.id, name: opt.name }));
 
-  const incomeCategories: WidgetRefItem[] = categories
-    .filter((c) => c.kind === 'income' && !c.archived_at && !c.is_system)
-    .sort(sortByUsage)
-    .slice(0, 5)
-    .map((c) => ({ id: c.id, name: c.name }));
+  const incomeCategories: WidgetCategoryOption[] = incomeOptions(categories).map((opt) => ({
+    id: opt.id,
+    name: opt.name,
+  }));
+
+  const debtsSummary = computeDebtsTodaySummary(debts);
 
   return {
     generated_at: now.toISOString(),
@@ -308,6 +310,7 @@ export async function buildWidgetSummary(
       free_until_next_minor: reserves?.freeUntilNextMinor ?? null,
       next_payment_date: reserves?.nextPaymentDate ?? null,
       spent_today_minor: spentTodayMinor,
+      total_debt_minor: debtsSummary.remainingMinor,
       overdue_payments_count: overduePaymentsCount,
       has_accounts: hasAccounts,
     },

@@ -1,5 +1,25 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 117 · Зібрано Life OS Android 2.1.1 (22): повний каталог категорій (20+ витрат / 5 доходів + «+ Своя») та Craft Bento редизайн віджетів
+
+За результатами тестування `2.1.0` на реальному телефоні власника (скріншот HyperOS) знайдено й усунено обидва зауваження в патч-релізі **`2.1.1` (`versionCode = 22`)** (0 нових SQL-міграцій):
+
+- **Причина й фікс «тільки Продукти» при внесенні витрат:**
+  - *Причина:* таблиця `life_categories` зберігає лише ті категорії, якими вже користувались у транзакціях; повний каталог 20 українських витрат і 5 доходів живе в `src/lib/life/domain/expense-options.ts`.
+  - *Сервер (`src/lib/life/services/widget-summary.ts`):* переведено на `listCategories(supabase, userId, true)` + `expenseOptions` (20 стандартних + кастомні, без архівних/системних, із пріоритетом за частотою використання) та `incomeOptions` (5 стандартних + кастомні), формат `{ id: string | null, name: string }`, а також додано `money.total_debt_minor` через `listDebts` + `computeDebtsTodaySummary`.
+  - *Android (`WidgetModels.kt`, `QuickWidgetSheetActivity.kt`):* додано вбудований fallback-каталог 20 витрат / 5 доходів і `WidgetLogic.mergeCategoriesWithCatalog(...)` (тому повний каталог доступний миттєво навіть до першого оновлення сервера або в офлайні); у формі витрат/доходів — зручна 2-рядна палітра категорій + кнопка **`+ Своя`** для миттєвого створення власної категорії; якщо вибрана категорія-пресет ще не має UUID (`id == null`), клієнт автоматично створює її через `POST /api/life/categories` перед `POST /api/life/transactions` онлайн або кладе `category` payload у Keystore-чергу `QueuedWalletRecord` для офлайн-синку.
+- **Craft Bento візуальний апгрейд віджетів (прибрано порожні вертикальні прогалини на HyperOS):**
+  - *Нові drawable-токени:* `life_widget_pill_dark_glass.xml`, `life_widget_card_dark_tile.xml`, `life_widget_bento_blue.xml`, `life_widget_bento_green.xml`, `life_widget_bento_amber.xml`.
+  - **`MoneyWidget` (`life_widget_money_layout.xml`):** 28sp hero-сума, стримана темна скляна кнопка `↻` замість яскравої білої плями, 2-колонковий темний bento-блок у середині («Витрати сьогодні» + «Найближчий платіж / Залишок боргів / Загальний баланс»).
+  - **`TodayWidget` (`life_widget_today_layout.xml`):** фокус-картка (`✓` або `+` коли все виконано), 3-колонкова безрамкова кольорова bento-панель метрик (`Гроші` синя, `Кроки` зелена, `Вхідні` бурштинова), 1-тап рядок активних звичок прямо на віджеті (`today_habit_0`, `today_habit_1`), нижній ряд дій `− Витрата` / `+ Вхідні`.
+  - Оновлено `apps/life-os/app/build.gradle.kts` (`versionCode = 22`, `versionName = "2.1.1"`) і `src/app/life-app/page.tsx` (`v2.1.1`).
+- **Свіжа верифікація (100% GREEN):**
+  - Web: `vitest life-` **56/56 файлів, 332/332 тестів PASS** (вкл. новий прямий тест `src/lib/__tests__/life-widget-summary.test.ts`); `tsc --noEmit` exit 0; `eslint` 0 помилок; `impeccable --json` `[]`; `npm run build` (`next build --webpack`) **exit 0 (`69/69` сторінок)**.
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease` **BUILD SUCCESSFUL (`GRADLE_211_EXIT=0`)**, **28/28 сьютів, 81/81 тестів PASS** (вкл. регресійний тест `mergeCategoriesWithCatalog`); APK `public/downloads/life-os.apk` (`2.1.1`, `versionCode = 22`), розмір **`2 762 428` байт**, SHA-256 **`5147e23ca14e26abee19865de79672e846de8b9e6ec74dfd86e4eb5a84a6e881`**.
+- **Стан релізу й гілки:** Закомічено локально в гілці `life-os-m1` (0 CRM-файлів; паралельні CRM-зміни недоторкані). Продакшн **`https://mobimarket-ua.vercel.app`** поки залишається на `2.1.0 (21)` (`dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`) і очікує підтвердження власника на push + прод-деплой `2.1.1 (22)`.
+- **Застосовані скіли:** `test-driven-development`, `life-os-android`, `life-os-finance`, `life-os-qa`, `verification-before-completion`.
+- **Наступний крок (і критерій завершення):** після підтвердження власника запушити `life-os-m1`, викатити `2.1.1 (22)` на `https://mobimarket-ua.vercel.app` з чистого detached worktree, звірити SHA-256 APK на проді, і відкрити новий чистий чат (попередній чат пройшов компакцію контексту).
+
 ## 02.01.2027 · 116 · Реалізовано й зібрано Life OS Android 2.1.0 (21): 8 живих Craft-віджетів із 1-тап діями, 10-хв автооновленням і миттєвим оверлеєм витрат/Вхідних
 
 За запитом власника («віджети мають показувати інфу і бути функціональні, must-have — додавання витрати і запис у Вхідні») затверджено **Підхід A** (нативні Craft `RemoteViews` + `WorkManager` + прозора Compose-шторка `QuickWidgetSheetActivity`), зафіксовано нові прямі рішення власника (**суми на робочому столі відкриті одразу без приховування** — оновлює Q&A 24.3/W01; **автооновлення кожні 10 хв**) і повністю реалізовано релізний кандидат **`2.1.0` (`versionCode = 21`)** (0 нових SQL-міграцій):

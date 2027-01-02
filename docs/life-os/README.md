@@ -1,5 +1,12 @@
 # Life OS · єдина точка входу
 
+## 02.01.2027 · 117 · Кандидат Life OS Android 2.1.1 (22) — Повний каталог категорій (20+ / «+ Своя») та Craft Bento віджети
+
+- **Стан:** локально закомічено й перевірено в `life-os-m1` (0 CRM-файлів), очікує підтвердження власника на push + прод-деплой (`https://mobimarket-ua.vercel.app` поки на `2.1.0 (21)` / `dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`).
+- **Android APK (`com.vvcrm.lifeos`):** **`2.1.1` (`versionCode = 22`)**, `public/downloads/life-os.apk`, **`2 762 428` байт**, `SHA-256: 5147e23ca14e26abee19865de79672e846de8b9e6ec74dfd86e4eb5a84a6e881` (debug-підпис збережено для безшовного оновлення поверх `2.1.0`).
+- **Що виправлено в `2.1.1`:** повний каталог 20 українських категорій витрат і 5 категорій доходів + кнопка **`+ Своя`** у швидкій формі (із авто-створенням через `POST /api/life/categories` онлайн та через Keystore-чергу в офлайні), а також Craft Bento редизайн `MoneyWidget` (dark-glass `↻`, 2 темні bento-плитки + `total_debt_minor`) та `TodayWidget` (3 кольорові bento-плитки «Гроші / Кроки / Вхідні» + 1-тап рядок активних звичок без порожніх вертикальних прогалин).
+- **Докази:** Web Vitest **56/56 (332/332)**, `tsc` 0, `eslint` 0, `impeccable` `[]`, `next build` (69/69), Android unit **28/28 (81/81)**, R8 `:app:assembleRelease` PASS · [Checkpoint 117](spec/00-CONTINUE.md) · [QA-звіт 2.1.0 / 2.1.1](qa/2027-01-02-android-v21-interactive-widgets.md).
+
 ## 02.01.2027 · 116 · Опубліковано Life OS Android 2.1.0 (21) — 8 живих інтерактивних Craft-віджетів + миттєвий оверлей витрат і Вхідних
 
 - **Прод-деплой:** **`dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`** (`READY`, **[`https://mobimarket-ua.vercel.app`](https://mobimarket-ua.vercel.app)**, попередній — `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`), релізний коміт **`d09afae`** у `origin/life-os-m1`, 0 CRM-файлів.

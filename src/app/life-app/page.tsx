@@ -96,12 +96,12 @@ export default function LifeAppDownloadPage() {
                   Life OS 2.1 для Android
                 </h1>
                 <p className="text-[13.5px] text-white/75">
-                  Версія 2.1.0 · Живі інтерактивні віджети + Craft Edition V2 + Mi Fitness Health Connect
+                  Версія 2.1.1 · Живі інтерактивні Craft-віджети + 20+ категорій + Mi Fitness Health Connect
                 </p>
               </div>
             </div>
             <span className="rounded-full bg-[#C9F0C4] px-3 py-1 text-[12px] font-bold text-[#141518]">
-              v2.1.0 · Реліз
+              v2.1.1 · Реліз
             </span>
           </div>
 

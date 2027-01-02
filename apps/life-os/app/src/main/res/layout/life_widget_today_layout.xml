@@ -5,8 +5,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/life_widget_surface"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="13dp">
 
+    <!-- Top Mode + Counters + Refresh -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -19,8 +20,8 @@
             android:layout_height="30dp"
             android:background="@drawable/life_widget_pill_amber"
             android:gravity="center"
-            android:paddingHorizontal="10dp"
-            android:text="Звичайний ▾"
+            android:paddingHorizontal="11dp"
+            android:text="На зміні ▾"
             android:textColor="#141518"
             android:textSize="11.5sp"
             android:textStyle="bold" />
@@ -33,7 +34,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Задач 0 · Звички 0/0"
+            android:text="Задач 0/0 · Звички 0/0"
             android:textColor="#5A5F68"
             android:textSize="11.5sp" />
 
@@ -50,16 +51,17 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Focus Task Studio White Card -->
     <LinearLayout
         android:id="@+id/today_focus_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="9dp"
         android:background="@drawable/life_widget_card_white"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="8dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -75,58 +77,197 @@
                 android:maxLines="1"
                 android:text="Головна справа дня"
                 android:textColor="#141518"
-                android:textSize="13.5sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/today_task_sub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Life OS · Мій день"
                 android:textColor="#5A5F68"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/today_btn_done"
-            android:layout_width="40dp"
-            android:layout_height="36dp"
+            android:layout_width="42dp"
+            android:layout_height="38dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/life_widget_pill_green"
             android:contentDescription="Завершити задачу"
             android:gravity="center"
             android:text="✓"
             android:textColor="#141518"
-            android:textSize="15sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/today_pulse_line"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="Вільно: — · Вхідні: 0"
-        android:textColor="#141518"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-
+    <!-- 3-column Borderless Vibrant Bento Plaques (Finance / Health / Inbox) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="8dp"
         android:layout_weight="1"
-        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/today_tile_money"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.15"
+            android:background="@drawable/life_widget_bento_blue"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <TextView
+                android:id="@+id/today_money_lbl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Гроші"
+                android:textColor="#324259"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/today_money_val"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="0 ₴"
+                android:textColor="#141518"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/today_tile_health"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/life_widget_bento_green"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Кроки"
+                android:textColor="#2B4A2D"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/today_health_val"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="—"
+                android:textColor="#141518"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/today_tile_inbox"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="0.85"
+            android:background="@drawable/life_widget_bento_amber"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Вхідні"
+                android:textColor="#53401A"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/today_inbox_val"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="0"
+                android:textColor="#141518"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 1-tap Active Habits Strip right inside Today Widget -->
+    <LinearLayout
+        android:id="@+id/today_habits_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/today_habit_0"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/life_widget_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:paddingHorizontal="11dp"
+            android:text="○ Звичка 1"
+            android:textColor="#141518"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/today_habit_1"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/life_widget_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:paddingHorizontal="11dp"
+            android:text="○ Звичка 2"
+            android:textColor="#141518"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Bottom Quick Action Buttons -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/today_btn_expense"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_weight="1"
             android:background="@drawable/life_widget_pill_dark"
             android:ellipsize="end"
@@ -135,14 +276,14 @@
             android:paddingHorizontal="8dp"
             android:text="− Витрата"
             android:textColor="#FCFCFA"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/today_btn_inbox"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/life_widget_pill_blue"
             android:ellipsize="end"
@@ -151,7 +292,7 @@
             android:paddingHorizontal="8dp"
             android:text="+ Вхідні"
             android:textColor="#141518"
-            android:textSize="12sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

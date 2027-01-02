@@ -64,6 +64,8 @@ import com.vvcrm.lifeos.data.LifeStorage
 import com.vvcrm.lifeos.data.PendingThought
 import com.vvcrm.lifeos.data.QueuedWalletRecord
 import com.vvcrm.lifeos.data.WalletDraft
+import com.vvcrm.lifeos.data.WidgetCategoryItem
+import com.vvcrm.lifeos.data.WidgetLogic
 import com.vvcrm.lifeos.data.WidgetRefItem
 import com.vvcrm.lifeos.health.SessionCoordinator
 import com.vvcrm.lifeos.network.ApiResult
@@ -162,8 +164,8 @@ private fun QuickWidgetSheetHost(
     var session by remember { mutableStateOf<LifeSession?>(null) }
     var timezone by remember { mutableStateOf("Europe/Kyiv") }
     var accounts by remember { mutableStateOf<List<WidgetRefItem>>(emptyList()) }
-    var expenseCategories by remember { mutableStateOf<List<WidgetRefItem>>(emptyList()) }
-    var incomeCategories by remember { mutableStateOf<List<WidgetRefItem>>(emptyList()) }
+    var expenseCategories by remember { mutableStateOf<List<WidgetCategoryItem>>(emptyList()) }
+    var incomeCategories by remember { mutableStateOf<List<WidgetCategoryItem>>(emptyList()) }
 
     var activeTab by remember {
         mutableStateOf(
@@ -196,19 +198,16 @@ private fun QuickWidgetSheetHost(
                     if (expenseCategories.isEmpty()) {
                         expenseCategories = wallet.categories
                             .filter { it.kind == "expense" }
-                            .take(8)
-                            .map { WidgetRefItem(it.id, it.name) }
+                            .map { WidgetCategoryItem(it.id, it.name) }
                     }
                     if (incomeCategories.isEmpty()) {
                         incomeCategories = wallet.categories
                             .filter { it.kind == "income" }
-                            .take(5)
-                            .map { WidgetRefItem(it.id, it.name) }
+                            .map { WidgetCategoryItem(it.id, it.name) }
                     }
                 }
             }
-            // If we still don't have accounts/categories cached locally, fetch fresh summary once
-            if (accounts.isEmpty() || expenseCategories.isEmpty()) {
+            if (accounts.isEmpty()) {
                 WidgetSyncWorker.syncOnce(context)
                 store.read(loaded.email)?.let { fresh ->
                     timezone = fresh.data.timezone.ifBlank { "Europe/Kyiv" }
@@ -217,6 +216,8 @@ private fun QuickWidgetSheetHost(
                     incomeCategories = fresh.data.quickCapture.incomeCategories
                 }
             }
+            expenseCategories = WidgetLogic.mergeCategoriesWithCatalog("expense", expenseCategories)
+            incomeCategories = WidgetLogic.mergeCategoriesWithCatalog("income", incomeCategories)
         }
         loading = false
     }
@@ -392,7 +393,7 @@ private fun MoneyCaptureForm(
     session: LifeSession,
     timezone: String,
     accounts: List<WidgetRefItem>,
-    categories: List<WidgetRefItem>,
+    categories: List<WidgetCategoryItem>,
     preset: com.vvcrm.lifeos.system.QuickCapturePreset,
     storage: LifeStorage,
     store: WidgetSnapshotStore,
@@ -404,19 +405,20 @@ private fun MoneyCaptureForm(
     val focusRequester = remember { FocusRequester() }
 
     val draftId = remember(kind) { UUID.randomUUID().toString() }
+    val newCategoryDraftId = remember(kind) { UUID.randomUUID().toString() }
     var amount by remember(kind) { mutableStateOf("") }
     var note by remember(kind) { mutableStateOf("") }
+    var showCustomCategory by remember(kind) { mutableStateOf(false) }
+    var customCategoryName by remember(kind) { mutableStateOf("") }
     var selectedAccountId by remember(kind, accounts) {
         mutableStateOf(
             preset.accountId.takeIf { id -> accounts.any { it.id == id } }
                 ?: accounts.firstOrNull()?.id.orEmpty(),
         )
     }
-    var selectedCategoryId by remember(kind, categories) {
-        mutableStateOf(
-            preset.category(kind).takeIf { id -> categories.any { it.id == id } }
-                ?: categories.firstOrNull()?.id.orEmpty(),
-        )
+    var selectedCategoryName by remember(kind, categories) {
+        val byPreset = categories.firstOrNull { it.id != null && it.id == preset.category(kind) }?.name
+        mutableStateOf(byPreset ?: categories.firstOrNull()?.name.orEmpty())
     }
     var saving by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -425,23 +427,46 @@ private fun MoneyCaptureForm(
         runCatching { focusRequester.requestFocus() }
     }
 
+    val chosenOption = remember(categories, selectedCategoryName, showCustomCategory, customCategoryName) {
+        if (showCustomCategory && customCategoryName.trim().isNotEmpty()) {
+            val clean = customCategoryName.trim()
+            categories.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+                ?: WidgetCategoryItem(id = null, name = clean)
+        } else {
+            categories.firstOrNull { it.name == selectedCategoryName } ?: categories.firstOrNull()
+        }
+    }
+
     val parsedMinor = Money.parseToMinor(amount)?.takeIf { it in 1L..9_007_199_254_740_991L }
-    val canSubmit = !saving && parsedMinor != null && selectedAccountId.isNotBlank() && selectedCategoryId.isNotBlank()
+    val canSubmit = !saving && parsedMinor != null && selectedAccountId.isNotBlank() && chosenOption != null
 
     fun submit() {
         val minor = parsedMinor ?: return
+        val option = chosenOption ?: return
         if (!canSubmit) return
         saving = true
         errorText = null
         scope.launch {
             val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.of("Europe/Kyiv") }
             val today = LocalDate.now(zone).toString()
+
+            val effectiveCategoryId = option.id ?: newCategoryDraftId
+            val categoryPayload = if (option.id == null) {
+                buildJsonObject {
+                    put("id", effectiveCategoryId)
+                    put("name", option.name.trim())
+                    put("kind", kind)
+                }
+            } else {
+                null
+            }
+
             val draft = WalletDraft(
                 kind = kind,
                 id = draftId,
                 amount = amount,
                 account = selectedAccountId,
-                category = selectedCategoryId,
+                category = effectiveCategoryId,
                 note = note.trim(),
             )
             val body = draft.payload(today)
@@ -452,14 +477,21 @@ private fun MoneyCaptureForm(
             }
 
             val api = LifeApiClient()
-            var networkResult: ApiResult<*> = SessionCoordinator.ensureFresh(storage, api).let { fresh ->
+            val networkResult: ApiResult<*> = SessionCoordinator.ensureFresh(storage, api).let { fresh ->
                 when (fresh) {
                     is ApiResult.Success -> {
-                        var res = api.record(fresh.value.accessToken, "transactions", body)
+                        suspend fun sendWith(token: String): ApiResult<*> {
+                            if (categoryPayload != null) {
+                                val catRes = api.record(token, "categories", categoryPayload)
+                                if (catRes is ApiResult.Error) return catRes
+                            }
+                            return api.record(token, "transactions", body)
+                        }
+                        var res = sendWith(fresh.value.accessToken)
                         if (res is ApiResult.Error && res.httpStatus == 401) {
                             val retry = SessionCoordinator.ensureFresh(storage, api, forceRefresh = true, expectedEmail = fresh.value.email)
                             if (retry is ApiResult.Success) {
-                                res = api.record(retry.value.accessToken, "transactions", body)
+                                res = sendWith(retry.value.accessToken)
                             }
                         }
                         res
@@ -482,8 +514,8 @@ private fun MoneyCaptureForm(
                             owner = owner,
                             id = draftId,
                             body = body,
-                            category = null,
-                            label = "$opLabel · ${Money.formatMinor(minor)} · $today",
+                            category = categoryPayload,
+                            label = "$opLabel · ${option.name} · ${Money.formatMinor(minor)} · $today",
                         )
                         val queued = runCatching {
                             storage.updateWalletJournal { it.enqueue(record) }
@@ -507,10 +539,10 @@ private fun MoneyCaptureForm(
         }
     }
 
-    if (accounts.isEmpty() || categories.isEmpty()) {
+    if (accounts.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Спершу додай рахунок і категорію в Life OS",
+                "Спершу додай рахунок в Life OS",
                 style = MaterialTheme.typography.titleSmall,
                 color = Rhythm.obsidian,
             )
@@ -573,27 +605,92 @@ private fun MoneyCaptureForm(
             }
         }
 
-        // Category chips (usage-ranked from server)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (cat in categories) {
-                val sel = cat.id == selectedCategoryId
+        // 2-row category palette (all 20+ presets + existing categories + "+ Своя")
+        val splitIndex = (categories.size + 1) / 2
+        val row1 = categories.take(splitIndex)
+        val row2 = categories.drop(splitIndex)
+        val activeCatBg = if (kind == "income") Color(0xFFC9F0C4) else Color(0xFFFFDF91)
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (cat in row1) {
+                    val sel = !showCustomCategory && cat.name == selectedCategoryName
+                    FilterChip(
+                        selected = sel,
+                        onClick = {
+                            showCustomCategory = false
+                            selectedCategoryName = cat.name
+                            errorText = null
+                        },
+                        label = { Text(cat.name, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = activeCatBg,
+                            selectedLabelColor = Rhythm.obsidian,
+                            containerColor = Color.White,
+                            labelColor = Color(0xFF424752),
+                        ),
+                        border = null,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (cat in row2) {
+                    val sel = !showCustomCategory && cat.name == selectedCategoryName
+                    FilterChip(
+                        selected = sel,
+                        onClick = {
+                            showCustomCategory = false
+                            selectedCategoryName = cat.name
+                            errorText = null
+                        },
+                        label = { Text(cat.name, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = activeCatBg,
+                            selectedLabelColor = Rhythm.obsidian,
+                            containerColor = Color.White,
+                            labelColor = Color(0xFF424752),
+                        ),
+                        border = null,
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                }
                 FilterChip(
-                    selected = sel,
-                    onClick = { selectedCategoryId = cat.id },
-                    label = { Text(cat.name, maxLines = 1) },
+                    selected = showCustomCategory,
+                    onClick = {
+                        showCustomCategory = !showCustomCategory
+                        errorText = null
+                    },
+                    label = { Text("+ Своя", fontWeight = FontWeight.SemiBold) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (kind == "income") Color(0xFFC9F0C4) else Color(0xFFFFDF91),
-                        selectedLabelColor = Rhythm.obsidian,
-                        containerColor = Color.White,
-                        labelColor = Color(0xFF424752),
+                        selectedContainerColor = Rhythm.obsidian,
+                        selectedLabelColor = Rhythm.onAccent,
+                        containerColor = Color(0xFFEAECE8),
+                        labelColor = Rhythm.obsidian,
                     ),
                     border = null,
                     shape = RoundedCornerShape(999.dp),
                 )
             }
+        }
+
+        if (showCustomCategory) {
+            OutlinedTextField(
+                value = customCategoryName,
+                onValueChange = { customCategoryName = it.take(60); errorText = null },
+                label = { Text("Назва нової категорії") },
+                singleLine = true,
+                enabled = !saving,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         OutlinedTextField(

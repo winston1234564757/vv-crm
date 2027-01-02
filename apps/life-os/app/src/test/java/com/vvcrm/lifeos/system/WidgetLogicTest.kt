@@ -135,4 +135,15 @@ class WidgetLogicTest {
         assertTrue(defaults.allowHome)
         assertEquals(FinancialWidgetMetric.Forecast, defaults.metric)
     }
+
+    @Test
+    fun `mergeCategoriesWithCatalog expands single DB category with full 20-item catalog without duplicates`() {
+        val onlyGroceries = listOf(com.vvcrm.lifeos.data.WidgetCategoryItem(id = "cat-1", name = "Продукти"))
+        val merged = WidgetLogic.mergeCategoriesWithCatalog("expense", onlyGroceries)
+        assertEquals(20, merged.size)
+        assertEquals("cat-1", merged.first().id)
+        assertEquals("Продукти", merged.first().name)
+        assertEquals(1, merged.count { it.name == "Продукти" })
+        assertTrue(merged.any { it.name == "Кава" && it.id == null })
+    }
 }

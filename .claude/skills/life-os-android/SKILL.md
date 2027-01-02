@@ -2,11 +2,11 @@
 name: life-os-android
 description: Life OS Android APK (apps/life-os, com.vvcrm.lifeos) — use for ANY work on the Android client of Life OS (Kotlin, Compose, Craft WebView bridge, Health Connect sync, WorkManager, DataStore/Keystore offline queue, session refresh, release build/APK copy).
 ---
-# Life OS Android (v2.1.0 · Craft Edition + Interactive Widgets)
+# Life OS Android (v2.1.1 · Craft Edition + Interactive Bento Widgets)
 
 Проєкт: `apps/life-os` (незалежний Gradle-проєкт, НЕ чіпати `apps/android-diagnostics`).
 Пакет / `applicationId`: `com.vvcrm.lifeos`. `minSdk = 26`, `compileSdk = 36`, `targetSdk = 35`, JVM 17.
-Поточний реліз: **`versionName = "2.1.0"`, `versionCode = 21`**.
+Поточний реліз: **`versionName = "2.1.1"`, `versionCode = 22`**.
 Стек: Kotlin 2.0.21, Compose BOM Material3 (`Rhythm.kt` / `Theme.kt` у токенах Craft Edition), Lifecycle ViewModel Compose, `kotlinx.serialization` JSON, DataStore Preferences, `HttpURLConnection`, Health Connect SDK, `WorkManager`, BiometricPrompt, JUnit 4. Без Room/Ktor/Hilt.
 
 ## Архітектура 2.0.0 (Craft Edition Hybrid Shell)
@@ -24,7 +24,7 @@ description: Life OS Android APK (apps/life-os, com.vvcrm.lifeos) — use for AN
   - Читання кешу `today`/`bootstrap`/`tasks` (`DataEnvelope`) із часом даних.
   - Офлайн-черга витрат/доходів (`WalletJournal`, `AES/GCM/NoPadding` через `AndroidKeyStore`) і думок у Вхідні. Повторний запит із тим самим ідемпотентним UUID; підтверджені баланси оновлюються лише сервером. Після виходу фінансова черга відновлюється тільки для того самого акаунта.
   - Уся фінансова логіка — на сервері; клієнт лише парсить/форматує суми (`Money.parseToMinor`/`formatMinor`, цілі копійки `Long`, спільні фікстури `tests/fixtures/life-os/money-cases.json`).
-- **Живі інтерактивні віджети (v2.1.0, 8 віджетів) та прозорий оверлей:** `LifeWidgetProvider.kt` (`CaptureWidget`, `NextActionWidget`, `TodayWidget`, `MoneyWidget`, `HabitsWidget`, `GoalsWidget`, `StuckWidget`, `UniversalWidget`), `WidgetSnapshotStore.kt`, `WidgetSyncWorker.kt` (10-хв `OneTimeWorkRequest` + 15-хв `PeriodicWorkRequest` через `SessionCoordinator`), `WidgetActionReceiver.kt` (1-тап дії на віджетах через `GET /api/life/widget-summary`, `POST /api/life/habits/[id]/log`, `POST /api/life/day-mode`, `POST /api/life/tasks/[id]/log-minutes`), та `QuickWidgetSheetActivity.kt` (прозора шторка поверх робочого столу для миттєвих витрат/доходів і Вхідних з Keystore-офлайн-чергою). Суми на робочому столі відкриті за замовчуванням (`allowHome = true`, рішення власника `02.01.2027`); при `logout()` стан віджетів очищається повністю.
+- **Живі інтерактивні віджети (v2.1.1, 8 віджетів) та прозорий оверлей:** `LifeWidgetProvider.kt` (`CaptureWidget`, `NextActionWidget`, `TodayWidget` у Craft Bento 3-плитковому макеті з 1-тап звичками, `MoneyWidget` з 2 темними bento-плитками та dark-glass `↻`, `HabitsWidget`, `GoalsWidget`, `StuckWidget`, `UniversalWidget`), `WidgetSnapshotStore.kt`, `WidgetSyncWorker.kt` (10-хв `OneTimeWorkRequest` + 15-хв `PeriodicWorkRequest` через `SessionCoordinator`), `WidgetActionReceiver.kt` (1-тап дії на віджетах через `GET /api/life/widget-summary`, `POST /api/life/habits/[id]/log`, `POST /api/life/day-mode`, `POST /api/life/tasks/[id]/log-minutes`), та `QuickWidgetSheetActivity.kt` (прозора шторка поверх робочого столу для миттєвих витрат/доходів з повним 20+/5 каталогом категорій + `+ Своя` і авто-створенням через `POST /api/life/categories`, та Вхідних з Keystore-офлайн-чергою). Суми на робочому столі відкриті за замовчуванням (`allowHome = true`, рішення власника `02.01.2027`); при `logout()` стан віджетів очищається повністю.
 - **Нативні можливості пристрою:** `NativeControlsSheet.kt` («Пристрій»), біометрія/PIN (`DeviceAppLock`), `AlarmManager` + `ReminderReceiver` + `BootReceiver` (`RECEIVE_BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`), Quick Settings Tile, Share-to-Life-OS intent.
 - **R8 / ProGuard (`app/proguard-rules.pro`):** обов’язково зберігати keep-правила для `kotlinx.serialization`, `@android.webkit.JavascriptInterface` та конструкторів `HealthSyncWorker` і `WidgetSyncWorker`.
 - **Підпис `release` і сторінка встановлення:** `src/app/life-app/page.tsx` (QR + `/downloads/life-os.apk`, дозволена у `src/proxy.ts`). `buildTypes.release` свідомо використовує debug keystore для безшовного оновлення на телефоні власника без `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (для Google Play потрібен окремий upload keystore).
@@ -33,7 +33,7 @@ description: Life OS Android APK (apps/life-os, com.vvcrm.lifeos) — use for AN
 - Тести + release APK: `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease`
 - Копія APK: `Copy-Item app\build\outputs\apk\release\app-release.apk ..\..\public\downloads\life-os.apk -Force`
 - SHA-256: `(Get-FileHash ..\..\public\downloads\life-os.apk -Algorithm SHA256).Hash.ToLower()`
-- Інкремент версії перед релізом: `versionCode + 1` і `versionName` у `app/build.gradle.kts` (поточно `21` / `"2.1.0"`).
+- Інкремент версії перед релізом: `versionCode + 1` і `versionName` у `app/build.gradle.kts` (поточно `22` / `"2.1.1"`).
 
 ## Перевірка перед готовністю
 - `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease` зелений; APK скопійовано у `public/downloads/life-os.apk`; `sha256`, розмір і версія записані в QA-звіт.

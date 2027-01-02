@@ -35,6 +35,7 @@ data class WidgetMoneyData(
     @SerialName("free_until_next_minor") val freeUntilNextMinor: Long? = null,
     @SerialName("next_payment_date") val nextPaymentDate: String? = null,
     @SerialName("spent_today_minor") val spentTodayMinor: Long = 0L,
+    @SerialName("total_debt_minor") val totalDebtMinor: Long = 0L,
     @SerialName("overdue_payments_count") val overduePaymentsCount: Int = 0,
     @SerialName("has_accounts") val hasAccounts: Boolean = false,
 )
@@ -78,10 +79,16 @@ data class WidgetRefItem(
 )
 
 @Serializable
+data class WidgetCategoryItem(
+    val id: String? = null,
+    val name: String,
+)
+
+@Serializable
 data class WidgetQuickCaptureData(
     val accounts: List<WidgetRefItem> = emptyList(),
-    @SerialName("expense_categories") val expenseCategories: List<WidgetRefItem> = emptyList(),
-    @SerialName("income_categories") val incomeCategories: List<WidgetRefItem> = emptyList(),
+    @SerialName("expense_categories") val expenseCategories: List<WidgetCategoryItem> = emptyList(),
+    @SerialName("income_categories") val incomeCategories: List<WidgetCategoryItem> = emptyList(),
 )
 
 @Serializable
@@ -122,6 +129,37 @@ data class WidgetLogMinutesResponse(
 object WidgetLogic {
     private val MODE_ORDER = listOf("steady", "shop", "deep", "heavy_shift", "rest")
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+
+    val DEFAULT_EXPENSE_CATEGORIES: List<String> = listOf(
+        "Продукти", "Кава", "Кафе й доставка", "Дім", "Оренда житла", "Комунальні послуги",
+        "Зв’язок та інтернет", "Транспорт", "Авто", "Пальне", "Здоров’я", "Догляд за собою",
+        "Одяг і взуття", "Спорт", "Освіта", "Підписки", "Дозвілля", "Подарунки", "Благодійність", "Інше",
+    )
+
+    val DEFAULT_INCOME_CATEGORIES: List<String> = listOf(
+        "Зарплата", "Підробіток", "Оренда", "Відсотки", "Інші доходи",
+    )
+
+    fun mergeCategoriesWithCatalog(
+        kind: String,
+        serverItems: List<WidgetCategoryItem>,
+    ): List<WidgetCategoryItem> {
+        val norm = { s: String -> s.trim().lowercase().replace('’', '\'').replace('ʼ', '\'') }
+        val result = mutableListOf<WidgetCategoryItem>()
+        val seen = mutableSetOf<String>()
+        for (item in serverItems) {
+            val k = norm(item.name)
+            if (k.isNotBlank() && seen.add(k)) result.add(item)
+        }
+        val fallback = if (kind == "income") DEFAULT_INCOME_CATEGORIES else DEFAULT_EXPENSE_CATEGORIES
+        if (result.size < 3) {
+            for (name in fallback) {
+                val k = norm(name)
+                if (seen.add(k)) result.add(WidgetCategoryItem(id = null, name = name))
+            }
+        }
+        return result
+    }
 
     fun nextDayMode(current: String): String {
         val idx = MODE_ORDER.indexOf(current)
