@@ -8,8 +8,6 @@ import SaleFormCustomerSection from "./sale/SaleFormCustomerSection";
 import SaleFormExtraDetails from "./sale/SaleFormExtraDetails";
 import SaleFormPaymentFields from "./sale/SaleFormPaymentFields";
 import SaleFormDeliveryFields from "./sale/SaleFormDeliveryFields";
-import { format } from "date-fns";
-import { uk } from "date-fns/locale";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 
 export function SaleForm(props: UseSaleFormProps) {
@@ -41,8 +39,6 @@ export function SaleForm(props: UseSaleFormProps) {
     const handlePrintReceipt = () => {
       setIsPrintModalOpen(true);
     };
-
-    const formattedDate = format(new Date(), "dd MMMM yyyy 'о' HH:mm", { locale: uk });
 
     return (
       <div className="flex flex-col items-center justify-center p-6 text-center space-y-6 animate-entry">
@@ -192,6 +188,8 @@ export function SaleForm(props: UseSaleFormProps) {
         amount={form.amount}
         onAmountChange={form.handleAmountChange}
         discount={form.discount}
+        method={form.method}
+        setMethod={form.setMethod}
         isSplit={form.isSplit}
         setIsSplit={form.setIsSplit}
         cashAmount={form.cashAmount}
@@ -204,7 +202,7 @@ export function SaleForm(props: UseSaleFormProps) {
       />
 
       <div className="rounded-xl bg-iris/5 border border-iris/10 px-4 py-3 text-xs text-text-secondary flex items-center justify-between">
-        <span>Каса зарахування:</span>
+        <span>Куди надійдуть кошти</span>
         <span className="font-semibold text-text-primary">{form.getAutoRegisterName()}</span>
       </div>
 

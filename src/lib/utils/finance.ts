@@ -185,17 +185,12 @@ export function splitByKind<T extends { type: string; balance: number }>(
   return { cash, cashless, total: cash + cashless };
 }
 
-/**
- * У який тип каси має лягти платіж.
- *
- * Метод важливіший за категорію: категорія обирає касу лише тоді, коли гроші
- * справді готівкові. Усе інше — картка, переказ, невідоме — їде на безготівку,
- * бо в шухляду воно не потрапляє.
- */
+/** Єдина каса готівки для всіх категорій. Другий аргумент залишено для сумісності. */
 export function targetRegisterType(
   method: string,
   _category?: "device" | "accessory" | "service",
 ): string {
+  void _category;
   if (method !== "cash") return CASHLESS_REGISTER_TYPE;
   // Вся готівка тепер спрямовується в єдину фізичну касу «Готівка» (тип repairs у БД)
   return "repairs";
@@ -216,19 +211,13 @@ const METHOD_LABELS: Record<string, string> = {
   transfer: "Переказ",
 };
 
-/**
- * Підпис способу оплати для чека. Чек буває зі сплітом, тож методів може
- * бути кілька — тоді підписи зводяться в один без повторів.
- *
- * Три підписи, а не два, хоча маршрутизація грошей бінарна. Це різні питання:
- * `targetRegisterType` вирішує, в яку касу лягти, і переказ там справедливо
- * дорівнює картці — у шухляду не потрапляє ні той, ні та. Але «чим заплатив
- * клієнт» решта застосунку показує трьома значеннями (`domain-labels`,
- * картка продажу, фільтр у тій самій таблиці), і зведення переказу до
- * «Картки» зробило б колонку єдиним місцем, що суперечить сусіднім.
- */
-export function paymentMethodLabel(payments: { method: string }[]): string {
+/** A recorded bank channel is more precise than the legacy card method. */
+export function paymentMethodLabel(payments: { method: string; cashless_channel?: string | null }[]): string {
   if (payments.length === 0) return "—";
-  const kinds = new Set(payments.map((p) => METHOD_LABELS[p.method] ?? "Інше"));
+  const kinds = new Set(payments.map(p => {
+    if (p.cashless_channel === "transfer") return "Переказ";
+    if (p.cashless_channel === "terminal") return "Термінал";
+    return METHOD_LABELS[p.method] ?? "Інше";
+  }));
   return [...kinds].join(" + ");
 }

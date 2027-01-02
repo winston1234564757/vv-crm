@@ -12,6 +12,11 @@ import { isCashless, targetRegisterType } from "@/lib/utils/finance";
 import { computePosTotals } from "@/lib/pos-pricing";
 import type { ActionState } from "./types";
 
+// search_transactions filters on method. Keep it consistent with the bank channel.
+function bankMethod(channel: "transfer" | "terminal") {
+  return channel === "transfer" ? "transfer" : "card";
+}
+
 const saleSchema = z.object({
   request_id: z.string().uuid("Оновіть форму продажу"),
   is_warranty: z.boolean().optional().default(false),
@@ -140,7 +145,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       if (parsed.card_amount > 0) {
         payments.push({
           amount: parsed.card_amount,
-          method: "card",
+          method: bankMethod(parsed.cashless_channel),
           cash_register_id: registerFor("card"),
           cashless_channel: parsed.cashless_channel,
         });
@@ -153,7 +158,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
     } else if (parsed.amount > 0) {
       payments.push({
         amount: parsed.amount,
-        method: parsed.method,
+        method: parsed.method === "card" ? bankMethod(parsed.cashless_channel) : "cash",
         cash_register_id: registerFor(parsed.method),
         ...(parsed.method === "card" ? { cashless_channel: parsed.cashless_channel } : {}),
       });
@@ -444,7 +449,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     const payments: PaymentSplitData[] = [];
     if (parsed.is_split) {
       if (parsed.cash_amount > 0) payments.push({ amount: parsed.cash_amount, method: "cash" });
-      if (parsed.card_amount > 0) payments.push({ amount: parsed.card_amount, method: "card" });
+      if (parsed.card_amount > 0) payments.push({ amount: parsed.card_amount, method: bankMethod(parsed.cashless_channel) });
       const totalSplit = parsed.cash_amount + parsed.card_amount;
       if (!Number.isInteger(parsed.cash_amount) || !Number.isInteger(parsed.card_amount)) {
         throw new Error("Вкажіть суми готівки й картки у цілих гривнях");
@@ -453,7 +458,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
         throw new Error(`Сума частин спліту (${totalSplit} грн) не збігається з сумою до оплати (${amountDue} грн)`);
       }
     } else if (amountDue > 0) {
-      payments.push({ amount: amountDue, method: parsed.method });
+      payments.push({ amount: amountDue, method: parsed.method === "card" ? bankMethod(parsed.cashless_channel) : parsed.method });
     }
 
     const rpcPayments = [];

@@ -198,3 +198,31 @@ it("requests a linked reversal without calculating current shares in the action"
     p_actor:"staff",p_sale:id,p_reason:"помилка",
   });
 });
+
+it.each(["terminal", "transfer"])("keeps the %s channel on the bank portion of quick sales", async channel => {
+  for (const split of [false, true]) {
+    const form = new FormData();
+    for (const [field, value] of Object.entries({
+      item_category: "service", amount: "1000", request_id: id, method: "card",
+      cashless_channel: channel, is_split: String(split), cash_amount: "300", card_amount: "700",
+    })) form.set(field, value);
+    expect((await createQuickSale(null,form)).success).toBe(true);
+    const payments = mock.sale.mock.calls.at(-1)?.[1].p_input.p_payments;
+    expect(payments).toEqual([
+      ...(split ? [{amount:300,method:"cash",cash_register_id:"cash"}] : []),
+      {amount:split ? 700 : 1000,method:channel === "transfer" ? "transfer" : "card",cash_register_id:"bank",cashless_channel:channel},
+    ]);
+  }
+});
+
+it("records a transfer as one searchable payment across categories", async () => {
+  const result = await createMultiSaleAction(null, {
+    request_id:id, method:"card", cashless_channel:"transfer",
+    items:[{...input.items[0],unit_price:3500,unit_cost:2600},
+      {...input.items[0],item_type:"accessory",unit_price:1500,unit_cost:400}],
+  });
+  expect(result.success).toBe(true);
+  expect(mock.sale.mock.calls[0][1].p_input.p_payments).toEqual([
+    expect.objectContaining({amount:5000,method:"transfer",cash_register_id:"bank",cashless_channel:"transfer"}),
+  ]);
+});

@@ -1,6 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import { CashlessChannelPicker } from "@/components/finance/CashlessChannelPicker";
+import type { CashlessChannel } from "@/lib/utils/cashless-fee";
+
 interface SaleFormPaymentFieldsProps {
+  method: "cash" | "card";
+  setMethod: (value: "cash" | "card") => void;
   amount: string;
   onAmountChange: (val: string) => void;
   discount: number;
@@ -18,6 +24,8 @@ interface SaleFormPaymentFieldsProps {
 export default function SaleFormPaymentFields({
   amount,
   onAmountChange,
+  method,
+  setMethod,
   discount,
   isSplit,
   setIsSplit,
@@ -29,6 +37,8 @@ export default function SaleFormPaymentFields({
   onCardAmountChange,
   remainingSplit,
 }: SaleFormPaymentFieldsProps) {
+  const [channel, setChannel] = useState<CashlessChannel>("terminal");
+  const bankAmount = isSplit ? Number(cardAmount) : method === "card" ? Number(amount) : 0;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
@@ -39,7 +49,10 @@ export default function SaleFormPaymentFields({
               {discount > 0 && <span className="text-cyan font-semibold">(-{discount}%)</span>}
             </label>
             <label className="flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" checked={isWarranty} onChange={e => setIsWarranty(e.target.checked)} className="rounded text-violet focus:ring-violet" />
+              <input type="checkbox" checked={isWarranty} onChange={e => {
+                setIsWarranty(e.target.checked);
+                if (e.target.checked) setIsSplit(false);
+              }} className="rounded text-violet focus:ring-violet" />
               <span className="text-[10px] font-bold text-violet uppercase tracking-wider">🛡️ Гарантія</span>
             </label>
           </div>
@@ -56,7 +69,7 @@ export default function SaleFormPaymentFields({
             className="w-full rounded-xl border border-iris/20 bg-transparent px-4 py-3 text-sm text-text-primary outline-none focus:border-violet disabled:opacity-60 disabled:bg-iris/5"
           />
         </div>
-        {!isSplit && (
+        {!isWarranty && !isSplit && (
           <div>
             <label
               htmlFor="method"
@@ -67,17 +80,19 @@ export default function SaleFormPaymentFields({
             <select
               id="method"
               name="method"
+              value={method}
+              onChange={e => setMethod(e.target.value === "card" ? "card" : "cash")}
               required
               className="w-full rounded-xl border border-iris/20 bg-transparent px-4 py-3 text-sm text-text-primary outline-none transition-colors focus:border-violet cursor-pointer"
             >
               <option value="cash">Готівка</option>
-              <option value="card">Картка (термінал)</option>
+              <option value="card">Безготівково</option>
             </select>
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-2 py-1">
+      {!isWarranty && <div className="flex items-center gap-2 py-1">
         <input
           id="is_split_toggle"
           type="checkbox"
@@ -93,9 +108,9 @@ export default function SaleFormPaymentFields({
           htmlFor="is_split_toggle"
           className="text-sm font-medium text-text-primary cursor-pointer"
         >
-          Розділити оплату (Готівка + Карта)
+          Розділити на готівкову й безготівкову оплату
         </label>
-      </div>
+      </div>}
 
       {isSplit && (
         <div className="space-y-3 p-4 rounded-xl bg-violet/5 border border-violet/10">
@@ -122,7 +137,7 @@ export default function SaleFormPaymentFields({
                 htmlFor="card_amount"
                 className="mb-1.5 block text-xs font-medium text-text-secondary"
               >
-                Картка (грн)
+                Безготівково (грн)
               </label>
               <input
                 id="card_amount"
@@ -136,7 +151,7 @@ export default function SaleFormPaymentFields({
             </div>
           </div>
           <div className="flex justify-between items-center text-xs mt-1.5 px-1">
-            <span>Статус спліт-оплати:</span>
+            <span>Розподіл оплати</span>
             {remainingSplit === 0 ? (
               <span className="text-emerald font-semibold flex items-center gap-1.5">
                 <svg
@@ -160,6 +175,9 @@ export default function SaleFormPaymentFields({
             )}
           </div>
         </div>
+      )}
+      {!isWarranty && bankAmount > 0 && (
+        <CashlessChannelPicker name="cashless_channel" value={channel} onChange={setChannel} amount={bankAmount} />
       )}
     </div>
   );

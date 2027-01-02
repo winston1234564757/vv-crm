@@ -8,12 +8,7 @@ import { careLine, careLines } from "@/lib/care-sale";
 import { SaleReconciliation } from "./SaleReconciliation";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
 
-const paymentMethods: Record<string, string> = {
-  cash: "Готівка",
-  card: "Картка",
-  transfer: "Переказ",
-  cashless: "Безготівка"
-};
+import { paymentMethodLabel } from "@/lib/utils/finance";
 
 const itemTypeLabels: Record<SaleWithDetails["items"][number]["item_type"], string> = {
   device: "Техніка",
@@ -136,13 +131,23 @@ export function SaleDetailView({ sale }: SaleDetailViewProps) {
             {sale.payments.map((p) => (
               <div key={p.id} className="flex justify-between items-center py-1">
                 <div>
-                  <p className="font-medium text-text-primary">{p.is_prepaid && "Внесок · "}{paymentMethods[p.method] || p.method}</p>
+                  <p className="font-medium text-text-primary">{p.is_prepaid && "Внесок · "}{paymentMethodLabel([p])}</p>
                   <p className="text-[10px] text-text-secondary">{p.register_name}</p>
+                  {!p.is_prepaid && p.cashless_channel && (
+                    <p className="text-xs text-text-secondary">
+                      Комісія {p.fee_amount.toLocaleString("uk-UA")} ₴ · Зараховано {(p.amount - p.fee_amount).toLocaleString("uk-UA")} ₴
+                    </p>
+                  )}
                 </div>
                 <span className="font-bold text-text-primary">{p.amount.toLocaleString()} ₴</span>
               </div>
             ))}
             
+            {sale.payments.some(p => !p.is_prepaid && p.fee_amount > 0) && (
+              <p className="text-xs text-text-secondary">
+                При поверненні клієнт отримує повну суму. Банк утримує комісію, яку CRM обліковує окремою витратою для нових звичайних продажів.
+              </p>
+            )}
             {(sale.partner_id || sale.promo_code_used) && (
               <div className="border-t border-warm-border/50 pt-2 text-[10px]">
                 {sale.promo_code_used && <p className="text-cyan font-bold">Промокод: {sale.promo_code_used}</p>}

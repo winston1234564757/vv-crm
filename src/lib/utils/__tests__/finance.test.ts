@@ -224,3 +224,11 @@ describe("Розділення готівки й безготівки", () => {
     expect(paymentMethodLabel([{ method: "crypto" }])).toBe("Інше");
   });
 });
+
+it("uses recorded channels for card payments and preserves the legacy fallback", () => {
+  expect(paymentMethodLabel([
+    { method: "card", cashless_channel: "transfer" },
+    { method: "card", cashless_channel: "terminal" },
+    { method: "transfer" },
+  ])).toBe("Переказ + Термінал");
+});

@@ -74,8 +74,10 @@ export async function verifySales({sql,file,temporary,owner,seller,cash,bank,pay
   console.log("PASS sale and concurrent owner payout across registers");
   // Change one register by a bank transfer and reverse without a fee.
   const transfer=input(bank);
+  transfer.p_payments[0].method="transfer";
   transfer.p_payments[0].cashless_channel="transfer";
   const transferId=await sql(post(randomUUID(),transfer));
+  assert.equal(await sql(`select method,cashless_channel,fee_amount from payment_splits where sale_id='${transferId}'`),"transfer|transfer|0");
   await assert.rejects(sql(`insert into payment_splits(sale_id,amount,method,cash_register_id)
     values ('${transferId}',1,'cash','${cash}')`));
   await assert.rejects(sql(`update sale_items set quantity=3 where sale_id='${transferId}'`));
@@ -109,4 +111,35 @@ export async function verifySales({sql,file,temporary,owner,seller,cash,bank,pay
   await sql(undo(did));
   assert.equal(await sql(state),"3851|3685|766|8|6|6");
   console.log("PASS history, transfer, advance applied once, device cost and service permissions");
+  // A5. One terminal charge even when a receipt spans two product categories.
+  const unit=randomUUID();
+  await sql(`insert into devices(id,status,cost_price,repair_cost) values('${unit}','in_stock',2600,0)`);
+  const mixed={...input(bank),p_total_amount:5000,
+    p_items:[
+      {item_type:"device",item_id:unit,quantity:1,unit_price:3500,unit_cost:2600},
+      {item_type:"accessory",item_id:acc,quantity:1,unit_price:1500,unit_cost:400},
+    ],
+    p_payments:[{cash_register_id:bank,amount:5000,method:"card",cashless_channel:"terminal"}]};
+  const a5=await sql(post(randomUUID(),mixed));
+  assert.equal(await sql(`select gross,fee,cost,reinvest_delta,profit_delta from crm_sale_funds where sale_id='${a5}'`),"5000|65|3000|3774|1161");
+  assert.equal(await sql(`select count(*),sum(amount),sum(fee_amount) from payment_splits where sale_id='${a5}'`),"1|5000|65");
+  assert.equal(await sql(`select count(*),sum(amount) from transactions where reference_id='${a5}'`),"1|4935");
+  await sql(undo(a5));
+  assert.equal(await sql(state),"3786|3620|766|8|7|7");
+  for(const channel of ["terminal","transfer"]) {
+    const split={...quick,p_payments:[
+      {cash_register_id:cash,method:"cash",amount:300},
+      {cash_register_id:bank,method:channel==="transfer"?"transfer":"card",cashless_channel:channel,amount:700}]};
+    const req=randomUUID(), sale=await sql(post(req,split,"quick"));
+    const fee=channel==="terminal" ? 9 : 0;
+    assert.equal(await sql(post(req,split,"quick")),sale);
+    assert.equal(await sql(`select method,cashless_channel from payment_splits where sale_id='${sale}' and amount=700`),
+      channel==="transfer" ? "transfer|transfer" : "card|terminal");
+    assert.equal(await sql(`select fee,reinvest_delta+profit_delta from crm_sale_funds where sale_id='${sale}'`),fee+"|"+(1000-fee));
+    assert.equal(await sql(`select count(*),sum(amount),sum(fee_amount) from payment_splits where sale_id='${sale}'`),"2|1000|"+fee);
+    assert.equal(await sql(`select sum(amount) from transactions where reference_id='${sale}'`),String(1000-fee));
+    await sql(undo(sale));
+  }
+  assert.equal(await sql(state),"3777|3611|766|8|9|8");
+  console.log("PASS A5 single terminal charge, mixed categories, quick split, transfer, full refunds and retained fees");
 }

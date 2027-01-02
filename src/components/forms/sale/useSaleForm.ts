@@ -93,6 +93,7 @@ export function useSaleForm({
 
   const [discount, setDiscount] = useState<number>(0);
   const [basePrice, setBasePrice] = useState<number>(initialPrice);
+  const [method, setMethod] = useState<"cash" | "card">("cash");
   const [isSplit, setIsSplit] = useState<boolean>(false);
   const [isWarranty, setIsWarranty] = useState<boolean>(false);
   const [cashAmount, setCashAmount] = useState<string>(initialPrice > 0 ? initialPrice.toString() : "");
@@ -349,9 +350,10 @@ export function useSaleForm({
   }
 
   const getAutoRegisterName = () => {
-    if (category === "accessory") return "Каса аксесуарів";
-    if (category === "service") return "Каса ремонтів";
-    return "Каса техніки";
+    if (isWarranty || !Number(amount)) return "Без зарахування";
+    if (!isSplit) return method === "cash" ? "Готівка" : "Безготівковий рахунок";
+    return [Number(cashAmount) > 0 && "Готівка", Number(cardAmount) > 0 && "Безготівковий рахунок"]
+      .filter(Boolean).join(" + ") || "—";
   };
 
   const totalAmountVal = parseFloat(amount) || 0;
@@ -360,6 +362,8 @@ export function useSaleForm({
   const remainingSplit = calculateRemainingSplit(totalAmountVal, cashAmountVal, cardAmountVal);
 
   const resetForm = () => {
+    setMethod("cash");
+    setIsSplit(false);
     setIsWarranty(false);
     setItemId("");
     setBasePrice(0);
@@ -382,6 +386,8 @@ export function useSaleForm({
     itemId,
     amount,
     discount,
+    method,
+    setMethod,
     isSplit,
     setIsSplit,
     isWarranty,
