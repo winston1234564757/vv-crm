@@ -25,6 +25,7 @@ const FALLBACK_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
   'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
 ] as const;
 
 export function resolveCandidateModels(): string[] {
@@ -55,7 +56,18 @@ function isRateLimitError(err: unknown): boolean {
   return msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('quota');
 }
 
-function mapGeminiError(err: unknown): LifeApiError {
+export function isTransientOverloadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    msg.includes('503') ||
+    msg.includes('unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('deadline_exceeded')
+  );
+}
+
+export function mapGeminiError(err: unknown): LifeApiError {
   if (err instanceof LifeApiError) return err;
   if (isRateLimitError(err)) {
     return new LifeApiError(
@@ -64,8 +76,25 @@ function mapGeminiError(err: unknown): LifeApiError {
       429,
     );
   }
-  const msg = err instanceof Error ? err.message : 'Помилка звернення до Gemini API';
-  return new LifeApiError('AI_ERROR', `Джорвіс тимчасово не зміг відповісти: ${msg.slice(0, 180)}`, 502);
+  if (isTransientOverloadError(err)) {
+    return new LifeApiError(
+      'AI_OVERLOADED',
+      'Сервери Gemini зараз тимчасово перевантажені (пік навантаження). Натисни ще раз за 10–15 секунд.',
+      503,
+    );
+  }
+  let rawMsg = err instanceof Error ? err.message : 'Помилка звернення до Gemini API';
+  try {
+    const parsed = JSON.parse(rawMsg) as { error?: { message?: string } };
+    if (parsed?.error?.message) rawMsg = parsed.error.message;
+  } catch {
+    /* keep rawMsg */
+  }
+  return new LifeApiError('AI_ERROR', `Джорвіс тимчасово не зміг відповісти: ${rawMsg.slice(0, 180)}`, 502);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildHistoryContents(history: readonly JorvisMessageRow[]): Content[] {
@@ -113,14 +142,26 @@ export async function runJorvisChatTurn(params: RunChatTurnParams): Promise<RunC
   let lastErr: unknown = null;
 
   for (const model of candidates) {
-    try {
-      return await executeChatLoopWithModel(ai, model, systemInstruction, params);
-    } catch (err) {
-      lastErr = err;
-      if (isModelNotFoundError(err)) {
-        continue;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await executeChatLoopWithModel(ai, model, systemInstruction, params);
+      } catch (err) {
+        lastErr = err;
+        if (isModelNotFoundError(err)) {
+          break; // try next model immediately
+        }
+        if (isTransientOverloadError(err)) {
+          if (attempt === 0) {
+            await delay(1200);
+            continue; // 1 quick retry on same model
+          }
+          break; // move to next healthy fallback model
+        }
+        if (isRateLimitError(err)) {
+          break; // other model families have separate RPM buckets
+        }
+        throw mapGeminiError(err);
       }
-      throw mapGeminiError(err);
     }
   }
 
@@ -484,56 +525,67 @@ export async function runJorvisInsightGeneration(params: {
   let lastErr: unknown = null;
 
   for (const model of candidates) {
-    try {
-      const is25 = model.startsWith('gemini-2.5');
-      const maxOutputTokens = params.kind === 'daily_pulse' ? 2048 : 8192;
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          temperature: params.tone === 'brother' ? 0.72 : 0.45,
-          maxOutputTokens,
-          responseMimeType: 'application/json',
-          ...(is25
-            ? {
-                thinkingConfig: {
-                  thinkingBudget: params.kind === 'daily_pulse' ? 0 : 1024,
-                },
-              }
-            : {}),
-        },
-      });
-
-      let rawText = extractNonThoughtText(response);
-      const finishReason = response.candidates?.[0]?.finishReason;
-      if (finishReason && finishReason !== 'STOP') {
-        console.warn(`[jorvis] insight model=${model} kind=${params.kind} finishReason=${finishReason}`);
-      }
-
-      // If thinking consumed all tokens and produced empty text, retry once with thinking disabled
-      if (!rawText && is25) {
-        const retryResp = await ai.models.generateContent({
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const is25 = model.startsWith('gemini-2.5');
+        const maxOutputTokens = params.kind === 'daily_pulse' ? 2048 : 8192;
+        const response = await ai.models.generateContent({
           model,
           contents: prompt,
           config: {
-            temperature: 0.55,
+            temperature: params.tone === 'brother' ? 0.72 : 0.45,
             maxOutputTokens,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingBudget: 0 },
+            ...(is25
+              ? {
+                  thinkingConfig: {
+                    thinkingBudget: params.kind === 'daily_pulse' ? 0 : 1024,
+                  },
+                }
+              : {}),
           },
         });
-        rawText = extractNonThoughtText(retryResp);
-      }
 
-      const parsed = parseInsightModelOutput(rawText, params.kind, params.today);
-      return { ...parsed, model };
-    } catch (err) {
-      lastErr = err;
-      if (isModelNotFoundError(err)) {
-        console.warn(`[jorvis] model ${model} not available, falling back`);
-        continue;
+        let rawText = extractNonThoughtText(response);
+        const finishReason = response.candidates?.[0]?.finishReason;
+        if (finishReason && finishReason !== 'STOP') {
+          console.warn(`[jorvis] insight model=${model} kind=${params.kind} finishReason=${finishReason}`);
+        }
+
+        // If thinking consumed all tokens and produced empty text, retry once with thinking disabled
+        if (!rawText && is25) {
+          const retryResp = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              temperature: 0.55,
+              maxOutputTokens,
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingBudget: 0 },
+            },
+          });
+          rawText = extractNonThoughtText(retryResp);
+        }
+
+        const parsed = parseInsightModelOutput(rawText, params.kind, params.today);
+        return { ...parsed, model };
+      } catch (err) {
+        lastErr = err;
+        if (isModelNotFoundError(err)) {
+          break;
+        }
+        if (isTransientOverloadError(err)) {
+          if (attempt === 0) {
+            await delay(1200);
+            continue;
+          }
+          break;
+        }
+        if (isRateLimitError(err)) {
+          break;
+        }
+        throw mapGeminiError(err);
       }
-      throw mapGeminiError(err);
     }
   }
 

@@ -6,7 +6,11 @@ import {
   sortActionsTopologically,
 } from '@/lib/life/ai/proposals';
 import { executeProposalActions, type ActionExecutorDeps } from '@/lib/life/ai/action-executor';
-import { parseInsightModelOutput } from '@/lib/life/ai/gemini-client';
+import {
+  isTransientOverloadError,
+  mapGeminiError,
+  parseInsightModelOutput,
+} from '@/lib/life/ai/gemini-client';
 
 describe('Jorvis AI — prompts & persona guardrails', () => {
   it('applies senior-brother tone by default and forbids fabricating numbers', () => {
@@ -289,5 +293,17 @@ describe('Jorvis AI — resilient JSON parser for insights (MAX_TOKENS regressio
     const parsed = parseInsightModelOutput(plain, 'daily_pulse', '2027-01-02');
     expect(parsed.body).toBe(plain);
     expect(parsed.headline.length).toBeGreaterThan(3);
+  });
+
+  it('detects 503 UNAVAILABLE overload errors and returns clean Ukrainian message without raw JSON', () => {
+    const rawGoogleErr = new Error(
+      '{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}',
+    );
+    expect(isTransientOverloadError(rawGoogleErr)).toBe(true);
+    const mapped = mapGeminiError(rawGoogleErr);
+    expect(mapped.status).toBe(503);
+    expect(mapped.code).toBe('AI_OVERLOADED');
+    expect(mapped.message).not.toContain('{');
+    expect(mapped.message).toContain('перевантажені');
   });
 });
