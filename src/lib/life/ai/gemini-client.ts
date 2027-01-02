@@ -152,7 +152,8 @@ async function executeChatLoopWithModel(
       config: {
         systemInstruction,
         temperature: params.tone === 'brother' ? 0.72 : 0.45,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 4096,
+        ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 512 } } : {}),
         tools: [{ functionDeclarations: JORVIS_FUNCTION_DECLARATIONS }],
       },
     });
@@ -164,7 +165,7 @@ async function executeChatLoopWithModel(
     for await (const chunk of stream) {
       const candidateParts = chunk.candidates?.[0]?.content?.parts ?? [];
       for (const part of candidateParts) {
-        if (typeof part.text === 'string' && part.text.length > 0) {
+        if (typeof part.text === 'string' && part.text.length > 0 && !part.thought) {
           stepText += part.text;
           params.onEvent?.({ type: 'delta', text: part.text });
         }
@@ -313,6 +314,154 @@ function stripJsonFence(raw: string): string {
 
 const VALID_MEM_CATS = new Set<string>(['pattern', 'excuse', 'strength', 'commitment', 'preference']);
 
+function defaultInsightHeadline(kind: JorvisInsightKind): string {
+  if (kind === 'roast') return 'Чесний розбір від Джорвіса';
+  if (kind === 'weekly_audit') return 'Тижневий розбір від Джорвіса';
+  return 'Пульс дня від Джорвіса';
+}
+
+/**
+ * Extracts a JSON string property even if the surrounding JSON object was truncated mid-stream.
+ */
+function extractPartialJsonStringField(raw: string, fieldName: string): string | null {
+  const keyMatch = new RegExp(`"${fieldName}"\\s*:\\s*"`).exec(raw);
+  if (!keyMatch) return null;
+  let i = keyMatch.index + keyMatch[0].length;
+  let out = '';
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '\\') {
+      const next = raw[i + 1];
+      if (next === undefined) break;
+      if (next === 'n') out += '\n';
+      else if (next === 'r') out += '\r';
+      else if (next === 't') out += '\t';
+      else if (next === '"' || next === '\\' || next === '/') out += next;
+      else if (next === 'u' && i + 5 < raw.length) {
+        const hex = raw.slice(i + 2, i + 6);
+        const code = Number.parseInt(hex, 16);
+        if (Number.isFinite(code)) {
+          out += String.fromCharCode(code);
+          i += 6;
+          continue;
+        }
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === '"') break;
+    out += ch;
+    i += 1;
+  }
+  const trimmed = out.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function tryParseJsonObject(cleaned: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    /* try slice fallback */
+  }
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    try {
+      const sliced = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
+        return sliced as Record<string, unknown>;
+      }
+    } catch {
+      /* fall through to partial field recovery */
+    }
+  }
+  return null;
+}
+
+export function parseInsightModelOutput(
+  rawText: string,
+  kind: JorvisInsightKind,
+  today: string,
+): Omit<GeneratedInsightPayload, 'model'> {
+  const cleaned = stripJsonFence(rawText);
+  const parsed = tryParseJsonObject(cleaned);
+
+  if (parsed) {
+    const headline =
+      typeof parsed.headline === 'string' && parsed.headline.trim()
+        ? parsed.headline.trim().slice(0, 180)
+        : defaultInsightHeadline(kind);
+    const body =
+      typeof parsed.body === 'string' && parsed.body.trim()
+        ? parsed.body.trim().slice(0, 16000)
+        : 'Даних достатньо, щоб рухатись далі — відкрий чат, розберемо конкретно.';
+    const proposal = parsed.proposal
+      ? normalizeProposalFromToolArgs(parsed.proposal, today)
+      : null;
+
+    const rawMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
+    const memories: GeneratedInsightPayload['memories'] = [];
+    for (const m of rawMemories.slice(0, 4)) {
+      if (!m || typeof m !== 'object') continue;
+      const obj = m as Record<string, unknown>;
+      const cat =
+        typeof obj.category === 'string' && VALID_MEM_CATS.has(obj.category)
+          ? (obj.category as JorvisMemoryCategory)
+          : 'pattern';
+      const fact = typeof obj.fact === 'string' ? obj.fact.trim().slice(0, 400) : '';
+      if (fact.length < 5) continue;
+      const evidence = typeof obj.evidence === 'string' ? obj.evidence.trim().slice(0, 400) : '';
+      const impNum = Number(obj.importance);
+      const importance = (impNum >= 1 && impNum <= 5 ? Math.round(impNum) : 3) as 1 | 2 | 3 | 4 | 5;
+      memories.push({ category: cat, fact, evidence, importance });
+    }
+
+    return { headline, body, proposal, memories };
+  }
+
+  // Partial JSON recovery (e.g., if response hit MAX_TOKENS mid-object)
+  const recoveredHeadline = extractPartialJsonStringField(cleaned, 'headline');
+  const recoveredBody = extractPartialJsonStringField(cleaned, 'body');
+  if (recoveredHeadline || recoveredBody) {
+    return {
+      headline: (recoveredHeadline ?? defaultInsightHeadline(kind)).slice(0, 180),
+      body: (
+        recoveredBody ??
+        'Розбір частково обрізався — відкрий чат Джорвіса, щоб докопати деталі.'
+      ).slice(0, 16000),
+      proposal: null,
+      memories: [],
+    };
+  }
+
+  // Plain-text fallback if model answered without JSON wrapper
+  const plain = cleaned.replace(/^\{|\}$/g, '').trim();
+  return {
+    headline: defaultInsightHeadline(kind),
+    body:
+      plain.length > 0
+        ? plain.slice(0, 16000)
+        : 'Даних достатньо, щоб рухатись далі — відкрий чат, розберемо конкретно.',
+    proposal: null,
+    memories: [],
+  };
+}
+
+function extractNonThoughtText(response: {
+  text?: string;
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+}): string {
+  const parts = response.candidates?.[0]?.content?.parts ?? [];
+  const joined = parts
+    .filter((p) => typeof p.text === 'string' && !p.thought)
+    .map((p) => p.text)
+    .join('');
+  return (joined || response.text || '').trim();
+}
+
 export async function runJorvisInsightGeneration(params: {
   kind: JorvisInsightKind;
   tone: JorvisTone;
@@ -336,54 +485,54 @@ export async function runJorvisInsightGeneration(params: {
 
   for (const model of candidates) {
     try {
+      const is25 = model.startsWith('gemini-2.5');
+      const maxOutputTokens = params.kind === 'daily_pulse' ? 2048 : 8192;
       const response = await ai.models.generateContent({
         model,
         contents: prompt,
         config: {
-          temperature: params.tone === 'brother' ? 0.75 : 0.45,
-          maxOutputTokens: params.kind === 'daily_pulse' ? 700 : 2200,
+          temperature: params.tone === 'brother' ? 0.72 : 0.45,
+          maxOutputTokens,
           responseMimeType: 'application/json',
+          ...(is25
+            ? {
+                thinkingConfig: {
+                  thinkingBudget: params.kind === 'daily_pulse' ? 0 : 1024,
+                },
+              }
+            : {}),
         },
       });
 
-      const rawText = (response.text ?? '').trim();
-      const parsed = JSON.parse(stripJsonFence(rawText)) as Record<string, unknown>;
-
-      const headline =
-        typeof parsed.headline === 'string' && parsed.headline.trim()
-          ? parsed.headline.trim().slice(0, 180)
-          : params.kind === 'roast'
-            ? 'Чесний розбір від Джорвіса'
-            : 'Пульс дня від Джорвіса';
-      const body =
-        typeof parsed.body === 'string' && parsed.body.trim()
-          ? parsed.body.trim().slice(0, 16000)
-          : 'Даних достатньо, щоб рухатись далі — відкрий чат, розберемо конкретно.';
-
-      const proposal = parsed.proposal
-        ? normalizeProposalFromToolArgs(parsed.proposal, params.today)
-        : null;
-
-      const rawMemories = Array.isArray(parsed.memories) ? parsed.memories : [];
-      const memories: GeneratedInsightPayload['memories'] = [];
-      for (const m of rawMemories.slice(0, 4)) {
-        if (!m || typeof m !== 'object') continue;
-        const obj = m as Record<string, unknown>;
-        const cat = typeof obj.category === 'string' && VALID_MEM_CATS.has(obj.category)
-          ? (obj.category as JorvisMemoryCategory)
-          : 'pattern';
-        const fact = typeof obj.fact === 'string' ? obj.fact.trim().slice(0, 400) : '';
-        if (fact.length < 5) continue;
-        const evidence = typeof obj.evidence === 'string' ? obj.evidence.trim().slice(0, 400) : '';
-        const impNum = Number(obj.importance);
-        const importance = (impNum >= 1 && impNum <= 5 ? Math.round(impNum) : 3) as 1 | 2 | 3 | 4 | 5;
-        memories.push({ category: cat, fact, evidence, importance });
+      let rawText = extractNonThoughtText(response);
+      const finishReason = response.candidates?.[0]?.finishReason;
+      if (finishReason && finishReason !== 'STOP') {
+        console.warn(`[jorvis] insight model=${model} kind=${params.kind} finishReason=${finishReason}`);
       }
 
-      return { headline, body, proposal, memories, model };
+      // If thinking consumed all tokens and produced empty text, retry once with thinking disabled
+      if (!rawText && is25) {
+        const retryResp = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            temperature: 0.55,
+            maxOutputTokens,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        });
+        rawText = extractNonThoughtText(retryResp);
+      }
+
+      const parsed = parseInsightModelOutput(rawText, params.kind, params.today);
+      return { ...parsed, model };
     } catch (err) {
       lastErr = err;
-      if (isModelNotFoundError(err)) continue;
+      if (isModelNotFoundError(err)) {
+        console.warn(`[jorvis] model ${model} not available, falling back`);
+        continue;
+      }
       throw mapGeminiError(err);
     }
   }

@@ -121,7 +121,7 @@ export function buildInsightPrompt(
     '',
     kindSpec[kind],
     '',
-    'Поверни ВИКЛЮЧНО валідний JSON без markdown-огорток такого формату:',
+    'Поверни ВИКЛЮЧНО валідний компактний JSON без markdown-огорток (тримай `body` ємним до ~1800 символів, `memories` до 2 фактів, `proposal.actions` 2–4 найвлучніші дії):',
     '{',
     '  "headline": "string",',
     '  "body": "string (можна прості списки з - та **жирний**)",',

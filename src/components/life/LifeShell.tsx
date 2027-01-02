@@ -211,15 +211,15 @@ export function LifeShell({
         <button
           type="button"
           onClick={() => setJorvisOpen(true)}
-          className="mt-2 inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-full bg-[#141518] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-92"
+          className="mt-2 inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#141518] px-3.5 text-[13.5px] font-semibold text-white transition-opacity hover:opacity-92"
         >
-          <span className="inline-flex items-center gap-2">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#FF5A1F] text-[9.5px] font-bold text-white">
+          <span className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap">
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#FF5A1F] text-[9.5px] font-bold text-white">
               ДЖ
             </span>
-            Спитати Джорвіса
+            <span className="truncate">Джорвіс</span>
           </span>
-          <kbd className="rounded-md bg-white/14 px-1.5 py-0.5 text-[10px] font-medium text-white/75">
+          <kbd className="shrink-0 rounded-md bg-white/14 px-1.5 py-0.5 text-[10px] font-medium text-white/75">
             Alt+J
           </kbd>
         </button>

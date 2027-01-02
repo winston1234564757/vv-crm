@@ -6,6 +6,7 @@ import {
   sortActionsTopologically,
 } from '@/lib/life/ai/proposals';
 import { executeProposalActions, type ActionExecutorDeps } from '@/lib/life/ai/action-executor';
+import { parseInsightModelOutput } from '@/lib/life/ai/gemini-client';
 
 describe('Jorvis AI — prompts & persona guardrails', () => {
   it('applies senior-brother tone by default and forbids fabricating numbers', () => {
@@ -260,5 +261,33 @@ describe('Jorvis AI — action executor tree linking & selective execution', () 
     expect(createdTasks[0].aim_id).toBe(goalId);
     expect(createdTasks[1].parent_task_id).toBe(createdTasks[0].id);
     expect(createdTasks[2].parent_task_id).toBe(createdTasks[0].id);
+  });
+});
+
+describe('Jorvis AI — resilient JSON parser for insights (MAX_TOKENS regression)', () => {
+  it('recovers headline and body cleanly from a truncated JSON string without throwing', () => {
+    const truncated =
+      '```json\n{"headline":"Досить відкладати сайт, брате","body":"**1. Де себе дуриш**\\nТи переносив задачу 4 рази.\\n- Витрати: 2 400 ₴","memories":[{"category":"excuse","fact":"Відкладає';
+
+    const parsed = parseInsightModelOutput(truncated, 'roast', '2027-01-02');
+    expect(parsed.headline).toBe('Досить відкладати сайт, брате');
+    expect(parsed.body).toContain('Ти переносив задачу 4 рази.');
+    expect(parsed.body).toContain('Витрати: 2 400 ₴');
+    expect(parsed.proposal).toBeNull();
+  });
+
+  it('extracts valid JSON even when surrounded by extra prose', () => {
+    const wrapped =
+      'Ось твій розбір:\n{"headline":"Нормальний темп","body":"Закрив 5 задач за тиждень.","memories":[],"proposal":null}\nУдачі!';
+    const parsed = parseInsightModelOutput(wrapped, 'weekly_audit', '2027-01-02');
+    expect(parsed.headline).toBe('Нормальний темп');
+    expect(parsed.body).toBe('Закрив 5 задач за тиждень.');
+  });
+
+  it('falls back to plain text body when model replies without JSON wrapper', () => {
+    const plain = 'Сьогодні у тебе 3 прострочені задачі. Закрий першу за 15 хв.';
+    const parsed = parseInsightModelOutput(plain, 'daily_pulse', '2027-01-02');
+    expect(parsed.body).toBe(plain);
+    expect(parsed.headline.length).toBeGreaterThan(3);
   });
 });
