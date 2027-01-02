@@ -1,5 +1,21 @@
 # Life OS · єдина точка входу
 
+## 02.01.2027 · 114 · Опубліковано Life OS V2 + Android 2.0.0 (20) — усі фази F0–F7 на проді
+
+Уся дорожня карта **Life OS V2 (Rhythm 2.0 Craft Edition, фази F0–F7)** повністю реалізована, перевірена автотестами та незалежними `pro`-рев’ю й викачена на продакшн **[`https://mobimarket-ua.vercel.app/life`](https://mobimarket-ua.vercel.app/life)** + **[Android 2.0.0 APK](https://mobimarket-ua.vercel.app/life-app)**.
+
+- **Прод-деплой:** `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA` (`READY`, `https://mobimarket-ua.vercel.app`), релізний код **`cfb4eab`** (документація `8127bd1+`) у `origin/life-os-m1`, без сторонніх CRM-файлів.
+- **Android APK (`com.vvcrm.lifeos`):** **`2.0.0` (`versionCode = 20`)**, `public/downloads/life-os.apk`, розмір **`2 675 267` байт**, SHA-256 **`44c4c163acebbcf7816ea600dcc2251b72cdc19a74bbe9caac3ae477e8c00d36`** (debug-підпис збережено для безшовного оновлення поверх `1.9.3`).
+- **Що всередині V2 (F0–F7):**
+  - **Сьогодні (`/life`):** чистий Craft Bento без панорами `town.webp`, єдиний рушій `selectDayFocus`, глобальний перемикач **5 режимів OS**, «Я застряг», 2-секундний `QuickCaptureSheet`, наскрізний `GlobalFocusTimer`, пульс грошей / CRM / звичок / боргів.
+  - **6-рівнева ієрархія × 3 рівні складності (`/life/plans`, `/life/tasks`, `/life/habits`):** 3-рівневі Мрії (12 градієнтів, WOOP), Цілі (4/12/52 тиж. + прямі задачі), Проєкти, 3-рівневі Задачі з 4-год Монолітами (`+30 хв / +1 год / Таймер`), 5 подань задач, Шаблони між клієнтами (`≤20 хв`) та AAA Elastic Habits (`М / Н / М+`).
+  - **Фінанси й Борги (`/life/finance`, `/life/debts`):** Monobank-стрічка з running balance, живі графіки, 3-кол. `ExpensePicker`, «Вільно до платежу» + ліміти + відновлення архівних категорій, мотиватор боргів `−N днів / −M ₴`.
+  - **9 AAA-сфер (`/life/areas`):** Кухня (54 готові бюджетні українські рецепти, меню, авто-покупки, КБЖВ → Здоров’я), Здоров’я (`GET/POST /api/life/health/sync` під Mi Fitness), Люди (CRM + ДН + обіцянки → задачі), Авто (Гараж, л/100 км, ₴/км), Дім, Магазин (CEO), Розвиток, Особисте.
+  - **Інсайти й Автоматизація (`/life/progress`, `/life/analytics`, `/life/me`, `/life/settings`):** 16-тижнева теплова карта, рівні 9 сфер, KPI `7/30/90 дн.` із дельтами, 14-денне дзеркало «Пріоритети vs Реальні дії», візуальний конструктор правил `Коли → Якщо → Тоді` + симулятор.
+  - **Android 2.0.0 (`apps/life-os`):** 100% Craft Edition V2 в автентифікованому WebView через HttpOnly `POST /api/life/auth/web-session` + **авто-синк Mi Fitness → Health Connect → Supabase** (7 днів + 6-год фоновий `WorkManager` із крос-північним сном) + біометрія/PIN, `AlarmManager`, 7 віджетів, Quick Tile, Share та Craft Offline Companion із Keystore-чергою.
+- **Ключові документи:** [Передача контексту (Checkpoint 114)](spec/00-CONTINUE.md) · [QA-звіт F7](qa/2027-01-02-f7-android-v2-release.md) · [Майстер-план V2 (F0–F7)](PLAN-V2-RESET.md) · [Дизайн-канон Craft Edition](design/DESIGN.md) · [Архітектура V2](spec/03-ARCHITECTURE.md).
+- **Наступний крок:** ручна перевірка Android `2.0.0` на фізичному телефоні власника (оновлення поверх `1.9.3`, зв’язка Mi Fitness → Health Connect, віджети, офлайн-черга) і подальші ітерації за реальним фідбеком.
+
 ## 01.01.2027 · 97 · Затверджено дизайн-канон V2 («Rhythm 2.0 Craft Edition»)
 
 Власник затвердив еталонний стиль **Rhythm 2.0 Craft Edition** (ПК 1366px + мобілка 390px) як обов’язкову візуальну основу для всіх наступних розділів Life OS V2 з принципом унікалізації кожного AAA-інструмента.
