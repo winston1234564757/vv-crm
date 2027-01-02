@@ -1,5 +1,22 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 118 · Завершено F8: Rhythm 2.0 Craft Edition для `/life/inbox`, `/life/notes` та `/life/search` (закрито останні 3 legacy-сторінки V1)
+
+Власник помітив, що `/life/inbox` і `/life/notes` (а також `/life/search`) ще залишалися на старому легасі `JournalPage` / `Journal.tsx` із битими V1-посиланнями (`/life/areas?view=...`) і записом цілей у старий `body.items`. Усі три маршрути повністю переведено на **Rhythm 2.0 Craft Edition V2** (0 нових SQL-міграцій, 100% сумісність із журналом і Android-віджетами `2.1.1`):
+
+- **Домен і серверні екшени:**
+  - `src/lib/life/domain/inbox-notes.ts` — симетрична нормалізація сфер `finance ↔ money`, фільтрація активних/архівних Вхідних, розділення активних думок від Нотаток (при цьому вже розібрані думки лишаються видимими в Нотатках, щоб нічого не губилося), спогади «Цього дня раніше», та оцінюваний глобальний пошук `buildGlobalSearchResults` по реальних V2-таблицях.
+  - `src/app/life/(app)/inbox/actions.ts` — `saveJournalEntryAction`, `convertThoughtToNoteAction`, `toggleJournalArchiveAction`, `deleteJournalEntryAction` (усі з автоматичним retry на `409 STALE_PLAN`), `convertInboxToTaskAction` (пише в V2 `life_tasks` із нормалізованою сферою та ставить `completed = today`, щоб миттєво синхронізувати лічильник на Android-віджетах), та **`promoteInboxToAimAction`** (пише в реальну V2-таблицю **`life_aims`** замість старого `body.items` і конвертує думку в пов’язану нотатку).
+- **Craft Edition UI (`src/components/life/inbox/`):**
+  - **`/life/inbox` (`InboxWorkspace.tsx`):** Obsidian `HeroBanner`, миттєвий 1-рядковий інлайн-запис зверху (текст + `+ Деталі` + кольорові сфери + `Dictation` + `Enter`), 1-тап GTD-тріаж прямо на картці (**`В задачу`** із розкривною мікропанеллю дати/тривалості/проєкту, **`У нотатки`** з Undo, **`У ціль`** у `life_aims`, **`Архів`** з Undo).
+  - **`/life/notes` (`NotesWorkspace.tsx`):** Obsidian `HeroBanner` із лічильниками й пілюлею переходу у Вхідні, блок спогадів «Цього дня раніше» («Що змінилося?»), `SegmentedControl` (`Усі / Нотатки / Щоденник / Перемоги / Експерименти`), фільтр по 9 сферах у `AREA_BENTO_THEMES`, 2-колонкова Craft-сітка та спільний редактор **`JournalEntryDrawer.tsx`** (`DrawerSheet` + диктування + `JournalMedia` фото/PDF/голос + посилання + гіпотеза/висновок для експериментів + 2-крокове видалення).
+  - **`/life/search` (`SearchWorkspace.tsx`):** Craft Obsidian Spotlight із миттєвим пошуком по реальних V2-таблицях (`life_tasks`, `life_aims`, `life_projects`, `life_habits`, `life_area_entities`, `life_area_events`, `journal`, 9 сфер), сегментованими фільтрами й швидким переходом на порожньому запиті.
+- **Свіжа верифікація (100% GREEN):**
+  - Web Vitest (`life-`): **57/57 файлів, 339/339 тестів PASS** (додано 7/7 тестів у `src/lib/__tests__/life-inbox-notes.test.ts`).
+  - `tsc --noEmit`: 0 помилок; `eslint` (10 файлів F8): 0 помилок, 0 попереджень; `impeccable --json` (усі 7 UI-файлів F8): `[]`; `FORBIDDEN_COUNT=0`; `npm run build` (`next build --webpack`): **exit 0 (`69/69` сторінок)**.
+- **Стан релізу й гілки:** у гілці `life-os-m1` локально готові два чисті коміти під спільний прод-деплой: **`d17aed9`** (Android `2.1.1 (22)` + 20+ категорій + Craft Bento віджети) та F8 (Craft `/life/inbox`, `/life/notes`, `/life/search`) — 0 CRM-файлів, паралельні CRM-зміни недоторкані. Продакшн `https://mobimarket-ua.vercel.app` очікує підтвердження власника на push + деплой.
+- **Наступний крок (і критерій завершення):** за підтвердженням власника запушити `life-os-m1` і викатити `2.1.1 (22)` + F8 разом на `https://mobimarket-ua.vercel.app` із чистого detached worktree, звірити SHA-256 APK і живі маршрути, після чого відкрити новий свіжий чат.
+
 ## 02.01.2027 · 117 · Зібрано Life OS Android 2.1.1 (22): повний каталог категорій (20+ витрат / 5 доходів + «+ Своя») та Craft Bento редизайн віджетів
 
 За результатами тестування `2.1.0` на реальному телефоні власника (скріншот HyperOS) знайдено й усунено обидва зауваження в патч-релізі **`2.1.1` (`versionCode = 22`)** (0 нових SQL-міграцій):
