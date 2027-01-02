@@ -25,8 +25,8 @@ android {
         applicationId = "com.vvcrm.lifeos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.9.3"
+        versionCode = 20
+        versionName = "2.0.0"
 
         buildConfigField("String", "DEFAULT_LIFE_URL", "\"$defaultLifeUrl\"")
     }
@@ -81,5 +81,6 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
 }

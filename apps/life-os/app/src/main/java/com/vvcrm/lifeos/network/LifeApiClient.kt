@@ -3,6 +3,8 @@ package com.vvcrm.lifeos.network
 import com.vvcrm.lifeos.BuildConfig
 import com.vvcrm.lifeos.data.ApiErrorEnvelope
 import com.vvcrm.lifeos.data.DataEnvelope
+import com.vvcrm.lifeos.data.HealthSyncRequest
+import com.vvcrm.lifeos.data.HealthSyncResponse
 import com.vvcrm.lifeos.data.LifeBootstrapResponse
 import com.vvcrm.lifeos.data.LifeProjectResponse
 import com.vvcrm.lifeos.data.LifeSession
@@ -10,6 +12,7 @@ import com.vvcrm.lifeos.data.LifeTaskDetailResponse
 import com.vvcrm.lifeos.data.LifeTaskMutationResponse
 import com.vvcrm.lifeos.data.LifeTasksResponse
 import com.vvcrm.lifeos.data.LifeTodayResponse
+import com.vvcrm.lifeos.data.WebSessionResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,6 +60,31 @@ class LifeApiClient(
             is ApiResult.Success -> ApiResult.Success(Unit)
             is ApiResult.Error -> result
         }
+
+    suspend fun createWebSession(
+        accessToken: String,
+        refreshToken: String,
+    ): ApiResult<Pair<WebSessionResponse, List<String>>> =
+        when (
+            val raw = requestRawWithCookies(
+                method = "POST",
+                path = "/api/life/auth/web-session",
+                body = json.encodeToString(mapOf("refresh_token" to refreshToken)),
+                accessToken = accessToken,
+            )
+        ) {
+            is ApiResult.Success -> when (val decoded = decode<WebSessionResponse>(raw.value.first)) {
+                is ApiResult.Success -> ApiResult.Success(decoded.value to raw.value.second)
+                is ApiResult.Error -> decoded
+            }
+            is ApiResult.Error -> raw
+        }
+
+    suspend fun syncHealthMeasurements(
+        accessToken: String,
+        request: HealthSyncRequest,
+    ): ApiResult<HealthSyncResponse> =
+        requestJson("POST", "/api/life/health/sync", json.encodeToString(HealthSyncRequest.serializer(), request), accessToken)
 
     suspend fun fetchBootstrap(accessToken: String): ApiResult<Pair<LifeBootstrapResponse, String>> =
         fetchWithRaw("/api/life/bootstrap", accessToken)
@@ -155,11 +183,26 @@ class LifeApiClient(
         path: String,
         body: String?,
         accessToken: String?,
-    ): ApiResult<String> = withContext(Dispatchers.IO) {
+    ): ApiResult<String> = when (val res = requestRawWithCookies(method, path, body, accessToken)) {
+        is ApiResult.Success -> ApiResult.Success(res.value.first)
+        is ApiResult.Error -> res
+    }
+
+    private suspend fun requestRawWithCookies(
+        method: String,
+        path: String,
+        body: String?,
+        accessToken: String?,
+    ): ApiResult<Pair<String, List<String>>> = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
             val url = URL(baseUrl.trimEnd('/') + path)
+            val isLoopback = url.host == "127.0.0.1" || url.host == "localhost"
+            if (!url.protocol.equals("https", ignoreCase = true) && !isLoopback) {
+                return@withContext ApiResult.Error("INSECURE_URL", "Дозволено лише захищене HTTPS-з’єднання", 0)
+            }
             conn = (url.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
                 requestMethod = method
                 connectTimeout = 12_000
                 readTimeout = 15_000
@@ -176,8 +219,11 @@ class LifeApiClient(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+            val setCookies = conn.headerFields.entries
+                .filter { it.key.equals("Set-Cookie", ignoreCase = true) }
+                .flatMap { it.value.orEmpty() }
             if (code in 200..299) {
-                ApiResult.Success(text)
+                ApiResult.Success(text to setCookies)
             } else {
                 val parsed = runCatching { json.decodeFromString<ApiErrorEnvelope>(text).error }.getOrNull()
                 ApiResult.Error(

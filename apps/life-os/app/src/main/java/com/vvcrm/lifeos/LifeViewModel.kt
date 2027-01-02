@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vvcrm.lifeos.data.DataEnvelope
@@ -23,6 +25,11 @@ import com.vvcrm.lifeos.data.projectCreateJson
 import com.vvcrm.lifeos.data.projectUpdateJson
 import com.vvcrm.lifeos.data.taskCreateJson
 import com.vvcrm.lifeos.data.taskUpdateJson
+import com.vvcrm.lifeos.health.HealthConnectSyncManager
+import com.vvcrm.lifeos.health.HealthSyncMeta
+import com.vvcrm.lifeos.health.HealthSyncOutcome
+import com.vvcrm.lifeos.health.HealthSyncWorker
+import com.vvcrm.lifeos.health.SessionCoordinator
 import com.vvcrm.lifeos.network.ApiResult
 import com.vvcrm.lifeos.network.LifeApiClient
 import com.vvcrm.lifeos.reminders.ReminderScheduler
@@ -33,7 +40,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -71,6 +81,11 @@ data class LifeUiState(
     val saving: Boolean = false,
     val error: String? = null,
     val actionMessage: String? = null,
+    val webCookiesReady: Boolean = false,
+    val webSessionLoading: Boolean = false,
+    val webSessionError: String? = null,
+    val healthSyncBusy: Boolean = false,
+    val healthSyncMeta: HealthSyncMeta? = null,
 )
 
 class LifeViewModel(application: Application) : AndroidViewModel(application) {
@@ -111,6 +126,8 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(LifeUiState())
     val state: StateFlow<LifeUiState> = _state.asStateFlow()
     private var walletSessionGeneration = 0
+    @Volatile
+    private var isLoggingOut = false
     private val connectivity = application.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val _hasInternet = MutableStateFlow(
         connectivity.getNetworkCapabilities(connectivity.activeNetwork)
@@ -123,10 +140,13 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
             val connected = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val reconnected = connected && !_hasInternet.value
             _hasInternet.value = connected
-            if (connected) {
+            if (connected && !isLoggingOut) {
                 viewModelScope.launch {
+                    if (isLoggingOut) return@launch
                     if (reconnected || _state.value.offline || _state.value.walletQueue.any { it.blocked == null }) {
                         refreshData()
+                        flushInbox()
+                        if (!_state.value.webCookiesReady) prepareWebSession(force = false)
                     }
                 }
             }
@@ -199,8 +219,10 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 walletCacheAt = cachedWallet?.cachedAt,
                 walletQueue = journal?.itemsFor(owner).orEmpty(),
                 offline = true,
+                healthSyncMeta = HealthConnectSyncManager.readMeta(appContext),
             )
             refreshData()
+            prepareWebSession(force = false)
         }
     }
 
@@ -235,8 +257,11 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                         error = null,
                         offline = false,
                         walletQueue = readJournal()?.itemsFor(owner).orEmpty(),
+                        healthSyncMeta = HealthConnectSyncManager.readMeta(appContext),
                     )
+                    viewModelScope.launch { HealthSyncWorker.scheduleIfPermitted(appContext) }
                     refreshData()
+                    prepareWebSession(force = true)
                 }
                 is ApiResult.Error -> {
                     _state.value = _state.value.copy(loading = false, error = result.message)
@@ -780,18 +805,14 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun ensureFreshSession(session: LifeSession): LifeSession? {
-        val nowSeconds = System.currentTimeMillis() / 1000
-        if (session.expiresAtSeconds - nowSeconds > 60) return session
-        return refreshSession(session)
-    }
-
-    private suspend fun refreshSession(session: LifeSession): LifeSession? =
-        when (val result = api.refresh(session.refreshToken)) {
+        if (isLoggingOut) return null
+        return when (val result = SessionCoordinator.ensureFresh(storage, api, forceRefresh = false, expectedEmail = session.email)) {
             is ApiResult.Success -> {
-                val updated = result.value.copy(email = result.value.email.ifBlank { session.email })
-                storage.saveSession(updated)
-                _state.value = _state.value.copy(session = updated, email = updated.email)
-                updated
+                if (isLoggingOut) return null
+                if (result.value != _state.value.session) {
+                    _state.value = _state.value.copy(session = result.value, email = result.value.email)
+                }
+                result.value
             }
             is ApiResult.Error -> {
                 if (result.isNetwork) {
@@ -802,6 +823,26 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
         }
+    }
+
+    private suspend fun refreshSession(session: LifeSession): LifeSession? {
+        if (isLoggingOut) return null
+        return when (val result = SessionCoordinator.ensureFresh(storage, api, forceRefresh = true, expectedEmail = session.email)) {
+            is ApiResult.Success -> {
+                if (isLoggingOut) return null
+                _state.value = _state.value.copy(session = result.value, email = result.value.email)
+                result.value
+            }
+            is ApiResult.Error -> {
+                if (result.isNetwork) {
+                    _state.value = _state.value.copy(loading = false, saving = false, offline = true)
+                } else {
+                    signOutLocally("Сесія завершилася, увійдіть ще раз")
+                }
+                null
+            }
+        }
+    }
 
     private fun handleFetchError(error: ApiResult.Error) {
         if (error.isNetwork) {
@@ -811,28 +852,239 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun logout() {
+    fun prepareWebSession(force: Boolean = false) {
+        if (isLoggingOut || !_hasInternet.value) return
+        val current = _state.value
+        val initialSession = current.session ?: return
+        if (!force && (current.webCookiesReady || current.webSessionLoading)) return
+        val expectedGen = walletSessionGeneration
         viewModelScope.launch {
-            val session = _state.value.session
-            if (session != null) {
-                api.logout(session.accessToken, session.refreshToken)
+            _state.value = _state.value.copy(
+                webSessionLoading = true,
+                webSessionError = null,
+                webCookiesReady = if (force) false else _state.value.webCookiesReady,
+            )
+            var active = ensureFreshSession(initialSession) ?: run {
+                _state.value = _state.value.copy(webSessionLoading = false)
+                return@launch
             }
-            discardWalletSession()
-            runCatching { ReminderScheduler(appContext).cancelAll() }
-            storage.clearSession()
-            storage.clearCache()
-            editJournal { it.copy(wallet = null) }
-            _state.value = LifeUiState(bootstrapping = false)
+            if (isLoggingOut || walletSessionGeneration != expectedGen) return@launch
+            var result = api.createWebSession(active.accessToken, active.refreshToken)
+            if (result is ApiResult.Error && result.httpStatus == 401) {
+                active = refreshSession(active) ?: run {
+                    _state.value = _state.value.copy(webSessionLoading = false)
+                    return@launch
+                }
+                if (isLoggingOut || walletSessionGeneration != expectedGen) return@launch
+                result = api.createWebSession(active.accessToken, active.refreshToken)
+            }
+            if (isLoggingOut || walletSessionGeneration != expectedGen || _state.value.session == null) {
+                return@launch
+            }
+            when (result) {
+                is ApiResult.Success -> {
+                    val (body, setCookies) = result.value
+                    val updatedSession = if (body.accessToken.isNotBlank() && body.refreshToken.isNotBlank()) {
+                        active.copy(
+                            accessToken = body.accessToken,
+                            refreshToken = body.refreshToken,
+                            expiresAtSeconds = if (body.expiresAtSeconds > 0L) body.expiresAtSeconds else active.expiresAtSeconds,
+                            email = body.email.ifBlank { active.email },
+                        )
+                    } else active
+                    if (updatedSession != active) {
+                        SessionCoordinator.persistUpdated(storage, updatedSession)
+                    }
+                    if (isLoggingOut || walletSessionGeneration != expectedGen || _state.value.session == null) {
+                        return@launch
+                    }
+                    withContext(Dispatchers.Main) {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        val origin = BuildConfig.DEFAULT_LIFE_URL.trimEnd('/')
+                        for (cookieHeader in setCookies) {
+                            cm.setCookie(origin, cookieHeader)
+                        }
+                        cm.flush()
+                    }
+                    _state.value = _state.value.copy(
+                        session = updatedSession,
+                        email = updatedSession.email,
+                        webCookiesReady = true,
+                        webSessionLoading = false,
+                        webSessionError = null,
+                        offline = false,
+                    )
+                    autoSyncHealthIfDue()
+                }
+                is ApiResult.Error -> {
+                    if (result.httpStatus == 401 || result.httpStatus == 403) {
+                        signOutLocally(result.message)
+                    } else {
+                        _state.value = _state.value.copy(
+                            webSessionLoading = false,
+                            webSessionError = result.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun syncHealthConnect(
+        days: Int = 7,
+        silent: Boolean = false,
+        onComplete: ((HealthSyncOutcome) -> Unit)? = null,
+    ) {
+        if (isLoggingOut) {
+            onComplete?.invoke(HealthSyncOutcome(false, 0, "Сесія завершена."))
+            return
+        }
+        val session = _state.value.session ?: run {
+            onComplete?.invoke(HealthSyncOutcome(false, 0, "Увійди в акаунт для синхронізації."))
+            return
+        }
+        if (!_hasInternet.value) {
+            val out = HealthSyncOutcome(false, 0, "Немає інтернету для синхронізації Mi Fitness.")
+            if (!silent) _state.value = _state.value.copy(actionMessage = out.message)
+            onComplete?.invoke(out)
+            return
+        }
+        if (_state.value.healthSyncBusy) {
+            onComplete?.invoke(HealthSyncOutcome(true, 0, "Синхронізація вже триває…"))
+            return
+        }
+        viewModelScope.launch {
+            _state.value = _state.value.copy(healthSyncBusy = true)
+            val tz = _state.value.bootstrap?.settings?.timezone ?: "Europe/Kyiv"
+            val authRes = executeWithAuth(session) { token ->
+                HealthConnectSyncManager.syncToServer(appContext, api, token, tz, days)
+            }
+            val outcome = when (val inner = authRes?.second) {
+                is ApiResult.Success -> inner.value
+                is ApiResult.Error -> HealthSyncOutcome(
+                    ok = false,
+                    syncedDays = 0,
+                    message = inner.message,
+                    isRetryable = inner.isNetwork || inner.httpStatus >= 500,
+                )
+                null -> HealthSyncOutcome(false, 0, "Не вдалося виконати синхронізацію Mi Fitness.")
+            }
+            val meta = HealthConnectSyncManager.readMeta(appContext)
+            if (outcome.ok) HealthSyncWorker.scheduleIfPermitted(appContext)
+            _state.value = _state.value.copy(
+                healthSyncBusy = false,
+                healthSyncMeta = meta,
+                actionMessage = if (silent) _state.value.actionMessage else outcome.message,
+            )
+            onComplete?.invoke(outcome)
+        }
+    }
+
+    fun autoSyncHealthIfDue() {
+        if (isLoggingOut || !_hasInternet.value || _state.value.healthSyncBusy) return
+        if (_state.value.session == null) return
+        viewModelScope.launch {
+            if (isLoggingOut) return@launch
+            if (!HealthConnectSyncManager.shouldAutoSync(appContext, 20L)) return@launch
+            if (!HealthConnectSyncManager.hasAnyReadPermission(appContext)) return@launch
+            syncHealthConnect(days = 7, silent = true)
+        }
+    }
+
+    fun enqueueOfflineTransaction(
+        kind: String,
+        amountText: String,
+        accountId: String,
+        categoryId: String,
+        note: String,
+        done: () -> Unit,
+    ) {
+        val current = _state.value
+        val session = current.session ?: return
+        val wallet = current.wallet ?: return
+        if (kind != "expense" && kind != "income") return
+        if (wallet.accounts.none { it.id == accountId }) return
+        if (wallet.categories.none { it.id == categoryId && it.kind == kind }) {
+            _state.value = current.copy(walletSaveError = "Обрана категорія не відповідає типу операції.")
+            return
+        }
+        val minor = Money.parseToMinor(amountText) ?: return
+        if (minor <= 0L || current.saving) return
+        val zone = runCatching { java.time.ZoneId.of(current.bootstrap?.settings?.timezone ?: "Europe/Kyiv") }
+            .getOrElse { java.time.ZoneId.of("Europe/Kyiv") }
+        val today = java.time.LocalDate.now(zone).toString()
+        val id = UUID.randomUUID().toString()
+        val draft = WalletDraft(
+            id = id,
+            kind = kind,
+            account = accountId,
+            category = categoryId,
+            amount = amountText,
+            note = note,
+        )
+        val body = draft.payload(today) ?: return
+        val operation = if (kind == "income") "Надходження" else "Витрата"
+        val label = "$operation · ${Money.formatMinor(minor)} · $today"
+        submitTransaction(
+            session = session,
+            record = QueuedWalletRecord(walletOwner(session.email), id, body, null, label),
+            done = done,
+        )
+    }
+
+    fun logout() {
+        if (isLoggingOut) return
+        isLoggingOut = true
+        val session = _state.value.session
+        discardWalletSession()
+        // Immediately clear in-memory session so WebView/network callbacks can never race auto-relogin
+        _state.value = LifeUiState(bootstrapping = false)
+        viewModelScope.launch {
+            try {
+                clearNativeStateOnSignOut()
+                if (session != null) {
+                    withTimeoutOrNull(4_000L) {
+                        runCatching { api.logout(session.accessToken, session.refreshToken) }
+                    }
+                }
+            } finally {
+                isLoggingOut = false
+            }
         }
     }
 
     private suspend fun signOutLocally(message: String) {
+        if (isLoggingOut) return
+        isLoggingOut = true
         discardWalletSession()
+        _state.value = LifeUiState(bootstrapping = false, error = message)
+        try {
+            clearNativeStateOnSignOut()
+        } finally {
+            isLoggingOut = false
+        }
+    }
+
+    private suspend fun clearNativeStateOnSignOut() {
         runCatching { ReminderScheduler(appContext).cancelAll() }
+        runCatching { HealthSyncWorker.cancel(appContext) }
+        runCatching { HealthConnectSyncManager.clearMeta(appContext) }
+        withContext(Dispatchers.Main) {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                suspendCancellableCoroutine<Unit> { cont ->
+                    cm.removeAllCookies {
+                        cm.flush()
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }
+            }
+            runCatching { WebStorage.getInstance().deleteAllData() }
+        }
         storage.clearSession()
         storage.clearCache()
         editJournal { it.copy(wallet = null) }
-        _state.value = LifeUiState(bootstrapping = false, error = message)
     }
 
     private fun discardWalletSession() {

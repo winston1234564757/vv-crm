@@ -24,7 +24,15 @@ export async function createLifeServerClient(): Promise<LifeSupabase> {
       },
       setAll(cookiesToSet) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
+          const isProd = process.env.NODE_ENV === 'production';
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set(name, value, {
+              ...options,
+              httpOnly: true,
+              sameSite: 'lax',
+              secure: isProd,
+            }),
+          );
         } catch {
           // Server Component call: safe to ignore, proxy refreshes the session cookie.
         }

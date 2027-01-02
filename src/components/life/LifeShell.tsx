@@ -23,6 +23,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { logoutLifeAction } from '@/app/life/actions';
+import { getAndroidBridge } from '@/lib/life/android-bridge';
 import type { DayFocusMode } from '@/lib/life/domain/day-focus';
 import type { LifeAccountRow, LifeCategoryRow } from '@/lib/life/domain/finance';
 import type { LifeProjectRow } from '@/lib/life/domain/tasks';
@@ -275,7 +276,16 @@ export function LifeShell({
               <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
               Налаштування
             </Link>
-            <form action={logoutLifeAction}>
+            <form
+              action={logoutLifeAction}
+              onSubmit={(e) => {
+                const bridge = getAndroidBridge();
+                if (bridge?.logout) {
+                  e.preventDefault();
+                  bridge.logout();
+                }
+              }}
+            >
               <button
                 type="submit"
                 className="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13px] font-medium text-[var(--life-text-muted)] transition-colors hover:bg-black/[0.04] hover:text-[#141518]"
@@ -485,7 +495,16 @@ export function LifeShell({
                 <Settings className="h-4 w-4" aria-hidden="true" />
                 Налаштування
               </Link>
-              <form action={logoutLifeAction}>
+              <form
+                action={logoutLifeAction}
+                onSubmit={(e) => {
+                  const bridge = getAndroidBridge();
+                  if (bridge?.logout) {
+                    e.preventDefault();
+                    bridge.logout();
+                  }
+                }}
+              >
                 <button
                   type="submit"
                   className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-[var(--life-error)] hover:bg-[var(--life-error-tint)]"

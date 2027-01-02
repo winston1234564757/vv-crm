@@ -1,13 +1,15 @@
 'use client';
 
-import { useId, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   Dumbbell,
   Flame,
   Footprints,
   Moon,
+  RefreshCw,
   Scale,
   Smartphone,
   Trash2,
@@ -22,6 +24,12 @@ import {
 import { EmptyState } from '@/components/life/ui/EmptyState';
 import { emitLifeToast } from '@/components/life/ui/LifeToast';
 import ui from '@/components/life/ui/ui.module.css';
+import {
+  getAndroidBridge,
+  useAndroidHealthSynced,
+  useIsAndroidApp,
+  type AndroidHealthSyncedDetail,
+} from '@/lib/life/android-bridge';
 import {
   computeHealthSummary,
   formatSleepUk,
@@ -84,6 +92,45 @@ export function HealthAreaModule({
   meals: readonly LifeMealRow[];
   today: string;
 }) {
+  const router = useRouter();
+  const isAndroidApp = useIsAndroidApp();
+  const [syncingAndroid, setSyncingAndroid] = useState(false);
+  const syncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
+  const handleAndroidHealthSynced = useCallback(
+    (detail: AndroidHealthSyncedDetail) => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      setSyncingAndroid(false);
+      if (detail.message) {
+        emitLifeToast({ message: detail.message, tone: detail.ok ? 'ok' : 'error' });
+      }
+      if (detail.ok) router.refresh();
+    },
+    [router],
+  );
+  useAndroidHealthSynced(handleAndroidHealthSynced);
+
+  function triggerAndroidHealthSync() {
+    const bridge = getAndroidBridge();
+    if (!bridge?.syncHealthNow) return;
+    setSyncingAndroid(true);
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      setSyncingAndroid(false);
+      syncTimerRef.current = null;
+    }, 25000);
+    bridge.syncHealthNow();
+  }
+
   const summary = useMemo(() => computeHealthSummary(measurements, today), [measurements, today]);
   const todayMeals = useMemo(
     () => meals.filter((m) => !m.deleted_at && m.day === today),
@@ -205,12 +252,37 @@ export function HealthAreaModule({
               Сон і кроки підтягуються автоматично через Mi Fitness → Health Connect — без ручної рутини.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/14 px-3 py-1.5 text-[12px] font-medium text-[#C9F0C4]">
-            <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-            {summary.healthConnectConnected
-              ? `Mi Fitness синхронізовано`
-              : 'Міст Mi Fitness готовий (/api/life/health/sync)'}
-          </span>
+          {isAndroidApp ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncingAndroid}
+                onClick={triggerAndroidHealthSync}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#C9F0C4] px-3.5 text-[12.5px] font-semibold text-[#141518] hover:brightness-95 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncingAndroid ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {syncingAndroid ? 'Синхронізація…' : 'Синхронізувати Mi Fitness зараз'}
+              </button>
+              <button
+                type="button"
+                onClick={() => getAndroidBridge()?.openNativeControls?.()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/14 px-3 text-[12px] font-medium text-[#FCFCFA] hover:bg-white/22"
+              >
+                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                Пристрій
+              </button>
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/14 px-3 py-1.5 text-[12px] font-medium text-[#C9F0C4]">
+              <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+              {summary.healthConnectConnected
+                ? 'Mi Fitness синхронізовано'
+                : 'Mi Fitness → Health Connect (Android 2.0)'}
+            </span>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">

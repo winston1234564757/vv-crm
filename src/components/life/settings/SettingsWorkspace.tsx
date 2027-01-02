@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,6 +9,7 @@ import {
   Clock,
   Play,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -25,6 +26,13 @@ import {
 } from '@/app/life/(app)/settings/actions';
 import { EmptyState } from '@/components/life/ui/EmptyState';
 import ui from '@/components/life/ui/ui.module.css';
+import {
+  getAndroidBridge,
+  useAndroidHealthSynced,
+  useIsAndroidApp,
+  type AndroidHealthSyncedDetail,
+} from '@/lib/life/android-bridge';
+import { formatSleepUk } from '@/lib/life/domain/areas';
 import type { DayFocusMode } from '@/lib/life/domain/day-focus';
 import {
   DAY_RULE_TRIGGER_LABELS,
@@ -162,6 +170,47 @@ export function SettingsWorkspace({
 
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const isAndroidApp = useIsAndroidApp();
+  const [syncingAndroid, setSyncingAndroid] = useState(false);
+  const syncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
+  const handleAndroidSynced = useCallback(
+    (detail: AndroidHealthSyncedDetail) => {
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      setSyncingAndroid(false);
+      if (detail.ok) {
+        setBannerError(null);
+        setSavedToast(detail.message || 'Mi Fitness синхронізовано');
+        router.refresh();
+      } else if (detail.message) {
+        setSavedToast(null);
+        setBannerError(detail.message);
+      }
+    },
+    [router],
+  );
+  useAndroidHealthSynced(handleAndroidSynced);
+
+  const triggerAndroidSync = () => {
+    const bridge = getAndroidBridge();
+    if (!bridge?.syncHealthNow) return;
+    setSyncingAndroid(true);
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      setSyncingAndroid(false);
+      syncTimerRef.current = null;
+    }, 25000);
+    bridge.syncHealthNow();
+  };
 
   const timezoneChoices = useMemo(() => {
     const base = [...TIMEZONE_OPTIONS] as { value: string; label: string }[];
@@ -591,25 +640,50 @@ export function SettingsWorkspace({
                 {healthSyncInfo.lastSteps != null ? `${healthSyncInfo.lastSteps.toLocaleString('uk-UA')} кроків` : ''}
                 {healthSyncInfo.lastSteps != null && healthSyncInfo.lastSleepMinutes != null ? ' · ' : ''}
                 {healthSyncInfo.lastSleepMinutes != null
-                  ? `Сон ${(healthSyncInfo.lastSleepMinutes / 60).toFixed(1)} год`
+                  ? `Сон ${formatSleepUk(healthSyncInfo.lastSleepMinutes)}`
                   : ''}
               </p>
             )}
 
             <div className="flex flex-wrap gap-2">
+              {isAndroidApp && (
+                <button
+                  type="button"
+                  disabled={syncingAndroid}
+                  onClick={triggerAndroidSync}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[12.5px] font-semibold text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.08)] hover:bg-white/90 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncingAndroid ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {syncingAndroid ? 'Синхронізація…' : 'Синхронізувати Mi Fitness'}
+                </button>
+              )}
               <Link
                 href="/life/areas?area=health"
                 className="inline-flex min-h-9 items-center rounded-full bg-white/90 px-3.5 text-[12.5px] font-semibold text-[#141518] shadow-[0_0_0_1px_rgba(20,21,24,0.06)] hover:bg-white"
               >
                 Сфера «Здоров’я» →
               </Link>
-              <Link
-                href="/life-app"
-                className="inline-flex min-h-9 items-center gap-1 rounded-full bg-white/70 px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-white"
-              >
-                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                Android APK
-              </Link>
+              {isAndroidApp ? (
+                <button
+                  type="button"
+                  onClick={() => getAndroidBridge()?.openNativeControls?.()}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-white/75 px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-white"
+                >
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  Біометрія й віджети
+                </button>
+              ) : (
+                <Link
+                  href="/life-app"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-white/70 px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-white"
+                >
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  Android APK
+                </Link>
+              )}
             </div>
           </section>
 
@@ -623,7 +697,13 @@ export function SettingsWorkspace({
               </div>
               <div className="flex items-center justify-between gap-3 py-2">
                 <dt className="text-[var(--life-text-muted)]">Синхронізація здоров’я</dt>
-                <dd className="font-medium text-[#007650]">Health Connect · готово</dd>
+                <dd className="font-medium text-[#141518]">
+                  {healthSyncInfo.synced
+                    ? 'Mi Fitness підключено'
+                    : isAndroidApp
+                      ? 'Health Connect готовий'
+                      : 'Через Android APK 2.0'}
+                </dd>
               </div>
             </dl>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -634,13 +714,24 @@ export function SettingsWorkspace({
                 <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
                 Рахунки й категорії
               </Link>
-              <Link
-                href="/life-app"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#F5F5F3] px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-black/10"
-              >
-                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                Встановити APK
-              </Link>
+              {isAndroidApp ? (
+                <button
+                  type="button"
+                  onClick={() => getAndroidBridge()?.openNativeControls?.()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#F5F5F3] px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-black/10"
+                >
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  Налаштування пристрою
+                </button>
+              ) : (
+                <Link
+                  href="/life-app"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#F5F5F3] px-3.5 text-[12.5px] font-medium text-[#141518] hover:bg-black/10"
+                >
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  Встановити APK
+                </Link>
+              )}
             </div>
           </section>
         </div>

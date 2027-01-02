@@ -102,6 +102,7 @@ export async function proxy(request: NextRequest) {
     if (!supabaseUrl || !supabaseAnonKey) {
       return NextResponse.redirect(new URL("/life/login?error=config", request.url));
     }
+    const isSecure = request.nextUrl.protocol === "https:" || process.env.NODE_ENV === "production";
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
       cookies: {
         getAll() {
@@ -111,7 +112,12 @@ export async function proxy(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, {
+              ...options,
+              httpOnly: true,
+              sameSite: "lax",
+              secure: isSecure,
+            })
           );
         },
       },
