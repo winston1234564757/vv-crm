@@ -1,5 +1,12 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 112 · Викатка на прод (`mobimarket-ua.vercel.app`): Ієрархія × 3 рівні + 5 Режимів OS + Elastic Habits + F5 9 Сфер (54 рецепти, Mi Fitness API)
+
+- **Production deploy READY:** `dpl_4gTcUCFw8x1ho9pTpCmGk8ACiZnW` (`https://vv-e8orlu7ne-winston1234564757s-projects.vercel.app` → `https://mobimarket-ua.vercel.app`), коміт `a424f1c` (зібрано з чистого worktree — 0 незакомічених CRM-файлів, білд 2m, `DEPLOY_EXIT=0`).
+- **Виправлення перед продом (`a424f1c`):** очищено [database.ts](file:///c:/Users/Vitossik/vv-crm/src/types/database.ts) від 3 випадково підхоплених CRM-шматків із `072a810`, що усунуло `Unused '@ts-expect-error'` у `src/lib/actions/finance.ts:139` на чистій збірці GitHub/Vercel (локальна робоча копія збережена для паралельного CRM-дева).
+- **Що на проді просто зараз:** уся 6-рівнева ієрархія × 3 рівні, 4-год моноліти + `GlobalFocusTimer`, 3-рівневі шаблони між клієнтами, AAA Elastic Habits, глобальний перемикач 5 режимів OS, 3-рівневі Мрії/Цілі (WOOP + прямі задачі) й Проєкти, і повна Фаза F5 «9 Сфер життя» (Кухня 54 рецепти + тижневе меню, Здоров'я + `/api/life/health/sync`, Люди CRM, Авто Гараж, Дім/Магазин/Розвиток/Особисте).
+- **Наступний крок:** перевірка продового `mobimarket-ua.vercel.app` за чеклістом `docs/life-os/qa/2027-01-02-hierarchy-modes-areas-checklist.md` → старт Фази F6 (`Прогрес / Аналітика / Я / Налаштування`).
+
 ## 02.01.2027 · 111 · Завершено Фазу F5: AAA «9 Сфер життя» (Кухня 54 рецепти + Меню, Здоров’я + Mi Fitness API, Люди CRM, Авто Гараж, Дім/Магазин/Розвиток/Особисте)
 
 Повністю реалізовано, перевірено незалежним рев'ювером (`pro`) і закрито через TDD **Фазу F5** (`docs/life-os/PLAN-V2-RESET.md`) поверх існуючих живих таблиць Supabase (`life_area_entities`, `life_area_events`, `life_measurements`, `life_meals` — 0 нових SQL-міграцій, 100% сумісність з APK `1.9.3`):
