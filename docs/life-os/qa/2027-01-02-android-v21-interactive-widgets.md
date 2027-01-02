@@ -8,7 +8,9 @@
   - **Розмір:** `2 759 048` байт (~2.63 МБ)
   - **SHA-256:** `ce9fd74a431a054c75e4bdde83291e9a73b679217355add3abea185929559eb2`
   - **Підпис:** той самий debug keystore для безшовного оновлення поверх `2.0.0` без втрати даних
-- **Стан релізу:** Зібрано й перевірено локально в гілці `life-os-m1` (ще не запушено і не викачено на прод; прод лишається на `cfb4eab` / `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`).
+- **Коміт (код + APK):** `d09afae` (`origin/life-os-m1`)
+- **Веб-URL / Прод-деплой:** `https://mobimarket-ua.vercel.app` (`dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`, `READY`, попередній прод `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`)
+- **Стан релізу:** Опубліковано на продакшні `https://mobimarket-ua.vercel.app` (зібрано з чистого detached worktree `WORKTREE_DIRTY_COUNT=0`, 0 CRM-файлів; завантажений із прода APK збігається байт-у-байт: `2 759 048` байт, `SHA_MATCH=True`; `vercel logs --level error --since 15m` → 0 помилок).
 - **Скіли, застосовані в сесії:** `brainstorming`, `writing-plans`, `executing-plans`, `test-driven-development`, `life-os-android`, `life-os-finance`, `life-os-qa`, `verification-before-completion` (зовнішній пошук `npx skills find "android widget"` виконано, додаткова інсталяція не знадобилася — обрано Підхід A без Jetpack Glance).
 
 ---
@@ -77,4 +79,4 @@
 
 ## Рішення
 
-**GO (локальний релізний кандидат `2.1.0 (21)`)** — усі 55 веб-сьютів (331 тест), 28 Android-сьютів (80 тестів), `tsc`, `eslint`, `impeccable`, `next build` (69/69) та R8 `:app:assembleRelease` пройшли без єдиної помилки. Готово до пушу та прод-деплою за командою власника.
+**GO — опубліковано на проді (`2.1.0 (21)`)** — усі 55 веб-сьютів (331 тест), 28 Android-сьютів (80 тестів), `tsc`, `eslint`, `impeccable`, `next build` (69/69), R8 `:app:assembleRelease` та живий прод-деплой `dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU` пройшли без єдиної помилки (`SHA_MATCH=True`, runtime logs clean). Очікує ручного приймання на фізичному телефоні власника.

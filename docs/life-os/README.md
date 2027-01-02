@@ -1,5 +1,12 @@
 # Life OS · єдина точка входу
 
+## 02.01.2027 · 116 · Опубліковано Life OS Android 2.1.0 (21) — 8 живих інтерактивних Craft-віджетів + миттєвий оверлей витрат і Вхідних
+
+- **Прод-деплой:** **`dpl_FgizHJu3n3pQXAmb5LEvdKzjRVCU`** (`READY`, **[`https://mobimarket-ua.vercel.app`](https://mobimarket-ua.vercel.app)**, попередній — `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`), релізний коміт **`d09afae`** у `origin/life-os-m1`, 0 CRM-файлів.
+- **Android APK (`com.vvcrm.lifeos`):** **`2.1.0` (`versionCode = 21`)**, [інсталятор `/life-app`](https://mobimarket-ua.vercel.app/life-app), `public/downloads/life-os.apk`, **`2 759 048` байт**, `SHA-256: ce9fd74a431a054c75e4bdde83291e9a73b679217355add3abea185929559eb2` (підтверджено `SHA_MATCH=True` на файлі з прода; debug-підпис збережено для безшовного оновлення поверх `2.0.0`).
+- **Що нового в `2.1.0`:** 8 живих Craft-віджетів (`Capture`, `NextAction`, `Today`, `Money`, новий `Habits`, `Goals`, `Stuck`, `Universal`), прозорий нативний оверлей поверх робочого столу (`QuickWidgetSheetActivity`: `− Витрата`, `+ Думка`, `+ Задача`, `+ Дохід` із Keystore-офлайн-чергою), 1-тап дії на місці (`✓ Готово`, `+15/+30 хв`, `Інша →`, перемикач режиму OS, Elastic Habits `—/М/Н/М+`, `⇄ Баланс/Вільно`), 10-хв автооновлення (`WidgetSyncWorker` + `SessionCoordinator`), відкриті суми на робочому столі за рішенням власника та 4 нові захищені V2 API (`/api/life/widget-summary`, `/api/life/day-mode`, `/api/life/habits/[id]/log`, `/api/life/tasks/[id]/log-minutes`).
+- **Докази й передача:** [Checkpoint 116](spec/00-CONTINUE.md) · [QA-звіт 2.1.0](qa/2027-01-02-android-v21-interactive-widgets.md) · [Специфікація віджетів](../superpowers/specs/2027-01-02-life-os-interactive-widgets-design.md).
+
 ## 02.01.2027 · 114 · Опубліковано Life OS V2 + Android 2.0.0 (20) — усі фази F0–F7 на проді
 
 Уся дорожня карта **Life OS V2 (Rhythm 2.0 Craft Edition, фази F0–F7)** повністю реалізована, перевірена автотестами та незалежними `pro`-рев’ю й викачена на продакшн **[`https://mobimarket-ua.vercel.app/life`](https://mobimarket-ua.vercel.app/life)** + **[Android 2.0.0 APK](https://mobimarket-ua.vercel.app/life-app)**.
