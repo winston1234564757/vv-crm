@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  isStaleDeploymentError,
+  reloadForLatestDeployment,
+  STALE_DEPLOYMENT_MESSAGE,
+  STALE_DEPLOYMENT_TITLE,
+} from "@/lib/utils/deployment-skew";
+import { parseError } from "@/lib/utils/errors";
+
 function IconError() {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -17,6 +25,8 @@ export default function AdminError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const isStale = isStaleDeploymentError(error);
+
   return (
     <div className="flex items-center justify-center p-12" aria-live="polite">
       <div className="card max-w-sm p-8 text-center">
@@ -24,16 +34,19 @@ export default function AdminError({
           <IconError />
         </div>
         <h2 className="mt-3 text-lg font-semibold text-text-primary text-balance tracking-tight">
-          Помилка завантаження
+          {isStale ? STALE_DEPLOYMENT_TITLE : "Помилка завантаження"}
         </h2>
         <p className="mt-1 text-sm text-text-secondary">
-          {error.message || "Сталася неочікувана помилка"}
+          {isStale
+            ? STALE_DEPLOYMENT_MESSAGE
+            : parseError(error) || "Сталася неочікувана помилка"}
         </p>
         <button
-          onClick={reset}
-          className="mt-4 rounded-xl bg-violet px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-violet-hover"
+          type="button"
+          onClick={isStale ? reloadForLatestDeployment : reset}
+          className="mt-4 cursor-pointer rounded-xl bg-violet px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-violet-hover"
         >
-          Спробувати знову
+          {isStale ? "Оновити сторінку" : "Спробувати знову"}
         </button>
       </div>
     </div>

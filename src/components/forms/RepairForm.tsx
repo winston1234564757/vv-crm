@@ -22,6 +22,12 @@ import {
 import { downscaleImages, totalBytes, TOTAL_BUDGET_BYTES } from "@/lib/utils/image";
 import { phoneKey } from "@/lib/utils/phone";
 import { cn } from "@/lib/utils/cn";
+import {
+  isStaleDeploymentError,
+  reloadForLatestDeployment,
+  STALE_DEPLOYMENT_FORM_MESSAGE,
+} from "@/lib/utils/deployment-skew";
+import { parseError } from "@/lib/utils/errors";
 
 interface Customer {
   id: string;
@@ -395,7 +401,12 @@ export function RepairForm({
   customers: Customer[];
   onSuccess: () => void;
 }) {
-  const initialState: { success: boolean; error: string; data?: CreatedRepair } = {
+  const initialState: {
+    success: boolean;
+    error: string;
+    data?: CreatedRepair;
+    needsReload?: boolean;
+  } = {
     success: false,
     error: "",
   };
@@ -678,7 +689,11 @@ export function RepairForm({
     }
   }
 
-  async function resolveCustomerId(): Promise<{ id: string | null; error?: string }> {
+  async function resolveCustomerId(): Promise<{
+    id: string | null;
+    error?: string;
+    needsReload?: boolean;
+  }> {
     if (selectedCustomerId) {
       return { id: selectedCustomerId };
     }
@@ -703,15 +718,22 @@ export function RepairForm({
       fd.set("name", name);
       fd.set("phone", phone);
       fd.set("email", "");
-      const res = await createCustomer({ success: false, error: "" }, fd);
-      if (res.success && res.data) {
-        const created = res.data as Customer;
-        setCreatedCustomers((prev) => [...prev, created]);
-        setSelectedCustomerId(created.id);
-        setIsNewCustomer(false);
-        return { id: created.id };
+      try {
+        const res = await createCustomer({ success: false, error: "" }, fd);
+        if (res.success && res.data) {
+          const created = res.data as Customer;
+          setCreatedCustomers((prev) => [...prev, created]);
+          setSelectedCustomerId(created.id);
+          setIsNewCustomer(false);
+          return { id: created.id };
+        }
+        return { id: null, error: res.error || "Не вдалося створити клієнта" };
+      } catch (err) {
+        if (isStaleDeploymentError(err)) {
+          return { id: null, error: STALE_DEPLOYMENT_FORM_MESSAGE, needsReload: true };
+        }
+        return { id: null, error: parseError(err) };
       }
-      return { id: null, error: res.error || "Не вдалося створити клієнта" };
     }
 
     // Smart recovery: if the user typed into the search field without clicking an option
@@ -744,7 +766,11 @@ export function RepairForm({
 
     const resolved = await resolveCustomerId();
     if (!resolved.id) {
-      return { success: false, error: resolved.error || "Оберіть клієнта" };
+      return {
+        success: false,
+        error: resolved.error || "Оберіть клієнта",
+        needsReload: resolved.needsReload,
+      };
     }
 
     formData.set("customer_id", resolved.id);
@@ -777,15 +803,38 @@ export function RepairForm({
       for (const f of smaller) formData.append("device_condition_photos", f);
     }
 
-    const res = await createRepair(null, formData);
-    if (res.success) return { success: true, error: "", data: res.data };
-    return { success: false, error: res.error || "Сталася помилка" };
+    try {
+      const res = await createRepair(null, formData);
+      if (res.success) return { success: true, error: "", data: res.data };
+      return { success: false, error: res.error || "Сталася помилка" };
+    } catch (err) {
+      if (isStaleDeploymentError(err)) {
+        return {
+          success: false,
+          error: STALE_DEPLOYMENT_FORM_MESSAGE,
+          needsReload: true,
+        };
+      }
+      return { success: false, error: parseError(err) };
+    }
   }
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
       <div ref={errorRef}>
         <InlineError message={state.error || custError} onClose={() => setCustError("")} />
+        {state.needsReload && (
+          <div className="-mt-2 mb-3 flex justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={reloadForLatestDeployment}
+            >
+              Оновити сторінку
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* 1. КЛІЄНТ */}

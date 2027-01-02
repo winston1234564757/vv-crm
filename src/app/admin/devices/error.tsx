@@ -2,6 +2,13 @@
 
 import { useEffect } from "react";
 import { IconWarning } from "@/components/icons";
+import {
+  isStaleDeploymentError,
+  reloadForLatestDeployment,
+  STALE_DEPLOYMENT_MESSAGE,
+  STALE_DEPLOYMENT_TITLE,
+} from "@/lib/utils/deployment-skew";
+import { parseError } from "@/lib/utils/errors";
 
 export default function DevicesError({
   error,
@@ -10,6 +17,8 @@ export default function DevicesError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const isStale = isStaleDeploymentError(error);
+
   useEffect(() => {
     console.error("Devices Page Error:", error);
   }, [error]);
@@ -20,16 +29,20 @@ export default function DevicesError({
         <IconWarning size={32} />
       </div>
       <h2 className="mb-2 text-xl font-bold text-text-primary text-balance tracking-tight">
-        Помилка завантаження пристроїв
+        {isStale ? STALE_DEPLOYMENT_TITLE : "Помилка завантаження пристроїв"}
       </h2>
       <p className="mb-6 max-w-md text-sm text-text-secondary">
-        {error.message || "Сталася непередбачувана помилка при завантаженні або обробці даних."}
+        {isStale
+          ? STALE_DEPLOYMENT_MESSAGE
+          : parseError(error) ||
+            "Сталася непередбачувана помилка при завантаженні або обробці даних."}
       </p>
       <button
-        onClick={() => reset()}
-        className="btn-press rounded-xl bg-violet px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-hover"
+        type="button"
+        onClick={isStale ? reloadForLatestDeployment : () => reset()}
+        className="btn-press cursor-pointer rounded-xl bg-violet px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-hover"
       >
-        Спробувати знову
+        {isStale ? "Оновити сторінку" : "Спробувати знову"}
       </button>
     </div>
   );

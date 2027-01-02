@@ -3,6 +3,10 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import {
+  isStaleDeploymentError,
+  reloadForLatestDeployment,
+} from "@/lib/utils/deployment-skew";
 
 export default function TrackError({
   error,
@@ -11,6 +15,8 @@ export default function TrackError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const isStale = isStaleDeploymentError(error);
+
   useEffect(() => {
     console.error("Public tracking error:", error);
   }, [error]);
@@ -26,21 +32,22 @@ export default function TrackError({
 
         <div className="space-y-2">
           <h1 className="font-display text-xl font-bold tracking-tight text-[#0B1220] text-balance sm:text-2xl">
-            Щось пішло не так
+            {isStale ? "Доступна нова версія сторінки" : "Щось пішло не так"}
           </h1>
           <p className="text-sm leading-relaxed text-[#475569]">
-            Сталася помилка під час завантаження інформації про заявку.
-            Спробуйте оновити сторінку або поверніться до пошуку.
+            {isStale
+              ? "Сервіс щойно оновився. Оновіть сторінку, щоб переглянути статус заявки."
+              : "Сталася помилка під час завантаження інформації про заявку. Спробуйте оновити сторінку або поверніться до пошуку."}
           </p>
         </div>
 
         <div className="flex flex-col gap-2.5">
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={isStale ? reloadForLatestDeployment : () => reset()}
             className="btn-press flex h-11 w-full cursor-pointer items-center justify-center rounded-full bg-[#1338BE] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0B5FFF]"
           >
-            Спробувати знову
+            {isStale ? "Оновити сторінку" : "Спробувати знову"}
           </button>
           <Link
             href="/track"

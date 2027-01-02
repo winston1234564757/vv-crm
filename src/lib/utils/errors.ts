@@ -1,4 +1,8 @@
 import { ZodError } from "zod";
+import {
+  isStaleDeploymentError,
+  STALE_DEPLOYMENT_FORM_MESSAGE,
+} from "./deployment-skew";
 
 function handleForeignKeyError(message: string, code?: string): string | null {
   const isFk = code === "23503" || message.includes("violates foreign key constraint");
@@ -77,6 +81,10 @@ function handleCheckAndTriggerError(message: string, code?: string): string | nu
 }
 
 export function parseError(error: unknown): string {
+  if (isStaleDeploymentError(error)) {
+    return STALE_DEPLOYMENT_FORM_MESSAGE;
+  }
+
   if (typeof error === "string") return error;
   
   if (error instanceof ZodError) {
