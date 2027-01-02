@@ -1,28 +1,39 @@
 ---
 name: life-os-android
-description: Life OS Android APK (apps/life-os, com.vvcrm.lifeos) — use for ANY work on the Android client of Life OS (Kotlin, Compose, networking, DataStore cache, session refresh, navigation, release build/APK copy).
+description: Life OS Android APK (apps/life-os, com.vvcrm.lifeos) — use for ANY work on the Android client of Life OS (Kotlin, Compose, Craft WebView bridge, Health Connect sync, WorkManager, DataStore/Keystore offline queue, session refresh, release build/APK copy).
 ---
-# Life OS Android
+# Life OS Android (v2.0.0 · Craft Edition)
 
 Проєкт: `apps/life-os` (незалежний Gradle-проєкт, НЕ чіпати `apps/android-diagnostics`).
-Пакет: `com.vvcrm.lifeos`. applicationId `com.vvcrm.lifeos`. minSdk 26, compile/target 35, JVM 17.
-Стек Фази 1: Kotlin 2.0.21, Compose BOM 2024.10.01 Material3, Material Icons Extended, Navigation Compose, Lifecycle ViewModel Compose, kotlinx.serialization JSON, DataStore Preferences, HttpURLConnection, JUnit 4. Без Room/Ktor/Hilt.
+Пакет / `applicationId`: `com.vvcrm.lifeos`. `minSdk = 26`, `compileSdk = 36`, `targetSdk = 35`, JVM 17.
+Поточний продакшн-реліз: **`versionName = "2.0.0"`, `versionCode = 20`**.
+Стек: Kotlin 2.0.21, Compose BOM Material3 (`Rhythm.kt` / `Theme.kt` у токенах Craft Edition), Lifecycle ViewModel Compose, `kotlinx.serialization` JSON, DataStore Preferences, `HttpURLConnection`, Health Connect SDK, `WorkManager`, BiometricPrompt, JUnit 4. Без Room/Ktor/Hilt.
 
-## Правила
-- Базовий URL: `BuildConfig.DEFAULT_LIFE_URL` з `local.properties` (`LIFE_OS_URL` → fallback `CRM_SERVER_URL` → дефолт). Тільки HTTPS (`usesCleartextTraffic=false`). `local.properties` не комітити.
-- Мережа: `HttpURLConnection`, connect timeout 12 с, read timeout 15 с; заголовки `Authorization: Bearer <token>`, `Content-Type: application/json; charset=utf-8`; єдиний формат `{data}` / `{error:{code,message,fieldErrors}}`.
-- Авторизація: `POST /api/life/auth/login` → `access_token`, `refresh_token`, `expires_at` (секунти); refresh за 60 с до `expires_at` через `POST /api/life/auth/refresh`; на 401 з даними — одна спроба refresh, потім вихід на логін. Токени й кеш — у DataStore (`life_os_prefs`). Логаут чистить сесію й кеш.
-- Кеш лише для читання: останні успішні `today` і `bootstrap` зберігаються разом із `cached_at` (epoch millis). Офлайн: показувати кеш + банер «Офлайн · дані станом на …»; кнопки створення/редагування вимкнені з поясненням. Офлайн-запис заборонений. Після успішного запиту кеш оновлюється.
-- Уся фінансова логіка — на сервері; клієнт лише парсить/форматує суми (`Money.parseToMinor`/`formatMinor`, спільні фікстури `tests/fixtures/life-os/money-cases.json`) і показує дані API. Гроші — копійки (`Long`), ніяких Double.
-- Нижня навігація: Сьогодні, Задачі, Фінанси, Борги; Settings — іконка у top bar. Українські підписи, touch targets ≥ 48dp, contentDescription для іконок, підтримка світлої/темної теми.
-- Нагадування (M1/M4+): локальні AlarmManager + BroadcastReceiver + BOOT_COMPLETED; дозвіл POST_NOTIFICATIONS запитується після логіна. У M0 планування ще не реалізоване.
+## Архітектура 2.0.0 (Craft Edition Hybrid Shell)
+- **Онлайн-інтерфейс (`CraftWebAppScreen.kt` + `WebRouteMapper.kt`):** 100% ідентичний **Rhythm 2.0 Craft Edition V2** у захищеному WebView поверх HttpOnly cookie-мосту **`POST /api/life/auth/web-session`** (нуль подвійного логіну).
+  - Безпека WebView: `allowFileAccess = false`, `allowContentAccess = false`, `MIXED_CONTENT_NEVER_ALLOW`, `setAcceptThirdPartyCookies(false)`, безпечні зовнішні схеми (`https|http|tel|mailto|sms|geo`), `onRelease` cleanup + `onRenderProcessGone` recovery, перехоплення logout.
+  - JS-міст `window.LifeOsAndroid` (`syncHealthNow`, `openNativeControls`, `logout`, `versionName`) дозволений **суворо** на `/life` та `/life/...` (`WebRouteMapper.isLifeBridgeAllowedUrl`).
+- **Автосинхронізація Mi Fitness → Health Connect → Supabase (`POST /api/life/health/sync`):**
+  - `HealthConnectSyncManager.kt`: перевірка `getSdkStatus`, пагіноване читання сесій сну `[startDay − 18h, endDay]` з атрибуцією крос-північного сну на дату пробудження, злиттям перетинів і відніманням стадій неспання (`HealthSyncModels.kt`), fail-closed при помилках читання.
+  - `HealthSyncWorker.kt`: фоновий `WorkManager` кожні 6 год (`READ_HEALTH_DATA_IN_BACKGROUND`) + 7-денний foreground sync і 1-клік кнопка з WebView (`HealthAreaModule.tsx`, `SettingsWorkspace.tsx`) та шторки `NativeControlsSheet.kt`.
+- **Мережа та сесія:**
+  - Базовий URL: `BuildConfig.DEFAULT_LIFE_URL` з `local.properties` (`LIFE_OS_URL` → fallback `CRM_SERVER_URL` → дефолт). Тільки HTTPS (`usesCleartextTraffic=false`). `local.properties` не комітити.
+  - `HttpURLConnection`, заголовки `Authorization: Bearer <token>`, `Content-Type: application/json; charset=utf-8`; єдиний формат `{data}` / `{error:{code,message,fieldErrors}}`.
+  - Авторизація: `POST /api/life/auth/login`, `POST /api/life/auth/refresh`, `POST /api/life/auth/web-session`. Ротація refresh-токенів між UI та фоновим `HealthSyncWorker` координується через process-wide `Mutex` (`SessionCoordinator.kt`). Логаут очищає нативну сесію, WebView-куки, кеш і нагадування.
+- **Офлайн-компаньйон та кеш (`OfflineCraftScreen.kt`):**
+  - Читання кешу `today`/`bootstrap`/`tasks` (`DataEnvelope`) із часом даних.
+  - Офлайн-черга витрат/доходів (`WalletJournal`, `AES/GCM/NoPadding` через `AndroidKeyStore`) і думок у Вхідні. Повторний запит із тим самим ідемпотентним UUID; підтверджені баланси оновлюються лише сервером. Після виходу фінансова черга відновлюється тільки для того самого акаунта.
+  - Уся фінансова логіка — на сервері; клієнт лише парсить/форматує суми (`Money.parseToMinor`/`formatMinor`, цілі копійки `Long`, спільні фікстури `tests/fixtures/life-os/money-cases.json`).
+- **Нативні можливості пристрою:** `NativeControlsSheet.kt` («Пристрій»), біометрія/PIN (`DeviceAppLock`), `AlarmManager` + `ReminderReceiver` + `BootReceiver` (`RECEIVE_BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`), 7 віджетів домашнього екрана з deep-link роутингом у V2-сторінки через `WebRouteMapper.kt`, Quick Settings Tile, Share-to-Life-OS intent.
+- **R8 / ProGuard (`app/proguard-rules.pro`):** обов’язково зберігати keep-правила для `kotlinx.serialization`, `@android.webkit.JavascriptInterface` та конструктора `HealthSyncWorker`.
+- **Підпис `release` і сторінка встановлення:** `src/app/life-app/page.tsx` (QR + `/downloads/life-os.apk`, дозволена у `src/proxy.ts`). `buildTypes.release` свідомо використовує debug keystore для безшовного оновлення поверх `1.9.3 → 2.0.0` на телефоні власника без `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (для Google Play потрібен окремий upload keystore).
 
 ## Команди (з `apps/life-os`, Windows PowerShell)
 - Тести + release APK: `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease`
 - Копія APK: `Copy-Item app\build\outputs\apk\release\app-release.apk ..\..\public\downloads\life-os.apk -Force`
-- sha256: `(Get-FileHash ..\..\public\downloads\life-os.apk -Algorithm SHA256).Hash.ToLower()`
-- Інкремент версії перед релізом: `versionCode + 1`, `versionName` у `app/build.gradle.kts` (M0 = 1 / 1.0.0).
+- SHA-256: `(Get-FileHash ..\..\public\downloads\life-os.apk -Algorithm SHA256).Hash.ToLower()`
+- Інкремент версії перед релізом: `versionCode + 1` і `versionName` у `app/build.gradle.kts` (поточно `20` / `"2.0.0"`).
 
 ## Перевірка перед готовністю
-- `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease` зелений; APK скопійовано; `sha256` і версія записані в QA-звіт.
+- `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease` зелений; APK скопійовано у `public/downloads/life-os.apk`; `sha256`, розмір і версія записані в QA-звіт.
 - Зміни в Android не ламають `npm run build` веб-частини (спільний репозиторій).

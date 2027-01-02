@@ -1,5 +1,26 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 115 · Незалежний аудит релізу v2.0.0 після передачі чату + завершення синхронізації специфікацій і скіла Android
+
+Проведено повну незалежну перевірку стану коду, тестів, живого прода та документації після того, як попередній чат зупинився на коміті **`6da67f4`** (`docs(life-os): sync README, PLAN-V2-RESET, REVIEW, DESIGN, ARCHITECTURE and DELIVERY for v2.0.0`), та дороблено залишену синхронізацію:
+
+- **Свіжа незалежна верифікація (`02.01.2027 10:37–10:40`, 0 регресій):**
+  - Web Vitest (`npx.cmd vitest run src/lib/__tests__/life-`): **54/54 файлів, 325/325 тестів PASS** (`VITEST_EXIT=0`).
+  - TypeScript (`npx.cmd tsc --noEmit`): **0 помилок** (`TSC_EXIT=0`).
+  - ESLint (9 F7 веб-файлів): **0 помилок** (`ESLINT_EXIT=0`).
+  - Android unit tests (`.\gradlew.bat :app:testDebugUnitTest`): **BUILD SUCCESSFUL** (`GRADLE_UNIT_EXIT=0`).
+  - Live prod (`https://mobimarket-ua.vercel.app`, `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA` `● Ready`, код `cfb4eab`): `GET /life-app → 200`, `HEAD /downloads/life-os.apk → 200` (`Content-Length=2675267`, збігається байт-у-байт із локальним APK `SHA-256 44c4c163acebbcf7816ea600dcc2251b72cdc19a74bbe9caac3ae477e8c00d36`), `POST /api/life/auth/web-session (unauth) → 401`, `GET /api/life/health/sync (unauth) → 401`, `GET /life/login → 200`, `GET /life → 307`, `GET /shop → 200`; `vercel logs --level error --since 1h` → **0 помилок**.
+  - Фактична звірка коду: **39** API-маршрутів `/api/life/*`, **16** міграцій `*life*.sql`, `build.gradle.kts` (`versionName = "2.0.0"`, `versionCode = 20`, `compileSdk = 36`, `targetSdk = 35`), контрольний перегляд `web-session/route.ts`, `android-bridge.ts`, `src/lib/life/supabase/server.ts`, `src/proxy.ts`, `src/app/life-app/page.tsx`, `proguard-rules.pro`, `CraftWebAppScreen.kt`, `HealthConnectSyncManager.kt` — без дефектів; **0 битих локальних посилань** across `docs/life-os/**`.
+- **Що дороблено після `6da67f4`:**
+  - Синхронізовано 5 специфікацій, які ще залишалися на статусі `1.9.1–1.9.3` і поза Git: [01-PRODUCT.md](01-PRODUCT.md), [02-MONEY.md](02-MONEY.md), [04-BEHAVIOR.md](04-BEHAVIOR.md), [05-EXPERIENCE.md](05-EXPERIENCE.md), [07-FIVE-STAGES.md](07-FIVE-STAGES.md) (перевірено на 0 приватних даних/секретів).
+  - Оновлено проєктний скіл Android у двох копіях (`.agents/skills/life-os-android/SKILL.md` і `.claude/skills/life-os-android/SKILL.md`) із застарілого стеку Фази 1 до фактичної архітектури **Android 2.0.0 (Craft Edition Hybrid WebView + Mi Fitness Health Connect Sync + WorkManager + SessionCoordinator + Keystore Offline Companion)**.
+- **Стан гілки, прода та паралельної роботи:** гілка `life-os-m1` синхронізована з `origin/life-os-m1`; продакшн-код (`cfb4eab` / `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`) не змінювався; усі незакомічені робочі зміни паралельного потоку CRM (`inventory-receipts`, `DevicesClient`, `PartForm`, `src/types/database.ts`, `20270102060500_crm_inventory_receipts.sql` тощо) повністю збережено недоторканими.
+- **Відкриті межі й чесні обмеження:**
+  - Фізичний Android-пристрій по `adb` у середовищі відсутній — приймання APK `2.0.0` на реальному телефоні ще не пройдено.
+  - PowerShell 7 (`pwsh`) на машині не встановлено (`Build-Reader.ps1` використовує `ConvertFrom-Markdown` із PS 7+), тому локальна приватна книга `~/.codex/life-os-private/Life-OS.html` залишилась на збірці `01.01.2027 09:42` (перезібрати після встановлення `pwsh` або з середовища з PS 7).
+- **Застосовані скіли:** `life-os-android`, `life-os-finance`, `life-os-qa`, `traceability-audit`, `verification-before-completion` (зовнішній пошук `npx skills find "handoff"` виконано, збоїв немає, додаткова інсталяція не знадобилася).
+- **Наступний крок (і критерій завершення):** власник встановлює **Life OS 2.0.0 APK** з `https://mobimarket-ua.vercel.app/life-app` поверх `1.9.3` і проходить 4-пунктовий чекліст із [QA-звіту F7](../qa/2027-01-02-f7-android-v2-release.md) (безшовне оновлення й авто-логін, 7-денний синк Mi Fitness → Health Connect, віджети + офлайн-черга, вихід і повторний вхід).
+
 ## 02.01.2027 · 114 · Завершено Фазу F7 і викачено на прод: Life OS Android 2.0.0 (Craft Edition + Mi Fitness Health Connect Auto-Sync)
 
 Повністю реалізовано, перевірено незалежним `pro`-рев’юером безпеки й архітектури та викачено на продакшн **`https://mobimarket-ua.vercel.app`** **Фазу F7 — повноцінний порт Life OS V2 на Android (`versionName = "2.0.0"`, `versionCode = 20`)**:
