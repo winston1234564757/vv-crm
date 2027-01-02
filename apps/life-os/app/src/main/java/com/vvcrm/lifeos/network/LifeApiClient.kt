@@ -20,6 +20,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -85,6 +87,63 @@ class LifeApiClient(
         request: HealthSyncRequest,
     ): ApiResult<HealthSyncResponse> =
         requestJson("POST", "/api/life/health/sync", json.encodeToString(HealthSyncRequest.serializer(), request), accessToken)
+
+    suspend fun fetchWidgetSummary(accessToken: String): ApiResult<com.vvcrm.lifeos.data.WidgetSummaryData> =
+        requestJson("GET", "/api/life/widget-summary", null, accessToken)
+
+    suspend fun logHabitTier(
+        accessToken: String,
+        habitId: String,
+        tierLevel: Int,
+        day: String? = null,
+    ): ApiResult<com.vvcrm.lifeos.data.WidgetHabitLogResponse> {
+        val body = buildJsonObject {
+            put("tier_level", tierLevel)
+            if (!day.isNullOrBlank()) put("day", day)
+        }
+        return requestJson("POST", "/api/life/habits/$habitId/log", body.toString(), accessToken)
+    }
+
+    suspend fun setDayMode(
+        accessToken: String,
+        mode: String,
+        day: String? = null,
+    ): ApiResult<com.vvcrm.lifeos.data.WidgetDayModeResponse> {
+        val body = buildJsonObject {
+            put("mode", mode)
+            if (!day.isNullOrBlank()) put("day", day)
+        }
+        return requestJson("POST", "/api/life/day-mode", body.toString(), accessToken)
+    }
+
+    suspend fun logTaskMinutes(
+        accessToken: String,
+        taskId: String,
+        addMinutes: Int,
+    ): ApiResult<com.vvcrm.lifeos.data.WidgetLogMinutesResponse> {
+        val body = buildJsonObject {
+            put("add_minutes", addMinutes)
+        }
+        return requestJson("POST", "/api/life/tasks/$taskId/log-minutes", body.toString(), accessToken)
+    }
+
+    suspend fun submitInboxThought(
+        accessToken: String,
+        id: String,
+        day: String,
+        title: String,
+        text: String? = null,
+        area: String? = null,
+    ): ApiResult<JsonObject> {
+        val body = buildJsonObject {
+            put("id", id)
+            put("day", day)
+            put("title", title)
+            if (!text.isNullOrBlank()) put("text", text)
+            if (!area.isNullOrBlank()) put("area", area)
+        }
+        return requestJson("POST", "/api/life/inbox", body.toString(), accessToken)
+    }
 
     suspend fun fetchBootstrap(accessToken: String): ApiResult<Pair<LifeBootstrapResponse, String>> =
         fetchWithRaw("/api/life/bootstrap", accessToken)

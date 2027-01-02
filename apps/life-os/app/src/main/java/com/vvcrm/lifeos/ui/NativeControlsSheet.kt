@@ -353,6 +353,7 @@ private fun CraftFinancialWidgetCard(account: String) {
                         onClick = {
                             settings = settings.copy(metric = metric)
                             preferences.save(account, settings)
+                            com.vvcrm.lifeos.system.WidgetUpdater.refreshAll(context)
                         },
                         label = { Text(if (metric == FinancialWidgetMetric.Balance) "Баланс" else "Прогноз") },
                     )

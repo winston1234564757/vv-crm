@@ -2,9 +2,10 @@
     <string name="life_widget_next_label">Наступна дія</string>
     <string name="life_widget_money_label">Гроші сьогодні</string>
     <string name="life_widget_goals_label">Мої цілі</string>
-    <string name="life_widget_capture_label">Швидке створення</string>
+    <string name="life_widget_capture_label">Швидкий запис</string>
     <string name="life_widget_today_label">Мій день</string>
     <string name="life_widget_stuck_label">Я застряг</string>
     <string name="life_widget_universal_label">Life OS</string>
+    <string name="life_widget_habits_label">Звички сьогодні</string>
     <string name="life_quick_tile_label">Додати в Life OS</string>
 </resources>

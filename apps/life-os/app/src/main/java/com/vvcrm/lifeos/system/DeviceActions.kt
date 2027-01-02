@@ -28,8 +28,7 @@ internal object DeviceActions {
             if(other>=0)putString("button$other",old[index].destination.name)
             putString("button$index",dest.name)
         }.apply()
-        val manager=AppWidgetManager.getInstance(c)
-        UniversalWidget().onUpdate(c,manager,manager.getAppWidgetIds(ComponentName(c,UniversalWidget::class.java)))
+        WidgetUpdater.refreshAll(c)
     }
     fun enabled(c:Context)=prefs(c).getBoolean("quiet",false)
     fun hours(c:Context)=prefs(c).getInt("start",22) to prefs(c).getInt("end",8)

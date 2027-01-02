@@ -75,7 +75,10 @@ class HealthSyncWorker(
         return when (syncRes) {
             is ApiResult.Success -> {
                 val out = syncRes.value
-                if (out.ok) Result.success()
+                if (out.ok) {
+                    runCatching { com.vvcrm.lifeos.system.WidgetSyncWorker.enqueueImmediate(applicationContext) }
+                    Result.success()
+                }
                 else if (out.isRetryable && runAttemptCount < 3) Result.retry()
                 else Result.failure()
             }

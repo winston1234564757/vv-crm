@@ -19,8 +19,8 @@ internal enum class FinancialWidgetMetric(val label: String) {
 }
 
 internal data class FinancialWidgetSettings(
-    val metric: FinancialWidgetMetric = FinancialWidgetMetric.Balance,
-    val allowHome: Boolean = false,
+    val metric: FinancialWidgetMetric = FinancialWidgetMetric.Forecast,
+    val allowHome: Boolean = true,
     val allowLockScreen: Boolean = false,
 ) {
     fun forAccount(stored: String?, active: String): FinancialWidgetSettings =
@@ -35,10 +35,10 @@ internal class FinancialWidgetPreferences(context: Context) {
     fun read(account: String): FinancialWidgetSettings {
         val metric = FinancialWidgetMetric.entries.firstOrNull {
             it.name == preferences.getString("metric", null)
-        } ?: FinancialWidgetMetric.Balance
+        } ?: FinancialWidgetMetric.Forecast
         return FinancialWidgetSettings(
             metric = metric,
-            allowHome = preferences.getBoolean("home", false),
+            allowHome = preferences.getBoolean("home", true),
             allowLockScreen = preferences.getBoolean("lock_screen", false),
         ).forAccount(preferences.getString("account", null), account)
     }

@@ -9,12 +9,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FinancialWidgetSettingsTest {
-    @Test fun defaultsHideAmountsAndPermissionsAreIndependent() {
+    @Test fun defaultsShowHomeAmountsAndPermissionsAreIndependent() {
         val defaults = FinancialWidgetSettings()
-        assertFalse(defaults.allowHome)
+        assertTrue(defaults.allowHome)
+        assertEquals(FinancialWidgetMetric.Forecast, defaults.metric)
         assertFalse(defaults.allowLockScreen)
         assertFalse(defaults.copy(allowHome = true).allowLockScreen)
-        assertFalse(defaults.copy(allowLockScreen = true).allowHome)
+        assertTrue(defaults.copy(allowLockScreen = true).allowHome)
+        assertFalse(defaults.copy(allowHome = false).allowHome)
     }
 
     @Test fun onlyTheMatchingActiveAccountCanReadSavedPermissions() {

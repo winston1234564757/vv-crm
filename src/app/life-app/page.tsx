@@ -93,15 +93,15 @@ export default function LifeAppDownloadPage() {
               </div>
               <div>
                 <h1 className="text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] leading-tight">
-                  Life OS 2.0 для Android
+                  Life OS 2.1 для Android
                 </h1>
                 <p className="text-[13.5px] text-white/75">
-                  Версія 2.0.0 · Craft Edition V2 + автосинхронізація Mi Fitness (Health Connect)
+                  Версія 2.1.0 · Живі інтерактивні віджети + Craft Edition V2 + Mi Fitness Health Connect
                 </p>
               </div>
             </div>
             <span className="rounded-full bg-[#C9F0C4] px-3 py-1 text-[12px] font-bold text-[#141518]">
-              v2.0.0 · Реліз
+              v2.1.0 · Реліз
             </span>
           </div>
 
@@ -112,7 +112,7 @@ export default function LifeAppDownloadPage() {
             </div>
             <div className="rounded-[16px] bg-white/10 px-3.5 py-2.5 flex items-center gap-2">
               <Bell className="h-4 w-4 text-[#FFDF91] shrink-0" aria-hidden="true" />
-              <span>Нагадування + 7 віджетів + Quick Tile</span>
+              <span>8 живих віджетів із 1-тап діями (витрати, Вхідні, звички)</span>
             </div>
             <div className="rounded-[16px] bg-white/10 px-3.5 py-2.5 flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#C8DFFE] shrink-0" aria-hidden="true" />
@@ -156,7 +156,7 @@ export default function LifeAppDownloadPage() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={qrDataUrl}
-                    alt="QR-код для завантаження Life OS 2.0 APK"
+                    alt="QR-код для завантаження Life OS 2.1 APK"
                     className="w-52 h-52 object-contain"
                   />
                 ) : (
@@ -167,7 +167,7 @@ export default function LifeAppDownloadPage() {
               </div>
 
               <p className="mt-3 text-[12px] text-[#5A5F68] text-center">
-                Наведи камеру Android-смартфона на QR-код, щоб завантажити Life OS 2.0
+                Наведи камеру Android-смартфона на QR-код, щоб завантажити Life OS 2.1
               </p>
             </div>
 
@@ -179,7 +179,7 @@ export default function LifeAppDownloadPage() {
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#141518] hover:opacity-90 transition px-5 text-[14px] font-semibold text-[#FCFCFA]"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                Завантажити Life OS 2.0 APK
+                Завантажити Life OS 2.1 APK
               </a>
 
               <button

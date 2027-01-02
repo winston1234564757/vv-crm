@@ -14,7 +14,10 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Keep WorkManager worker constructor
+# Keep WorkManager worker constructors
 -keep class com.vvcrm.lifeos.health.HealthSyncWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.vvcrm.lifeos.system.WidgetSyncWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

@@ -40,6 +40,7 @@ import com.vvcrm.lifeos.system.QuickAccessNotification
 import com.vvcrm.lifeos.system.QuickCapturePreferences
 import com.vvcrm.lifeos.system.RestrictedCaptureScreen
 import com.vvcrm.lifeos.system.SystemNavigationRequest
+import com.vvcrm.lifeos.system.WidgetSyncWorker
 import com.vvcrm.lifeos.system.isRestrictedCapture
 import com.vvcrm.lifeos.ui.LifeOsApp
 import com.vvcrm.lifeos.ui.NativeControlsSheet
@@ -88,6 +89,8 @@ class MainActivity : FragmentActivity() {
                     if (signedIn) {
                         LifeShortcutIntents.installLauncherShortcuts(this@MainActivity)
                         HealthSyncWorker.scheduleIfPermitted(this@MainActivity)
+                        WidgetSyncWorker.schedule(this@MainActivity)
+                        WidgetSyncWorker.enqueueImmediate(this@MainActivity)
                         if (!wasSignedIn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) !=
                             PackageManager.PERMISSION_GRANTED
@@ -98,6 +101,7 @@ class MainActivity : FragmentActivity() {
                         offlineControlsOpen = false
                         LifeShortcutIntents.removeLauncherShortcuts(this@MainActivity)
                         HealthSyncWorker.cancel(this@MainActivity)
+                        WidgetSyncWorker.cancel(this@MainActivity)
                         if (wasSignedIn) {
                             lock.closeAccess()
                             capturePreferences.clear()
@@ -202,6 +206,9 @@ class MainActivity : FragmentActivity() {
         lock.onResume()
         if (!lock.state.value.locked) {
             viewModel.autoSyncHealthIfDue()
+            if (viewModel.state.value.session != null) {
+                WidgetSyncWorker.enqueueImmediate(this)
+            }
         }
     }
 

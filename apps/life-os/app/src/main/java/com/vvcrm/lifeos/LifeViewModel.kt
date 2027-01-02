@@ -109,6 +109,8 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
                     put("id",kotlinx.serialization.json.JsonPrimitive(row.id))
                     put("title",kotlinx.serialization.json.JsonPrimitive(row.title))
                     put("day",kotlinx.serialization.json.JsonPrimitive(row.day))
+                    if (row.text.isNotBlank()) put("text", kotlinx.serialization.json.JsonPrimitive(row.text))
+                    if (row.area.isNotBlank()) put("area", kotlinx.serialization.json.JsonPrimitive(row.area))
                 }
                 val outcome=executeWithAuth(active){api.record(it,"inbox",payload)}?.second
                 if(outcome !is ApiResult.Success || outcome.value["id"]!=kotlinx.serialization.json.JsonPrimitive(row.id))break
@@ -1070,6 +1072,9 @@ class LifeViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { ReminderScheduler(appContext).cancelAll() }
         runCatching { HealthSyncWorker.cancel(appContext) }
         runCatching { HealthConnectSyncManager.clearMeta(appContext) }
+        runCatching { com.vvcrm.lifeos.system.WidgetSyncWorker.cancel(appContext) }
+        runCatching { com.vvcrm.lifeos.system.WidgetSnapshotStore(appContext).clear() }
+        runCatching { com.vvcrm.lifeos.system.WidgetUpdater.refreshAll(appContext) }
         withContext(Dispatchers.Main) {
             runCatching {
                 val cm = CookieManager.getInstance()

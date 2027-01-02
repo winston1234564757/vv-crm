@@ -1,5 +1,27 @@
 # Передача контексту · 30.12.2026
 
+## 02.01.2027 · 116 · Реалізовано й зібрано Life OS Android 2.1.0 (21): 8 живих Craft-віджетів із 1-тап діями, 10-хв автооновленням і миттєвим оверлеєм витрат/Вхідних
+
+За запитом власника («віджети мають показувати інфу і бути функціональні, must-have — додавання витрати і запис у Вхідні») затверджено **Підхід A** (нативні Craft `RemoteViews` + `WorkManager` + прозора Compose-шторка `QuickWidgetSheetActivity`), зафіксовано нові прямі рішення власника (**суми на робочому столі відкриті одразу без приховування** — оновлює Q&A 24.3/W01; **автооновлення кожні 10 хв**) і повністю реалізовано релізний кандидат **`2.1.0` (`versionCode = 21`)** (0 нових SQL-міграцій):
+
+- **Серверні V2 Widget API (`/api/life/*`, тепер 43 маршрути):**
+  - `GET /api/life/widget-summary` (`src/lib/life/services/widget-summary.ts`) — єдиний швидкий зріз V2 (`selectDayFocus`, 5 режимів OS, `loadReserves` вільні гроші, баланс, витрати сьогодні, Elastic Habits, топ-3 цілі `life_aims`, кроки/сон, Вхідні, топ-категорії за частотою використання, `Cache-Control: private, no-store`).
+  - `POST /api/life/habits/[id]/log` — 1-тап логування `tier_level: 0..3` у `life_habit_logs`.
+  - `POST /api/life/day-mode` — 1-тап перемикання 5 режимів OS із retry на `409 STALE_PLAN`.
+  - `POST /api/life/tasks/[id]/log-minutes` — CAS-захищене логування `+10/+15/+30 хв` через `logTaskMinutes`.
+  - `POST /api/life/inbox` — адитивно розширено опціональними `text` (нотатка до 1000 симв.) і `area` (нормалізація `finance → money`, retry на `409`).
+- **Android `2.1.0 (21)` (`apps/life-os`, `com.vvcrm.lifeos`):**
+  - **8 живих Craft-віджетів** (усі 7 існуючих класів збережено без перейменування + новий **`HabitsWidget` «Звички сьогодні»**): `CaptureWidget` (витрата/Вхідні/дохід + витрачено сьогодні + лічильник Вхідних і черги), `NextActionWidget` (`✓ Готово`, `+15/+30 хв`, `Інша →`, перемикання режиму), `TodayWidget` (режим OS ▾, задачі/звички, головна справа + `✓`, вільні гроші + кроки, `− Витрата`, `+ Вхідні`), `MoneyWidget` (Obsidian hero, відкриті суми, `⇄ Баланс/Вільно`, `− Витрата`, `+ Дохід`), `HabitsWidget` (1-тап Elastic `—/М/Н/М+` або `✓` із серіями `🔥`), `GoalsWidget` (топ-3 цілі з `%` і прогрес-баром), `StuckWidget` (`+10 хв старт`, `Легша →`, `+ Думка`), `UniversalWidget` (живий статус-рядок + 3 налаштовувані дії).
+  - **Прозорий нативний оверлей поверх робочого столу (`QuickWidgetSheetActivity.kt`):** відкривається за ~0.1 с без WebView, 4 вкладки (`− Витрата | + Думка | + Задача | + Дохід`), автофокус, диктування `LocalDictation`, чіпси рахунків/категорій/сфер/даті/тривалості, ідемпотентні UUID та автоматичний fallback у Keystore-черги (`WalletJournal` / `INBOX_QUEUE`) при офлайні.
+  - **10-хвилинний двигун і 1-тап дії:** `WidgetSyncWorker.kt` (10-хв самопереплановуваний `OneTimeWorkRequest` + 15-хв `PeriodicWorkRequest` страховка + `enqueueImmediate` на `onResume`/діях/`HealthSyncWorker`, через process-wide `SessionCoordinator`), `WidgetActionReceiver.kt` (`goAsync` + double-tap guard), `WidgetSnapshotStore.kt` (повне очищення при `logout()`), R8 keep-правила, оновлено `/life-app` до `v2.1.0`.
+- **Свіжа верифікація (100% GREEN):**
+  - Web: `vitest life-` **55/55 файлів, 331/331 тестів PASS**; `tsc --noEmit` exit 0; `eslint` (8 файлів) 0 помилок; `impeccable --json` `[]`; `npm run build` (`next build --webpack`) **exit 0 (`69/69` сторінок)**.
+  - Android: `.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease` **BUILD SUCCESSFUL**, **28/28 сьютів, 80/80 тестів PASS**; APK `public/downloads/life-os.apk` (`2.1.0`, `versionCode = 21`), розмір **`2 759 048` байт**, SHA-256 **`ce9fd74a431a054c75e4bdde83291e9a73b679217355add3abea185929559eb2`**.
+- **Документи:** [Специфікація](../../superpowers/specs/2027-01-02-life-os-interactive-widgets-design.md) · [План](../../superpowers/plans/2027-01-02-life-os-interactive-widgets.md) · [QA-звіт 2.1.0](../qa/2027-01-02-android-v21-interactive-widgets.md).
+- **Стан гілки й прода:** закомічено локально в `life-os-m1` (0 CRM-файлів, паралельні CRM-зміни збережено), **ще не запушено і не задеплоєно на прод** (прод `https://mobimarket-ua.vercel.app` лишається на `cfb4eab` / `dpl_HHoVwxYz1bQvVystRJhf4QnyVtgA`).
+- **Застосовані скіли:** `brainstorming`, `writing-plans`, `executing-plans`, `test-driven-development`, `life-os-android`, `life-os-finance`, `life-os-qa`, `verification-before-completion`.
+- **Наступний крок:** за командою власника — `git push origin life-os-m1` + продакшн-деплой на `mobimarket-ua.vercel.app` (через чистий detached worktree без CRM-файлів) → встановлення APK `2.1.0` поверх `2.0.0` і перевірка живих віджетів на фізичному телефоні.
+
 ## 02.01.2027 · 115 · Незалежний аудит релізу v2.0.0 після передачі чату + завершення синхронізації специфікацій і скіла Android
 
 Проведено повну незалежну перевірку стану коду, тестів, живого прода та документації після того, як попередній чат зупинився на коміті **`6da67f4`** (`docs(life-os): sync README, PLAN-V2-RESET, REVIEW, DESIGN, ARCHITECTURE and DELIVERY for v2.0.0`), та дороблено залишену синхронізацію:
