@@ -1,3 +1,4 @@
+import { requireReportData } from "./finance-movements";
 import { createClient } from "./supabase/server";
 import { supabaseCast } from "./utils/supabase";
 import { getSettings } from "./data-settings";
@@ -571,7 +572,6 @@ async function computeWindowMetrics(
     .select("id, price, cost, external_sc_cost, completed_at, profiles:assigned_to(full_name)")
     .eq("status", "handed_over")
     .is("inventory_device_id", null)
-    .gt("price", 0)
     .not("completed_at", "is", null);
   if (start) repairsQ = repairsQ.gte("completed_at", start.toISOString());
   if (end) repairsQ = repairsQ.lte("completed_at", end.toISOString());
@@ -585,6 +585,7 @@ async function computeWindowMetrics(
 
   const [salesRes, repairsRes, feesRes] = await Promise.all([salesQ, repairsQ, txFeesQ]);
 
+  requireReportData(salesRes, repairsRes, feesRes);
   let cogs = 0;
   let totalDiscounts = 0;
   let salesRevenue = 0;
@@ -639,8 +640,9 @@ async function computeWindowMetrics(
     completed_at: string | null;
     profiles: { full_name: string | null } | null;
   }>) {
-    repairsCount += 1;
     const price = r.price ?? 0;
+    // Warranty costs reduce profit without increasing paid check count.
+    if (price > 0) repairsCount += 1;
     repairsRevenue += price;
     const partsCost = Number(r.cost ?? 0) + Number(r.external_sc_cost ?? 0);
     cogs += partsCost;

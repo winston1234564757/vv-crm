@@ -14,7 +14,8 @@ import { EditRepairForm } from "@/components/forms/EditRepairForm";
 import { PurchaseDetailView } from "@/components/PurchaseDetailView";
 import { useRouter } from "next/navigation";
 import { IconSpinner, IconDelete, IconBox, IconDevice, IconAccessory, IconWarning } from "@/components/icons";
-import { deleteTransactionAction } from "@/lib/actions/finance";
+import { canDeleteManualMovement } from "@/lib/finance-movements";
+import { deleteTransactionAction, reverseExpenseAction } from "@/lib/actions/finance";
 import { createClient } from "@/lib/supabase/client";
 
 import type { getFinanceData } from "@/lib/data-finance";
@@ -25,6 +26,25 @@ import type { getPurchases } from "@/lib/data-purchases";
 type TransactionRow = Awaited<ReturnType<typeof getFinanceData>>["transactions"][number];
 type RepairRow = Awaited<ReturnType<typeof getRepairs>>[number];
 type PurchaseRow = Awaited<ReturnType<typeof getPurchases>>[number];
+
+type RelatedDetails = {
+  __resolvedType: string;
+  name?: string;
+  type?: string;
+  model?: string;
+  brand?: string;
+  description?: string;
+  status?: string;
+  compatible_with?: string;
+  serial_number?: string;
+  part_number?: string;
+  cost_price?: number;
+  price?: number;
+  stock?: number;
+  min_stock?: number;
+  suppliers?: { name?: string };
+  expense_categories?: { name?: string };
+};
 
 interface FinanceTransactionsTableProps {
   transactions: TransactionRow[];
@@ -63,30 +83,23 @@ export function FinanceTransactionsTable({
   const [selectedPurchase, setSelectedPurchase] = useState<PurchaseRow | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionRow | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [relatedEntity, setRelatedEntity] = useState<{
-    loading: boolean;
-    data: any;
+  const [relatedResult, setRelatedResult] = useState<{
+    transactionId: string;
+    data: RelatedDetails | null;
     error: string | null;
   } | null>(null);
+  const relatedEntity = relatedResult?.transactionId === selectedTransaction?.id
+    ? relatedResult : null;
 
   useEffect(() => {
-    if (!selectedTransaction || !selectedTransaction.reference_type || !selectedTransaction.reference_id) {
-      setRelatedEntity(null);
-      return;
-    }
-
+    if (!selectedTransaction?.reference_type || !selectedTransaction.reference_id) return;
+    const transactionId = selectedTransaction.id;
     const refType = selectedTransaction.reference_type;
     const refId = selectedTransaction.reference_id;
     const allowedTypes = ["device", "accessory", "part", "expense", "inventory"];
 
-    if (!allowedTypes.includes(refType)) {
-      setRelatedEntity(null);
-      return;
-    }
-
+    if (!allowedTypes.includes(refType)) return;
     let isMounted = true;
-    setRelatedEntity({ loading: true, data: null, error: null });
-
     const supabase = createClient();
     const txDesc = (selectedTransaction.description || "").toLowerCase();
 
@@ -105,7 +118,7 @@ export function FinanceTransactionsTable({
           }
         }
 
-        let table = "";
+        let table: "devices" | "accessories" | "parts" | "expenses" | undefined;
         let selectStr = "*";
         if (resolvedType === "device") {
           table = "devices";
@@ -122,7 +135,7 @@ export function FinanceTransactionsTable({
         if (!table) return;
 
         const { data, error } = await supabase
-          .from(table as any)
+          .from(table)
           .select(selectStr)
           .eq("id", refId)
           .single();
@@ -131,15 +144,15 @@ export function FinanceTransactionsTable({
 
         if (isMounted) {
           const obj = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
-          setRelatedEntity({ loading: false, data: { ...obj, __resolvedType: resolvedType }, error: null });
+          setRelatedResult({ transactionId, data: { ...obj, __resolvedType: resolvedType }, error: null });
         }
-      } catch (err: any) {
+      } catch (err) {
         console.error("Error fetching related entity:", err);
         if (isMounted) {
-          setRelatedEntity({
-            loading: false,
+          setRelatedResult({
+            transactionId,
             data: null,
-            error: err.message || "Не вдалося завантажити деталі"
+            error: err instanceof Error ? err.message : "Не вдалося завантажити деталі"
           });
         }
       }
@@ -205,11 +218,24 @@ export function FinanceTransactionsTable({
     setSelectedTransaction(t);
   }
 
-  /* Системну транзакцію не можна видалити звідси: вона лише відображає продаж,
-     ремонт чи закупівлю, і зникнути має разом із першоджерелом. Правило одне
-     на таблицю й на картку — раніше воно було переписане в обох місцях. */
-  const isSystem = (t: TransactionRow) =>
-    !!t.reference_type && ["sale", "repair_payment", "purchase"].includes(t.reference_type);
+  async function reverseExpense(t: TransactionRow, reason: string) {
+    if (!t.canReverseExpense || deletingId) return;
+    setDeletingId(t.id);
+    try {
+      const result = await reverseExpenseAction(t.id, reason);
+      if (!result.success) {
+        alert(result.error ?? "Сторно не підтверджено. Перевірте журнал.");
+        return;
+      }
+      setSelectedTransaction(null);
+      router.refresh();
+    } catch {
+      alert("Не отримано підтвердження. Перевірте журнал перед повтором.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const hasRef = (t: TransactionRow) => !!t.reference_type && !!t.reference_id;
 
   const periodFilter = usePeriodFilter("month");
@@ -260,15 +286,14 @@ export function FinanceTransactionsTable({
   }, [visible]);
 
   function DeleteCell({ t }: { t: TransactionRow }) {
-    if (isSystem(t)) {
-      return (
-        <span
-          className="select-none text-[10px] font-normal text-muted/50"
-          title="Для видалення видаліть первинний продаж/ремонт/закупівлю"
-        >
-          Системна
-        </span>
-      );
+    if (t.canReverseExpense) {
+      return <button type="button" className="text-xs text-accent-ink underline"
+        onClick={() => setSelectedTransaction(t)}>Сторнувати</button>;
+    }
+    if (!canDeleteManualMovement(t.reference_type)) {
+      return <span className="text-xs text-muted">
+        {t.reversedExpense ? "Сторновано" : t.reversalOf ? "Сторно" : t.reference_type === "expense" ? "Для звірки" : "Системна"}
+      </span>;
     }
     return (
       <button
@@ -702,12 +727,12 @@ export function FinanceTransactionsTable({
               )}
 
               {/* Related Entity Details */}
-              {selectedTransaction.reference_type && ["device", "accessory", "part", "expense", "inventory"].includes(selectedTransaction.reference_type) && relatedEntity && (
+              {selectedTransaction.reference_type && ["device", "accessory", "part", "expense", "inventory"].includes(selectedTransaction.reference_type) && selectedTransaction.reference_id && (
                 <div className="md:col-span-2">
-                  {relatedEntity.loading ? (
+                  {!relatedEntity ? (
                     <div className="card p-5 flex items-center justify-center gap-2 text-muted">
                       <IconSpinner size={16} className="animate-spin text-accent-ink" />
-                      <span>Завантаження деталей об'єкта...</span>
+                      <span>Завантаження деталей об’єкта...</span>
                     </div>
                   ) : relatedEntity.error ? (
                     <div className="card p-5 border border-danger/20 bg-danger/[0.01] text-danger flex items-center gap-2">
@@ -721,30 +746,32 @@ export function FinanceTransactionsTable({
               )}
             </div>
 
-            {/* Danger Zone */}
-            <div className="card p-5 border border-danger/20 bg-danger/[0.02] flex justify-between items-center">
-              <div>
-                <p className="font-semibold text-danger text-sm">Небезпечна зона</p>
-                <p className="text-[10px] text-muted mt-0.5">Повне анулювання операції та коригування балансів</p>
-              </div>
-              <button
-                disabled={deletingId === selectedTransaction.id}
-                onClick={() => handleDeleteTransaction(selectedTransaction.id)}
-                className="btn-press rounded-xl bg-danger hover:bg-danger/90 disabled:opacity-50 text-white px-4 py-2.5 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-              >
-                {deletingId === selectedTransaction.id ? (
-                  <>
-                    <IconSpinner size={14} className="animate-spin" />
-                    Видалення...
-                  </>
-                ) : (
-                  <>
-                    <IconDelete size={14} />
-                    Видалити транзакцію
-                  </>
-                )}
-              </button>
-            </div>
+            {selectedTransaction.canReverseExpense ? (
+              <form key={selectedTransaction.id} className="card space-y-3 p-5" onSubmit={event => {
+                event.preventDefault();
+                const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+                if (reason.length < 3) return alert("Опишіть причину сторно.");
+                void reverseExpense(selectedTransaction, reason);
+              }}>
+                <p>Сторно поверне {selectedTransaction.amount.toLocaleString("uk-UA")} ₴ на рахунок «{selectedTransaction.from}» і в операційний фонд. Обидва записи залишаться в журналі.</p>
+                <label className="block">Причина сторно
+                  <input name="reason" required minLength={3} maxLength={500} disabled={!!deletingId}
+                    className="mt-1 w-full rounded-lg border border-border bg-surface p-3" />
+                </label>
+                <button disabled={!!deletingId} className="rounded-xl bg-danger px-4 py-3 text-white disabled:opacity-50">
+                  {deletingId ? "Проведення…" : "Підтвердити сторно"}
+                </button>
+              </form>
+            ) : selectedTransaction.reference_type === "expense" ? (
+              <p className="card p-4 text-sm">
+                {selectedTransaction.reversedExpense ? "Витрату вже сторновано."
+                  : selectedTransaction.reversalOf ? "Зворотний рух за витратою #" + selectedTransaction.reversalOf.slice(0, 8)
+                  : "Історичний запис. Перед корекцією потрібна ручна звірка з документом витрати."}
+              </p>
+            ) : canDeleteManualMovement(selectedTransaction.reference_type) && (
+              <button disabled={!!deletingId} onClick={() => handleDeleteTransaction(selectedTransaction.id)}
+                className="rounded-xl border border-danger/30 px-4 py-3 text-sm text-danger">Видалити транзакцію</button>
+            )}
           </div>
         )}
       </Drawer>
@@ -752,9 +779,9 @@ export function FinanceTransactionsTable({
   );
 }
 
-function renderRelatedEntityCard(type: string, data: any) {
+function renderRelatedEntityCard(type: string, data: RelatedDetails) {
   if (type === "part") {
-    const isLowStock = data.stock <= data.min_stock;
+    const isLowStock = (data.stock ?? 0) <= (data.min_stock ?? 0);
     return (
       <div className="card border border-border bg-surface p-5 space-y-3">
         <h4 className="font-semibold text-ink border-b border-border pb-2 flex items-center gap-1.5 font-medium">
@@ -842,7 +869,7 @@ function renderRelatedEntityCard(type: string, data: any) {
   }
 
   if (type === "accessory") {
-    const isLowStock = data.stock <= data.min_stock;
+    const isLowStock = (data.stock ?? 0) <= (data.min_stock ?? 0);
     return (
       <div className="card border border-border bg-surface p-5 space-y-3">
         <h4 className="font-semibold text-ink border-b border-border pb-2 flex items-center gap-1.5 font-medium">

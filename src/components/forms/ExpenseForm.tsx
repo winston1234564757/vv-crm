@@ -19,10 +19,12 @@ interface ExpenseCategory {
 const initialState = { success: false, error: "" };
 
 export function ExpenseForm({
+  requestId,
   expenseCategories,
   registers = [],
   onSuccess,
 }: {
+  requestId: string;
   expenseCategories: ExpenseCategory[];
   safes?: unknown[];
   registers?: SourceAccount[];
@@ -31,7 +33,13 @@ export function ExpenseForm({
   const [state, action, pending] = useActionState(createExpenseAction, initialState);
 
   const [categoryId, setCategoryId] = useState("");
-  const [source, setSource] = useState<ChosenSource | null>(null);
+  const [source, setSource] = useState<ChosenSource | null>(() => {
+    const first = registers.find(r => r.type === "cashless") ?? registers[0];
+    return first ? {
+      type: "cash_register", id: first.id, name: first.name,
+      method: first.type === "cashless" ? "cashless" : "cash",
+    } : null;
+  });
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
 
@@ -40,21 +48,6 @@ export function ExpenseForm({
       onSuccess();
     }
   }, [state.success, onSuccess]);
-
-  // За замовчуванням обираємо перший доступний рахунок (наприклад, Безготівка або перша каса)
-  useEffect(() => {
-    if (!source && registers.length > 0) {
-      const defaultReg = registers.find(r => r.type === "cashless") ?? registers[0];
-      if (defaultReg) {
-        setSource({
-          type: "cash_register",
-          id: defaultReg.id,
-          method: defaultReg.type === "cashless" ? "cashless" : "cash",
-          name: defaultReg.name,
-        });
-      }
-    }
-  }, [registers, source]);
 
   const selectedBalance =
     source === null
@@ -65,8 +58,9 @@ export function ExpenseForm({
 
   return (
     <form action={action} className="space-y-4 p-5">
+      <input type="hidden" name="request_id" value={requestId} />
       {state.error && (
-        <div className="rounded-xl bg-rose/10 p-4 text-sm text-rose animate-entry">
+        <div role="alert" className="rounded-xl bg-rose/10 p-4 text-sm text-rose animate-entry">
           {state.error}
         </div>
       )}
@@ -93,7 +87,6 @@ export function ExpenseForm({
       <PaymentSourcePicker
         label="Списати з (Готівка або Безготівка)"
         registers={registers}
-        legacyName="paid_from_safe_id"
         value={source}
         onChange={setSource}
       />
@@ -102,6 +95,7 @@ export function ExpenseForm({
         label="Сума витрати (грн)"
         name="amount"
         type="number"
+        step="1"
         min="1"
         required
         value={amount}
@@ -125,7 +119,7 @@ export function ExpenseForm({
 
       <button
         type="submit"
-        disabled={pending || hasOverdraft || !categoryId || !source || !amount}
+        disabled={pending || state.success || hasOverdraft || !categoryId || !source || !amount}
         className="btn-press mt-4 w-full rounded-xl bg-rose py-3.5 text-sm font-medium text-white transition-colors hover:bg-rose-hover disabled:opacity-50 cursor-pointer"
       >
         {pending ? "Збереження витрати..." : "Додати витрату"}

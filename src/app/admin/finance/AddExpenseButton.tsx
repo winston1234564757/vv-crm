@@ -27,24 +27,26 @@ export function AddExpenseButton({
   safes?: unknown[];
   registers?: CashRegisterItem[];
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [requestId, setRequestId] = useState<string | null>(null);
 
   return (
     <>
       <Button
         variant="danger"
-        onClick={() => setIsOpen(true)}
+        onClick={() => setRequestId(crypto.randomUUID())}
         className="w-full sm:w-auto justify-center whitespace-nowrap px-3 sm:px-4 text-xs"
       >
         📉 Додати витрату
       </Button>
 
-      <Drawer isOpen={isOpen} onClose={() => setIsOpen(false)} title="Створення нової витрати" size="default">
-        <ExpenseForm
+      <Drawer isOpen={!!requestId} onClose={() => setRequestId(null)} title="Створення нової витрати" size="default">
+        {requestId && <ExpenseForm
+          key={requestId}
+          requestId={requestId}
           expenseCategories={expenseCategories}
           registers={registers}
-          onSuccess={() => setIsOpen(false)}
-        />
+          onSuccess={() => setRequestId(null)}
+        />}
       </Drawer>
     </>
   );

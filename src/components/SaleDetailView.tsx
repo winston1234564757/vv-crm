@@ -7,9 +7,6 @@ import { CareHandover } from "./CareHandover";
 import { careLine, careLines } from "@/lib/care-sale";
 import { SaleReconciliation } from "./SaleReconciliation";
 import ReceiptPrintModal from "@/components/ui/ReceiptPrintModal";
-import { IconSpinner, IconDelete } from "@/components/icons";
-import { deleteSaleAction, processRefundAction } from "@/lib/actions/sales";
-import { InlineError } from "@/components/ui/InlineError";
 
 const paymentMethods: Record<string, string> = {
   cash: "Готівка",
@@ -30,62 +27,12 @@ type SaleDetailViewProps = {
   onClose: () => void;
 };
 
-export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
+export function SaleDetailView({ sale }: SaleDetailViewProps) {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [isRefunding, setIsRefunding] = useState(false);
-  const [error, setError] = useState("");
   const fallbackItems = parseItemsFromNotes(sale.notes);
 
   function handlePrintReceipt() {
     setIsPrintModalOpen(true);
-  }
-
-  async function handleRefundSale() {
-    const confirmed = window.confirm(
-      "Оформити повернення? Товари будуть повернуті на склад, а кошти виписані з каси. Статус продажу зміниться на 'Повернено'."
-    );
-    if (!confirmed) return;
-
-    setIsRefunding(true);
-    setError("");
-
-    try {
-      const res = await processRefundAction(sale.id);
-      if (res.success) {
-        onClose();
-      } else {
-        setError(res.error || "Не вдалося оформити повернення.");
-      }
-    } catch (err) {
-      setError("Сталася неочікувана помилка.");
-    } finally {
-      setIsRefunding(false);
-    }
-  }
-
-  async function handleDeleteSale() {
-    const confirmed = window.confirm(
-      "Ви впевнені, що хочете видалити цей продаж? Цю дію не можна скасувати.\nТовари будуть повернуті на склад, кошти виписані з каси, а транзакції анульовані."
-    );
-    if (!confirmed) return;
-
-    setIsDeleting(true);
-    setError("");
-
-    try {
-      const res = await deleteSaleAction(sale.id);
-      if (res.success) {
-        onClose();
-      } else {
-        setError(res.error || "Не вдалося видалити продаж.");
-      }
-    } catch (err) {
-      console.error("Failed to delete sale:", err);
-      setError("Сталася неочікувана помилка при видаленні.");
-    } finally {
-      setIsDeleting(false);
-    }
   }
 
   return (
@@ -252,34 +199,11 @@ export function SaleDetailView({ sale, onClose }: SaleDetailViewProps) {
         </button>
       </div>
 
-      {error && (
-        <InlineError message={error} onClose={() => setError("")} />
+      {sale.status === "completed" && (
+        <p className="text-xs text-text-secondary">
+          Для повернення передайте номер чека менеджеру. Спочатку звірте оплати, аванс і стан товару.
+        </p>
       )}
-
-      {/* Danger Zone */}
-      <div className="card p-5 border border-rose/20 bg-rose/[0.02] flex justify-between items-center">
-        <div>
-          <p className="font-semibold text-text-primary text-rose text-sm">Небезпечна зона</p>
-          <p className="text-[10px] text-text-secondary mt-0.5">Повне видалення угоди, повернення товарів та коштів</p>
-        </div>
-        <button
-          disabled={isDeleting}
-          onClick={handleDeleteSale}
-          className="btn-press rounded-xl bg-rose hover:bg-rose/90 disabled:opacity-50 text-white px-4 py-2.5 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-        >
-          {isDeleting ? (
-            <>
-              <IconSpinner size={14} className="animate-spin" />
-              Видалення...
-            </>
-          ) : (
-            <>
-              <IconDelete size={14} />
-              Видалити
-            </>
-          )}
-        </button>
-      </div>
 
       {/* WYSIWYG Print Modal */}
       <ReceiptPrintModal

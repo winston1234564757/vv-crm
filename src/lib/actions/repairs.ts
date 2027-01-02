@@ -130,7 +130,7 @@ async function syncDeviceReplacedParts(supabase: SupabaseClient<Database>, repai
 
   // 3. Форматуємо для JSONB поля пристрою
   const replacedParts = (repairParts ?? []).map((rp) => {
-    const partInfo = rp.parts as any;
+    const partInfo = supabaseCast<{name?:string;origin_type?:string;id?:string} | null>(rp.parts);
     return {
       name: partInfo?.name || "Невідома деталь",
       cost: rp.unit_cost,
@@ -786,7 +786,7 @@ export async function deleteRepair(id: string): Promise<ActionState> {
         .single();
 
       if (dev) {
-        const updatePayload: any = {
+        const updatePayload: Database["public"]["Tables"]["devices"]["Update"] = {
           repair_cost: 0,
           needs_repair: false,
           repair_status: "completed"
@@ -973,7 +973,7 @@ export async function payRepair(
         : grossAmount;
     const { data: repParts } = await supabase.from("repair_parts").select("unit_cost, quantity").eq("repair_id", repairId);
     const partsCost = repParts?.reduce((sum, p) => sum + ((Number(p.unit_cost) || 0) * (Number(p.quantity) || 1)), 0) || 0;
-    const { allocateCashIncome } = await import("./finance");
+    const { allocateCashIncome } = await import("../crm-funds");
     await allocateCashIncome({ amount: effectiveAmount, costPrice: partsCost });
 
     revalidatePath("/admin/repairs");
@@ -1018,7 +1018,7 @@ export async function refundRepairPayment(transactionId: string): Promise<Action
           .eq("repair_id", txRow.reference_id);
         partsCost = repParts?.reduce((sum, p) => sum + ((Number(p.unit_cost) || 0) * (Number(p.quantity) || 1)), 0) || 0;
       }
-      const { reverseCashIncome } = await import("./finance");
+      const { reverseCashIncome } = await import("../crm-funds");
       await reverseCashIncome({ amount: Math.round(txRow.amount), costPrice: partsCost });
     }
 
@@ -1054,7 +1054,7 @@ export async function refundRepairExcess(
     });
     if (error) throw error;
 
-    const { reverseCashIncome } = await import("./finance");
+    const { reverseCashIncome } = await import("../crm-funds");
     await reverseCashIncome({ amount: Math.round(amount), costPrice: 0 });
 
     revalidatePath("/admin/repairs");

@@ -257,7 +257,7 @@ export async function createDevice(prevState: ActionState | null, formData: Form
     }
 
     if (parsed.cost_price > 0 && chosenType === "cash_register" && chosenSafeId) {
-      const { deductReinvestFund } = await import("./finance");
+      const { deductReinvestFund } = await import("../crm-funds");
       await deductReinvestFund(parsed.cost_price);
     }
 
@@ -832,7 +832,7 @@ export async function updateDevice(id: string, prevState: ActionState | null, fo
         if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
-        const { deductReinvestFund } = await import("./finance");
+        const { deductReinvestFund } = await import("../crm-funds");
         await deductReinvestFund(costDelta);
       }
     }

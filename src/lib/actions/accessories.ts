@@ -197,14 +197,14 @@ export async function createAccessory(prevState: ActionState | null, formData: F
           p_source_id: sourceId,
         });
         if (rpcErr) throw rpcErr;
-        if (chosenType === "cash_register") {
-          const { deductReinvestFund } = await import("./finance");
-          await deductReinvestFund(totalCost);
-        }
       } catch (rpcError) {
         // Rollback insert on failure
         await supabase.from("accessories").delete().eq("id", inserted.id);
         throw rpcError;
+      }
+      if (chosenType === "cash_register") {
+        const { deductReinvestFund } = await import("../crm-funds");
+        await deductReinvestFund(totalCost);
       }
     }
 
@@ -397,7 +397,7 @@ export async function updateAccessory(id: string, prevState: ActionState | null,
         if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
-        const { deductReinvestFund } = await import("./finance");
+        const { deductReinvestFund } = await import("../crm-funds");
         await deductReinvestFund(costDelta);
       }
     }
@@ -604,7 +604,7 @@ export async function purchaseAccessoryStock(
 
     const totalStockCost = parsed.quantity * parsed.unitCost;
     if (totalStockCost > 0 && sourceType === "cash_register" && sourceId) {
-      const { deductReinvestFund } = await import("./finance");
+      const { deductReinvestFund } = await import("../crm-funds");
       await deductReinvestFund(totalStockCost);
     }
 

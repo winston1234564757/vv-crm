@@ -1,3 +1,4 @@
+import { requireReportData } from "./finance-movements";
 /**
  * Одна вибірка даних для рушія прибутку: продажі з позиціями, закриті ремонти,
  * витрати, собівартості проданих пристроїв, каси й спліт-оплати.
@@ -89,6 +90,7 @@ export async function loadDataset(
     supabase.from("cash_registers").select("balance, id, name, type"),
   ]);
 
+  requireReportData(salesRes, repairsRes, expensesRes, cashRes);
   const salesData = supabaseCast<
     {
       id: string;
@@ -111,11 +113,12 @@ export async function loadDataset(
 
   const devices = new Map<string, ProfitDeviceCost>();
   if (deviceIds.size > 0) {
-    const { data } = await supabase
+    const devicesRes = await supabase
       .from("devices")
       .select("id, cost_price, repair_cost")
       .in("id", [...deviceIds]);
-    for (const d of data ?? []) {
+    requireReportData(devicesRes);
+    for (const d of devicesRes.data ?? []) {
       devices.set(d.id, { cost_price: d.cost_price, repair_cost: d.repair_cost });
     }
   }

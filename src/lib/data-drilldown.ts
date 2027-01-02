@@ -6,6 +6,7 @@ import { createClient } from "./supabase/server";
 import { getSettings } from "./data-settings";
 import { supabaseCast } from "./utils/supabase";
 import { filterActiveAccounts } from "@/lib/utils/finance";
+import { getAllTransactions, getAllSafesRaw, getAllRegistersRaw } from "./request-cache";
 import { classifyMove } from "./cashflow";
 import { writtenOffValue, type StockMovement } from "./inventory-cost";
 import {
@@ -96,20 +97,13 @@ async function guard(run: () => Promise<DrillResult>): Promise<DrillResult> {
 
 /** Увесь реєстр разом із назвами кас і сейфів для підпису сторін. */
 async function fetchLedger(): Promise<{ txs: LedgerTx[]; names: Map<string, string> }> {
-  const supabase = await createClient();
-
-  const [txRes, safeRes, regRes] = await Promise.all([
-    supabase.from("transactions").select("*"),
-    supabase.from("safes").select("id, name"),
-    supabase.from("cash_registers").select("id, name"),
+  const [txs, safes, registers] = await Promise.all([
+    getAllTransactions(), getAllSafesRaw(), getAllRegistersRaw(),
   ]);
-  if (txRes.error) throw new Error(txRes.error.message);
-
   const names = new Map<string, string>();
-  for (const s of safeRes.data ?? []) names.set(s.id, s.name);
-  for (const r of regRes.data ?? []) names.set(r.id, r.name);
-
-  return { txs: supabaseCast<LedgerTx[]>(txRes.data ?? []), names };
+  for (const s of safes) names.set(s.id, s.name);
+  for (const r of registers) names.set(r.id, r.name);
+  return { txs, names };
 }
 
 /** Рядок реєстру у вигляді, який читає модалка. Знак тут ще «сирий». */
@@ -130,6 +124,7 @@ const byDateDesc = (a: DrillRow, b: DrillRow) => (b.date ?? "").localeCompare(a.
 async function ledgerRows(
   filter: (t: LedgerTx) => boolean,
   epochIso: string | null,
+  signed = false,
 ): Promise<DrillRow[]> {
   const { txs, names } = await fetchLedger();
   const epochMs = epochIso ? new Date(epochIso).getTime() : null;
@@ -138,7 +133,7 @@ async function ledgerRows(
     .filter((t) => (epochMs === null ? true : new Date(t.created_at).getTime() >= epochMs))
     .filter(filter)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .map((t) => toRow(t, names));
+    .map((t) => signed ? signRow(toRow(t, names), t) : toRow(t, names));
 }
 
 interface LedgerTx {
@@ -235,6 +230,7 @@ async function getBridgeLineRowsInner(key: string): Promise<DrillResult> {
             !!t.reference_id &&
             openOrders.has(t.reference_id)),
         finance_epoch,
+        true,
       );
       return withTotal(
         rows,
@@ -267,7 +263,7 @@ async function getBridgeLineRowsInner(key: string): Promise<DrillResult> {
         .eq("category_id", settings.capital_category_id ?? "");
       const npSafe = await netProfitSafeId();
       const rows = (data ?? [])
-        .filter((e) => e.paid_from_safe_id !== npSafe)
+        .filter((e) => !npSafe || e.paid_from_safe_id !== npSafe)
         .map((e) => ({
           id: e.id,
           date: e.paid_at,
@@ -424,7 +420,7 @@ async function profitRows(epochIso: string | null): Promise<DrillResult> {
 
   const expenseRows: DrillRow[] = (expenses ?? [])
     .filter((e) => e.category_id !== settings.capital_category_id)
-    .filter((e) => e.paid_from_safe_id !== npSafe)
+    .filter((e) => !npSafe || e.paid_from_safe_id !== npSafe)
     .map((e) => ({
       id: e.id,
       date: e.paid_at ?? e.created_at,

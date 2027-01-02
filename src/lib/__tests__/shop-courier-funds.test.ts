@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { allocateCashIncome, reverseCashIncome } from "@/lib/actions/finance";
+import { allocateCashIncome, reverseCashIncome } from "@/lib/crm-funds";
 
 const settings = vi.hoisted(() => new Map<string, Record<string, number>>());
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: async (name:string, args:{p_reinvest:number;p_profit:number})=>{
+      if (name!=="apply_crm_fund_delta") throw new Error(name);
+      settings.get("finance_reinvest_fund")!.amount += args.p_reinvest;
+      settings.get("finance_profit_fund")!.amount += args.p_profit;
+      return {error:null};
+    },
     from: (table: string) => {
       if (table !== "settings") throw new Error(table);
       return {
@@ -12,10 +18,6 @@ vi.mock("@/lib/supabase/admin", () => ({
             maybeSingle: async () => ({ data: { value: settings.get(key) } }),
           }),
         }),
-        upsert: async ({ key, value }: { key: string; value: Record<string, number> }) => {
-          settings.set(key, value);
-          return { error: null };
-        },
       };
     },
   }),
@@ -29,7 +31,7 @@ const balances = () => [
   settings.get("finance_profit_fund")?.amount,
 ];
 
-describe("Courier POS proceeds with an unchanged distribution and no advance", () => {
+describe("Fund deltas under an unchanged distribution", () => {
   beforeEach(() => {
     settings.clear();
     settings.set("finance_distribution_shares", { reinvest_percent: 40, profit_percent: 60 });

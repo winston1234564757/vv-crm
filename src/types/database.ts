@@ -475,7 +475,8 @@ export type Database = {
           description: string | null
           id: string
           paid_at: string
-          paid_from_safe_id: string
+          paid_from_register_id: string | null
+          paid_from_safe_id: string | null
           receipt_url: string | null
         }
         Insert: {
@@ -486,7 +487,8 @@ export type Database = {
           description?: string | null
           id?: string
           paid_at?: string
-          paid_from_safe_id: string
+          paid_from_register_id?: string | null
+          paid_from_safe_id?: string | null
           receipt_url?: string | null
         }
         Update: {
@@ -497,7 +499,8 @@ export type Database = {
           description?: string | null
           id?: string
           paid_at?: string
-          paid_from_safe_id?: string
+          paid_from_register_id?: string | null
+          paid_from_safe_id?: string | null
           receipt_url?: string | null
         }
         Relationships: [
@@ -2034,6 +2037,12 @@ export type Database = {
           to_id: string | null
           to_type: string
           payment_method: string | null
+          expense_document_id: string | null
+          payout_request_id: string | null
+          profit_before: number | null
+          profit_after: number | null
+          expense_request_id: string | null
+          expense_reversal_of: string | null
           from_balance_before: number | null
           from_balance_after: number | null
           to_balance_before: number | null
@@ -2055,6 +2064,12 @@ export type Database = {
           to_id?: string | null
           to_type: string
           payment_method?: string | null
+          expense_document_id?: string | null
+          payout_request_id?: string | null
+          profit_before?: number | null
+          profit_after?: number | null
+          expense_request_id?: string | null
+          expense_reversal_of?: string | null
           from_balance_before?: number | null
           life_payout_recipient?: string | null
           from_balance_after?: number | null
@@ -2077,6 +2092,12 @@ export type Database = {
           to_id?: string | null
           to_type?: string
           payment_method?: string | null
+          expense_document_id?: string | null
+          payout_request_id?: string | null
+          profit_before?: number | null
+          profit_after?: number | null
+          expense_request_id?: string | null
+          expense_reversal_of?: string | null
           from_balance_before?: number | null
           life_payout_recipient?: string | null
           from_balance_after?: number | null
@@ -3837,6 +3858,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      post_crm_sale: {
+        Args: { p_actor: string; p_request: string; p_kind: string; p_input: Json }
+        Returns: string
+      }
+      reverse_crm_sale: {
+        Args: { p_actor: string; p_sale: string; p_reason: string }
+        Returns: string
+      }
+      apply_crm_fund_delta: {
+        Args: { p_reinvest: number; p_profit: number }
+        Returns: undefined
+      }
+      post_crm_owner_payout: {
+        Args: { p_actor: string; p_request: string; p_register: string; p_amount: number; p_description: string; p_self: boolean }
+        Returns: string
+      }
+      post_crm_expense: {
+        Args: { p_actor: string; p_request: string; p_register: string; p_category: string; p_amount: number; p_description: string }
+        Returns: string
+      }
+      reverse_crm_expense: {
+        Args: { p_actor: string; p_transaction: string; p_reason: string }
+        Returns: string
+      }
       mark_all_staff_notifications_read: {
         Args: Record<PropertyKey, never>
         Returns: number

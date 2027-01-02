@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { careAmount, careKey, careLine, careLines } from "@/lib/care-sale";
@@ -47,6 +47,7 @@ export function POSClient({
 }) {
   const router = useRouter();
 
+  const request = useRef<string | null>(null);
   const [prefill] = useState(() =>
     order ? prefillFromOrder(order, { devices, accessories, parts, services }) : null,
   );
@@ -181,7 +182,9 @@ export function POSClient({
 
     const warranty = warrantyWindow(warrantyTerm);
 
+    request.current ??= crypto.randomUUID();
     const payload = {
+      request_id: request.current,
       customer_id: selectedCustomerId || null,
       discount,
       fixed_discount: fixedDiscount,
@@ -211,10 +214,18 @@ export function POSClient({
       })),
     };
 
-    const res = await createMultiSaleAction(null, payload);
-    setPending(false);
+    let res;
+    try {
+      res = await createMultiSaleAction(null, payload);
+    } catch {
+      setActionError("Зв’язок перервано. Перевірте журнал або повторіть той самий чек без змін.");
+      return;
+    } finally {
+      setPending(false);
+    }
 
     if (res.success && res.data) {
+      request.current = null;
       setLastSaleData({
         id: res.data.saleId,
         created_at: new Date().toISOString(),

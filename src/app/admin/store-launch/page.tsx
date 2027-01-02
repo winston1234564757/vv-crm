@@ -5,7 +5,6 @@ import {
   getStoreLaunchExpenses,
   getStoreLaunchMilestones,
 } from "@/lib/data-store-launch";
-import SeedDataButton from "@/app/admin/store-launch/components/SeedDataButton";
 import GlobalLaunchRadar from "@/app/admin/store-launch/components/GlobalLaunchRadar";
 import DomainCard from "@/app/admin/store-launch/components/DomainCard";
 import StoreLaunchCreateModal from "@/app/admin/store-launch/components/StoreLaunchCreateModal";
@@ -32,7 +31,7 @@ export default async function StoreLaunchPage() {
   return (
     <div className="flex flex-col gap-12 p-4 md:p-8 pb-32 md:pb-12 w-full max-w-[1600px] mx-auto animate-fade-in-up">
       
-      {/* Header & Seeder */}
+      {/* Header */}
       <div className="flex flex-col md:flex-row items-start md:items-end justify-between gap-6 pb-6 border-b border-warm-border/50">
         <div className="flex flex-col gap-3">
           <span className="rounded-full bg-violet/10 px-3 py-1 text-[10px] uppercase tracking-[0.2em] font-medium text-violet w-max">
@@ -47,7 +46,6 @@ export default async function StoreLaunchPage() {
         </div>
         <div className="w-full md:w-auto flex flex-col sm:flex-row gap-3 justify-start md:justify-end">
           <StoreLaunchCreateModal categories={categories} milestones={milestones} />
-          <SeedDataButton />
         </div>
       </div>
 

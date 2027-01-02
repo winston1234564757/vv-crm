@@ -108,7 +108,7 @@ export async function createPart(prevState: ActionState | null, formData: FormDa
     if (rpcError) throw rpcError;
 
     if (totalCost > 0 && !isTransit && !isDeferred && chosenType === "cash_register" && sourceId) {
-      const { deductReinvestFund } = await import("./finance");
+      const { deductReinvestFund } = await import("../crm-funds");
       await deductReinvestFund(totalCost);
     }
 
@@ -141,6 +141,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
     // `payment_method` описує платіж, а не деталь — колонки під нього в `parts`
     // немає, тож у запис він не їде.
     const { payment_method: _method, ...partFields } = parsed;
+    void _method;
     const supabase = await createClient();
     const { error } = await supabase.from("parts").update(partFields).eq("id", id);
     if (error) throw error;
@@ -174,11 +175,11 @@ export async function updatePart(id: string, prevState: ActionState | null, form
 
         const { error: txError } = await adminTxClient.from("transactions").insert({
           amount: costDelta,
-          from_type: adjustmentSourceType as any,
+          from_type: adjustmentSourceType,
           from_id: adjustmentSourceId,
           to_type: "external",
           to_id: null,
-          reference_type: "part" as any,
+          reference_type: "part",
           reference_id: id,
           description: `Доплата за закупівлю деталей (+${costDelta} грн): ${parsed.name}`,
           created_by: user.id,
@@ -207,9 +208,9 @@ export async function updatePart(id: string, prevState: ActionState | null, form
           amount: refundAmount,
           from_type: "external",
           from_id: null,
-          to_type: adjustmentSourceType as any,
+          to_type: adjustmentSourceType,
           to_id: adjustmentSourceId,
-          reference_type: "part" as any,
+          reference_type: "part",
           reference_id: id,
           description: `Повернення коштів за коригування закупівлі деталей (-${refundAmount} грн): ${parsed.name}`,
           created_by: user.id,
@@ -220,7 +221,7 @@ export async function updatePart(id: string, prevState: ActionState | null, form
         if (txError) throw txError;
       }
       if (adjustmentSourceType === "cash_register") {
-        const { deductReinvestFund } = await import("./finance");
+        const { deductReinvestFund } = await import("../crm-funds");
         await deductReinvestFund(costDelta);
       }
     }
@@ -339,7 +340,6 @@ export async function receivePartFromTransit(
   try {
     const { user } = await requireRole(MONEY_ROLES);
     const supabase = await createClient();
-    const adminSupabase = createAdminClient();
 
     // 1. Get part details
     const { data: part, error: partErr } = await supabase
@@ -411,7 +411,6 @@ export async function payDeferredPartAction(
   try {
     const { user } = await requireRole(MONEY_ROLES);
     const supabase = await createClient();
-    const adminSupabase = createAdminClient();
 
     // 1. Get part details
     const { data: part, error: partErr } = await supabase

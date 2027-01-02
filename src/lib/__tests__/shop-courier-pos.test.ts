@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createMultiSaleAction } from "@/lib/actions/sales";
+import { createMultiSaleAction, createQuickSale, processRefundAction } from "@/lib/actions/sales";
 
 const mock = vi.hoisted(() => ({
   sale: vi.fn(), careSale:vi.fn(),role:vi.fn(),
@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
   allocate: vi.fn(),
 }));
 vi.mock("@/lib/utils/rbac",()=>({ requireRole:mock.role }));
-vi.mock("@/lib/supabase/admin",()=>({ createAdminClient:()=>({rpc:mock.careSale}) }));
+vi.mock("@/lib/supabase/admin",()=>({ createAdminClient:()=>({rpc:(name:string,payload:unknown)=>name==='checkout_care_sale'?mock.careSale(name,payload):mock.sale(name,payload)}) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "staff" } } }) },
@@ -37,7 +37,7 @@ vi.mock("next/cache", () => ({
 }));
 const id = "11111111-1111-4111-8111-111111111111";
 const input = {
-  order_id: id,
+  request_id:id, order_id: id,
   fixed_discount: 400,
   items: [
     {
@@ -76,8 +76,9 @@ describe("Local delivery at point of sale", () => {
         (await createMultiSaleAction(null, { ...input, method })).success,
       ).toBe(true);
       expect(mock.sale).toHaveBeenCalledWith(
-        "process_pos_sale",
+        "post_crm_sale",
         expect.objectContaining({
+          p_kind:"pos",p_actor:"staff",p_request:id,p_input:expect.objectContaining({
           p_order_id: id,
           p_total_amount: 5000 + fee,
           p_delivery_needed: true,
@@ -90,12 +91,10 @@ describe("Local delivery at point of sale", () => {
               method,
             }),
           ],
+          }),
         }),
       );
-      expect(mock.allocate).toHaveBeenCalledWith({
-        amount: 5000 + fee,
-        costPrice: 4000,
-      });
+      expect(mock.allocate).not.toHaveBeenCalled();
     },
   );
   it("keeps odd cash and card payments exact for equal device and accessory shares", async () => {
@@ -106,7 +105,7 @@ describe("Local delivery at point of sale", () => {
       is_split: true, cash_amount: 5001, card_amount: 5499,
     });
     expect(result.success).toBe(true);
-    const { p_payments: rows, p_total_amount: total } = mock.sale.mock.calls[0][1];
+    const { p_payments: rows, p_total_amount: total } = mock.sale.mock.calls[0][1].p_input;
     expect(total).toBe(10500);
     const sums = { cash: 0, card: 0 };
     for (const row of rows as { amount: number; method: keyof typeof sums; description: string }[]) {
@@ -114,8 +113,9 @@ describe("Local delivery at point of sale", () => {
       expect(row.description).not.toContain("Послуги");
       sums[row.method] += row.amount;
     }
+    expect(rows.filter((row:{method:string})=>row.method==="card")).toHaveLength(1);
     expect(sums).toEqual({ cash: 5001, card: 5499 });
-    expect(mock.allocate).toHaveBeenCalledWith({ amount: total, costPrice: 8000 });
+    expect(mock.allocate).not.toHaveBeenCalled();
   });
   it.each([5099, 5101, 5099.5])("rejects a mismatched or fractional split of %s", async cash => {
     mock.order.mockResolvedValue({ data: { ...local, shop_local_fee: 100 } });
@@ -140,10 +140,9 @@ describe("Local delivery at point of sale", () => {
         .success,
     ).toBe(true);
     expect(mock.sale).toHaveBeenCalledWith(
-      "process_pos_sale",
+      "post_crm_sale",
       expect.objectContaining({
-        p_total_amount: 5000,
-        p_delivery_needed: false,
+        p_input:expect.objectContaining({ p_total_amount: 5000, p_delivery_needed: false }),
       }),
     );
   });
@@ -174,5 +173,28 @@ describe("Care receipts",()=>{
     expect((await createMultiSaleAction(null,{...input,care,care_confirmed:true})).success).toBe(false);
     expect(mock.sale).not.toHaveBeenCalled();
     expect(mock.allocate).not.toHaveBeenCalled();
+  });
+});
+
+it("submits quick sales with a stable request and no secondary allocation",async()=>{
+  const form=new FormData();
+  form.set("item_category","service");
+  form.set("amount","1000");
+  form.set("request_id",id);
+  expect((await createQuickSale(null,form)).success).toBe(true);
+  expect(mock.sale).toHaveBeenCalledExactlyOnceWith("post_crm_sale",expect.objectContaining({
+    p_actor:"staff",p_request:id,p_kind:"quick",p_input:expect.objectContaining({p_amount:1000}),
+  }));
+  expect(mock.allocate).not.toHaveBeenCalled();
+});
+it("refuses sales without an intent key",async()=>{
+  expect((await createMultiSaleAction(null,{...input,order_id:null,request_id:null})).success).toBe(false);
+  expect(mock.sale).not.toHaveBeenCalled();
+});
+it("requests a linked reversal without calculating current shares in the action",async()=>{
+  mock.role.mockResolvedValueOnce({user:{id:"staff"}});
+  expect((await processRefundAction(id,"помилка")).success).toBe(true);
+  expect(mock.sale).toHaveBeenCalledExactlyOnceWith("reverse_crm_sale",{
+    p_actor:"staff",p_sale:id,p_reason:"помилка",
   });
 });

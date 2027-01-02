@@ -302,7 +302,7 @@ export async function getDayReport(day: string): Promise<DayReport | null> {
       : Promise.resolve({ data: [], error: null }),
     supabase
       .from("expenses")
-      .select("id, amount, description, category_id, paid_from_safe_id, created_at")
+      .select("id, amount, description, category_id, paid_from_safe_id, paid_from_register_id, created_at")
       .gte("created_at", startStr)
       .lt("created_at", endStr),
     supabase.from("expense_categories").select("id, name"),
@@ -527,7 +527,8 @@ export async function getDayReport(day: string): Promise<DayReport | null> {
       amount: e.amount,
       title: e.description || "Витрата",
       category: (e.category_id && catNames.get(e.category_id)) || "Без категорії",
-      safe: (e.paid_from_safe_id && safeNames.get(e.paid_from_safe_id)) || "—",
+      safe: (e.paid_from_register_id && registerNames.get(e.paid_from_register_id)) ||
+        (e.paid_from_safe_id && safeNames.get(e.paid_from_safe_id)) || "—",
       cashBefore: snap.cashBefore,
       cashAfter: snap.cashAfter,
       cashlessBefore: snap.cashlessBefore,

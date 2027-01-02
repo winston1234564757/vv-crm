@@ -1,3 +1,4 @@
+import { isRegularExpense } from "./finance-movements";
 import { createClient } from "./supabase/server";
 import { filterActiveAccounts, isCashless, splitByKind } from "@/lib/utils/finance";
 import { dayKey } from "./utils/day";
@@ -40,15 +41,6 @@ export { PARTNER_SHARE };
  * днями роботи, а не за вигаданими тридцятьма.
  */
 const OPEX_WINDOW_DAYS = 30;
-
-/**
- * Витрати, більші за це, у щоденний темп не входять.
- *
- * Купівля вітрини за 60 000 ₴ — не щоденна витрата, і розмазувати її по днях
- * означало б стверджувати, що магазин палить по дві тисячі на добу. Такі
- * покупки видно окремо в русі грошей і в містку «прибуток → гроші».
- */
-const OPEX_BURST_CUTOFF = 50000;
 
 export interface OwnerShare {
   id: string;
@@ -592,7 +584,7 @@ export async function getDashboardMoney(
       const t = new Date(e.created_at).getTime();
       return t >= opexWindow.start.getTime() && t < opexWindow.end.getTime();
     })
-    .filter((e) => e.amount < OPEX_BURST_CUTOFF && e.paid_from_safe_id !== netProfitSafeId)
+    .filter((e) => isRegularExpense(e.amount, e.paid_from_safe_id, netProfitSafeId))
     .reduce((s, e) => s + e.amount, 0);
   const dailyOpex = Math.round(regularOpexTotal / OPEX_WINDOW_DAYS);
 

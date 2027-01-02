@@ -226,7 +226,7 @@ export async function updatePurchaseStatus(
       });
       if (rpcError) throw rpcError;
       if (sourceType === "cash_register" && purRow?.total_amount && purRow.total_amount > 0) {
-        const { deductReinvestFund } = await import("./finance");
+        const { deductReinvestFund } = await import("../crm-funds");
         await deductReinvestFund(purRow.total_amount);
       }
     } else {

@@ -6,6 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 
 export async function seedStoreLaunchData() {
   await requireRole(["owner"]);
+  if (process.env.CRM_DEMO_DATABASE !== "true" || process.env.NODE_ENV !== "development") {
+    throw new Error("Операція доступна лише в ізольованій демо-базі.");
+  }
   const supabase = await createClient();
 
   // 1. Delete existing data (order matters for FKs, though mostly SET NULL)
@@ -90,6 +93,9 @@ export async function seedStoreLaunchData() {
 
 export async function clearStoreLaunchData() {
   await requireRole(["owner"]);
+  if (process.env.CRM_DEMO_DATABASE !== "true" || process.env.NODE_ENV !== "development") {
+    throw new Error("Операція доступна лише в ізольованій демо-базі.");
+  }
   const supabase = await createClient();
 
   await supabase.from("store_launch_tasks").delete().neq("id", "00000000-0000-0000-0000-000000000000");

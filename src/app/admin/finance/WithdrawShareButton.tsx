@@ -23,12 +23,12 @@ export function WithdrawShareButton({
   label?: string;
   className?: string;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [requestId, setRequestId] = useState<string | null>(null);
 
   return (
     <>
       <button
-        onClick={() => setIsOpen(true)}
+        onClick={() => setRequestId(crypto.randomUUID())}
         className={
           className ||
           "btn-press flex w-full sm:w-auto justify-center cursor-pointer items-center gap-1.5 rounded-[var(--radius-md)] border border-success/30 bg-success-subtle px-3 sm:px-4 py-2 sm:py-2.5 text-xs font-semibold text-success transition-colors hover:bg-success/20 whitespace-nowrap"
@@ -37,12 +37,14 @@ export function WithdrawShareButton({
         {label}
       </button>
 
-      <Drawer isOpen={isOpen} onClose={() => setIsOpen(false)} title="💵 Зняття чистого прибутку" size="default">
-        <WithdrawShareForm
+      <Drawer isOpen={!!requestId} onClose={() => setRequestId(null)} title="💵 Зняття чистого прибутку" size="default">
+        {requestId && <WithdrawShareForm
+          key={requestId}
+          requestId={requestId}
           profitFund={profitFund}
           cashRegisters={cashRegisters}
-          onSuccess={() => setIsOpen(false)}
-        />
+          onSuccess={() => setRequestId(null)}
+        />}
       </Drawer>
     </>
   );

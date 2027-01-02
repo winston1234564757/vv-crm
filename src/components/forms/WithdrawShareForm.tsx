@@ -16,10 +16,12 @@ interface RegisterOption {
 const initialState = { success: false, error: "" };
 
 export function WithdrawShareForm({
+  requestId,
   profitFund = 0,
   cashRegisters = [],
   onSuccess,
 }: {
+  requestId: string;
   profitFund?: number;
   cashRegisters?: RegisterOption[];
   onSuccess: () => void;
@@ -40,27 +42,18 @@ export function WithdrawShareForm({
   const matchingRegisters = cashRegisters.filter((r) =>
     method === "cashless" ? r.type === "cashless" : r.type !== "cashless"
   );
-  const defaultRegister = matchingRegisters[0];
-  const [selectedRegisterId, setSelectedRegisterId] = useState(defaultRegister?.id || "");
-
-  useEffect(() => {
-    if (matchingRegisters.length > 0) {
-      setSelectedRegisterId(matchingRegisters[0].id);
-    } else {
-      setSelectedRegisterId("");
-    }
-  }, [method]);
-
-  const activeRegister = cashRegisters.find((r) => r.id === selectedRegisterId);
-  const totalPhysicalCash = cashRegisters.reduce((s, r) => s + (r.balance || 0), 0);
-  const maxWithdrawableNow = Math.max(0, Math.min(profitFund, totalPhysicalCash));
+  const [chosenRegister, setChosenRegister] = useState("");
+  const activeRegister = matchingRegisters.find(r => r.id === chosenRegister) ?? matchingRegisters[0];
+  const selectedRegisterId = activeRegister?.id ?? "";
+  const maxWithdrawableNow = Math.max(0, Math.min(profitFund, activeRegister?.balance ?? 0));
   const amountNum = parseFloat(amount) || 0;
   const exceedsProfit = amountNum > profitFund;
   const exceedsCash = activeRegister ? amountNum > activeRegister.balance : false;
-  const isInvalid = amountNum <= 0 || exceedsProfit || exceedsCash;
+  const isInvalid = !Number.isInteger(amountNum) || amountNum <= 0 || exceedsProfit || exceedsCash;
 
   return (
     <form action={action} className="space-y-4 p-5">
+      <input type="hidden" name="request_id" value={requestId} />
       {state.error && (
         <div className="rounded-xl bg-rose/10 p-4 text-sm text-rose animate-entry">
           {state.error}
@@ -74,15 +67,9 @@ export function WithdrawShareForm({
           <p className="text-xl font-bold tabular text-emerald">{uah(profitFund)}</p>
         </div>
         <div className="flex items-baseline justify-between gap-2 border-t border-emerald/15 pt-2">
-          <p className="text-xs font-medium text-text-primary">Фізично доступно в касах зараз:</p>
+          <p className="text-xs font-medium text-text-primary">Доступно з обраної каси</p>
           <p className="text-base font-bold tabular text-text-primary">{uah(maxWithdrawableNow)}</p>
         </div>
-        {profitFund > totalPhysicalCash && (
-          <p className="text-[11px] text-text-secondary leading-relaxed">
-            💡 Різниця ({uah(profitFund - totalPhysicalCash)}) тимчасово вкладена в закупівлю запчастин/товару і
-            повернеться в касу з наступних продажів.
-          </p>
-        )}
       </div>
 
       <input type="hidden" name="source_id" value={selectedRegisterId} />
@@ -106,7 +93,7 @@ export function WithdrawShareForm({
           <select
             id="reg_select"
             value={selectedRegisterId}
-            onChange={(e) => setSelectedRegisterId(e.target.value)}
+            onChange={(e) => setChosenRegister(e.target.value)}
             className="w-full rounded-xl border border-iris/20 bg-transparent px-4 py-3 text-sm text-text-primary outline-none focus:border-violet"
           >
             {matchingRegisters.map((r) => (

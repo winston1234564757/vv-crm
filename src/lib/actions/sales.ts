@@ -13,9 +13,10 @@ import { computePosTotals } from "@/lib/pos-pricing";
 import type { ActionState } from "./types";
 
 const saleSchema = z.object({
+  request_id: z.string().uuid("Оновіть форму продажу"),
   is_warranty: z.boolean().optional().default(false),
   customer_id: z.string().uuid().nullable().optional(),
-  amount: z.coerce.number().min(0, "Сума не може бути від'ємною"),
+  amount: z.coerce.number().int().min(0, "Сума не може бути від'ємною"),
   discount: z.coerce.number().min(0).max(100).optional().default(0),
   notes: z.string().optional(),
   item_category: z.enum(["device", "accessory", "service"]),
@@ -39,8 +40,10 @@ const saleSchema = z.object({
 });
 
 export async function createQuickSale(prevState: ActionState | null, formData: FormData): Promise<ActionState<{ saleId: string }>> {
+  let createdSaleId: string | null = null;
   try {
     const data = {
+      request_id: formData.get("request_id"),
       is_warranty: formData.get("is_warranty") === "true",
       customer_id: formData.get("customer_id") || null,
       amount: formData.get("amount"),
@@ -111,7 +114,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
     }
 
     // Build payment parts. Validation stays in JS to give clear user-facing errors.
-    interface PaymentSplitData {
+    type PaymentSplitData = {
       amount: number;
       method: "cash" | "card" | "transfer";
       cash_register_id: string;
@@ -144,7 +147,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       }
 
       const totalSplit = parsed.cash_amount + parsed.card_amount;
-      if (Math.abs(totalSplit - parsed.amount) > 1) {
+      if (totalSplit !== parsed.amount || !Number.isInteger(parsed.cash_amount) || !Number.isInteger(parsed.card_amount)) {
         throw new Error(`Сума частин спліту (${totalSplit} грн) не збігається з сумою до оплати (${parsed.amount} грн)`);
       }
     } else if (parsed.amount > 0) {
@@ -156,10 +159,7 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       });
     }
 
-    // Atomic write: sale header + item stock + payment splits + transactions +
-    // cash register balance, all in one DB transaction (no partial state on failure).
-    // @ts-expect-error - process_quick_sale is not in generated database.ts types
-    const { data: newSaleId, error: rpcError } = await supabase.rpc("process_quick_sale", {
+    const saleInput = {
       p_is_warranty: parsed.is_warranty,
       p_customer_id: parsed.customer_id ?? null,
       p_amount: parsed.amount,
@@ -180,23 +180,13 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
       p_item_id: parsed.item_id ?? null,
       p_cash_register_id: targetRegisterId,
       p_payments: payments,
+    };
+    const {data:newSaleId,error:rpcError}=await createAdminClient().rpc("post_crm_sale", {
+      p_actor:userId, p_request:parsed.request_id, p_kind:"quick", p_input:saleInput,
     });
-
     if (rpcError) throw rpcError;
-
-    // Автоматичний розподіл виручки у фонди (готівка, картка, спліт)
-    if (parsed.amount > 0) {
-      let costPrice = 0;
-      if (parsed.item_id && parsed.item_category === "accessory") {
-        const { data: acc } = await supabase.from("accessories").select("cost_price").eq("id", parsed.item_id).maybeSingle();
-        costPrice = Number(acc?.cost_price) || 0;
-      } else if (parsed.item_id && parsed.item_category === "device") {
-        const { data: dev } = await supabase.from("devices").select("cost_price, repair_cost").eq("id", parsed.item_id).maybeSingle();
-        costPrice = (Number(dev?.cost_price) || 0) + (Number(dev?.repair_cost) || 0);
-      }
-      const { allocateCashIncome } = await import("./finance");
-      await allocateCashIncome({ amount: parsed.amount, costPrice });
-    }
+    if (!newSaleId) throw new Error("Немає підтвердження продажу. Перевірте журнал.");
+    createdSaleId = newSaleId;
 
     revalidatePath("/admin");
     revalidatePath("/admin/sales");
@@ -205,8 +195,9 @@ export async function createQuickSale(prevState: ActionState | null, formData: F
     revalidatePath("/admin/accessories");
     invalidateShopCache(["catalog", "promo"]);
 
-    return { success: true, data: { saleId: newSaleId as unknown as string } };
+    return { success: true, data: { saleId: newSaleId } };
   } catch (err) {
+    if (createdSaleId) return {success:true, data:{saleId:createdSaleId}};
     return { success: false, error: parseError(err) };
   }
 }
@@ -239,6 +230,7 @@ const multiSaleItemSchema = z.object({
 });
 
 const multiSaleSchema = z.object({
+  request_id: z.string().uuid("Оновіть форму продажу"),
   care: approvedCare.optional(),
   care_confirmed: z.literal(true).optional(),
   customer_id: z.string().uuid().nullable().optional(),
@@ -352,7 +344,6 @@ async function loadOrderDeposit(
 
 export async function createMultiSaleAction(prevState: ActionState | null, formDataJson: unknown): Promise<ActionState<{ saleId: string }>> {
   let createdSaleId: string | null = null;
-  let careCommitted = false;
 
   try {
     const parsed = multiSaleSchema.parse(formDataJson);
@@ -499,8 +490,6 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
         const paymentMethodText = p.method === "cash" ? "Готівка" : p.method === "card" ? "Картка" : "Переказ";
         const catText = dist.type === "tech" ? "Техніка" : dist.type === "accessories" ? "Аксесуари" : "Послуги";
 
-        // Рядки лишаються розбитими по категоріях навіть коли всі вони їдуть
-        // на один рахунок: категорія — єдине, що потім пояснює, за що гроші.
         rpcPayments.push({
           amount: dist.amount,
           method: p.method,
@@ -513,7 +502,17 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       }
     }
 
-    // 6. Execute ATOMIC RPC 
+    // One bank charge per non-cash payment. The receipt still has every item.
+    const cashlessRows = rpcPayments.filter(row => row.method !== "cash");
+    const chargeRows = cashlessRows.length < 2 ? rpcPayments : [
+      ...rpcPayments.filter(row => row.method === "cash"),
+      {
+        ...cashlessRows[0],
+        amount: cashlessRows.reduce((sum,row)=>sum+row.amount,0),
+        description: parsed.notes || "Безготівкова оплата чека",
+      },
+    ];
+
     const saleInput = {
       p_customer_id: customerId,
       p_total_amount: finalTotal,
@@ -529,7 +528,7 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       p_promo_code_used: parsed.promo_code_used || null,
       p_user_id: userId,
       p_items: rpcItems,
-      p_payments: rpcPayments,
+      p_payments: chargeRows,
       p_order_id: parsed.order_id || null,
       p_deposit: depositAmount,
       p_deposit_method: orderDeposit?.method ?? null,
@@ -539,24 +538,14 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
       ? await createAdminClient().rpc("checkout_care_sale", {
           p_actor:userId, p_sale:saleInput, p_care:parsed.care,
         })
-      // @ts-expect-error - process_pos_sale is missing from database.ts types
-      : await supabase.rpc("process_pos_sale",saleInput);
+      : await createAdminClient().rpc("post_crm_sale", {
+          p_actor:userId, p_request:parsed.request_id, p_kind:"pos", p_input:saleInput,
+        });
 
     if (rpcError?.code === "MM006") throw new Error("Перевірте суму оплати, клас захисту й стан замовлення. Чек не проведено.");
     if (rpcError) throw rpcError;
-    createdSaleId = saleId as unknown as string;
-    careCommitted = !!premium;
-
-    // Автоматичний розподіл виручки у фонди (усі способи оплати)
-    const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
-    // Care receipts already posted both funds atomically in checkout_care_sale.
-    if (totalPaid > 0 && !premium) {
-      const totalCost = parsed.items.reduce((sum, it) => sum + (it.unit_cost * it.quantity), 0);
-      const paidRatio = finalTotal > 0 ? Math.min(1, totalPaid / finalTotal) : 1;
-      const allocatedCost = Math.round(totalCost * paidRatio);
-      const { allocateCashIncome } = await import("./finance");
-      await allocateCashIncome({ amount: totalPaid, costPrice: allocatedCost });
-    }
+    if (!saleId) throw new Error("Немає підтвердження продажу. Перевірте журнал.");
+    createdSaleId = saleId;
 
     revalidatePath("/admin");
     revalidatePath("/admin/sales");
@@ -583,128 +572,30 @@ export async function createMultiSaleAction(prevState: ActionState | null, formD
     return { success: true, data: { saleId: createdSaleId! } };
   } catch (err) {
     console.error("MultiSaleAction Error:", err);
-    if (createdSaleId && careCommitted) return {success:true,data:{saleId:createdSaleId}};
-    if (createdSaleId) {
-      const supabase = await createClient();
-      /* `delete_sale`, а не `.delete()` по таблиці: голе видалення рядка лишає
-         склад списаним, гроші в касі й — з появою замовлень — замовлення
-         «виконаним» без чека. RPC відкочує все це разом. */
-      const { error: undoError } = await supabase.rpc("delete_sale", {
-        sale_id_to_delete: createdSaleId,
-      });
-      if (undoError) console.error("MultiSaleAction rollback failed:", undoError);
-    }
+    // SQL уже зафіксував чек і рух товару. Помилка оновлення кешу чи
+    // профілю не повинна видаляти чек або змушувати касира платити вдруге.
+    if (createdSaleId) return { success: true, data: { saleId: createdSaleId } };
     return { success: false, error: parseError(err) };
   }
 }
 
-async function ensureNoCareReversal(saleId:string) {
-  const {data,error}=await createAdminClient().from("sales").select("shop_care_paid").eq("id",saleId).single();
-  if (error) throw new Error("Не вдалося перевірити захист у чеку.");
-  if (data?.shop_care_paid) throw new Error("Для цього чека потрібно окремо погодити перенесення або повернення Care 365+ та звірити фонди.");
-}
-
-export async function processRefundAction(saleId: string): Promise<ActionState> {
+export async function processRefundAction(saleId: string, reason: string): Promise<ActionState> {
   try {
-    await requireRole(["owner", "manager"]);
-    const supabase = await createClient();
-
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) throw new Error("Unauthorized: " + (authError?.message || "User not found"));
-
-    const { data: saleRow } = await supabase
-      .from("sales")
-      .select("total_amount, sale_items(unit_cost, quantity)")
-      .eq("id", saleId)
-      .maybeSingle();
-
-    await ensureNoCareReversal(saleId);
-    const { error } = await supabase.rpc("refund_sale", {
-      sale_id_to_refund: saleId
+    const {user} = await requireRole(["owner", "manager"]);
+    const {data,error} = await createAdminClient().rpc("reverse_crm_sale", {
+      p_actor:user.id, p_sale:z.string().uuid().parse(saleId),
+      p_reason:z.string().trim().min(3,"Вкажіть причину повернення").max(500).parse(reason),
     });
-
     if (error) throw error;
-
-    if (saleRow?.total_amount && saleRow.total_amount > 0) {
-      const items = (saleRow.sale_items as { unit_cost: number; quantity: number }[] | null) ?? [];
-      const costPrice = items.reduce((s, it) => s + (Number(it.unit_cost) || 0) * (Number(it.quantity) || 1), 0);
-      const { reverseCashIncome } = await import("./finance");
-      await reverseCashIncome({ amount: saleRow.total_amount, costPrice });
+    if (!data) throw new Error("Перевірте повернення в журналі");
+    try {
+      revalidatePath("/admin","layout");
+      invalidateShopCache(["catalog","promo"]);
+    } catch {
+      console.error("Не вдалося оновити кеш після повернення");
     }
-
-    revalidatePath("/admin");
-    revalidatePath("/admin/sales");
-    revalidatePath("/admin/finance");
-    invalidateShopCache(["catalog", "promo"]);
-
-    return { success: true };
-  } catch (err) {
-    console.error("processRefundAction Error:", err);
-    return { success: false, error: parseError(err) };
+    return {success:true};
+  } catch (error) {
+    return {success:false,error:parseError(error)};
   }
 }
-
-export async function deleteSaleAction(saleId: string): Promise<ActionState> {
-  try {
-    await requireRole(["owner", "manager"]);
-    const supabase = await createClient();
-
-    // 1. Authenticate user
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (!user) {
-      throw new Error("Unauthorized: " + (authError?.message || "User not found"));
-    }
-
-    // 2. Fetch user role
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .single();
-
-    if (profileError || !profile) {
-      throw new Error("Не вдалося перевірити права доступу користувача.");
-    }
-
-    // 3. Enforce authorization rules (only owner or manager)
-    if (profile.role !== "owner" && profile.role !== "manager") {
-      throw new Error("Недостатньо прав для видалення продажів. Ця дія дозволена тільки власникам та менеджерам.");
-    }
-
-    const { data: saleRow } = await supabase
-      .from("sales")
-      .select("total_amount, status, sale_items(unit_cost, quantity)")
-      .eq("id", saleId)
-      .maybeSingle();
-
-    await ensureNoCareReversal(saleId);
-    // 4. Invoke the atomic stored procedure to delete the sale and revert all dependencies
-    const { error: rpcError } = await supabase.rpc("delete_sale", {
-      sale_id_to_delete: saleId
-    });
-
-    if (rpcError) throw rpcError;
-
-    if (saleRow && saleRow.status === "completed" && saleRow.total_amount > 0) {
-      const items = (saleRow.sale_items as { unit_cost: number; quantity: number }[] | null) ?? [];
-      const costPrice = items.reduce((s, it) => s + (Number(it.unit_cost) || 0) * (Number(it.quantity) || 1), 0);
-      const { reverseCashIncome } = await import("./finance");
-      await reverseCashIncome({ amount: saleRow.total_amount, costPrice });
-    }
-
-    // 5. Revalidate cache for layouts and tables
-    revalidatePath("/admin");
-    revalidatePath("/admin/sales");
-    revalidatePath("/admin/finance");
-    revalidatePath("/admin/accessories");
-    revalidatePath("/admin/parts");
-    revalidatePath("/admin/devices");
-    invalidateShopCache(["catalog", "promo"]);
-
-    return { success: true };
-  } catch (err) {
-    console.error("deleteSaleAction Error:", err);
-    return { success: false, error: parseError(err) };
-  }
-}
-

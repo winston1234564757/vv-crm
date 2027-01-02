@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { createQuickSale } from "@/lib/actions/sales";
 import { createCustomer } from "@/lib/actions/customers";
 import { validatePromoCode } from "@/lib/actions/partners";
@@ -68,17 +68,12 @@ export function useSaleForm({
   initialItemId,
   onSuccess,
 }: UseSaleFormProps) {
+  const request = useRef<string | null>(null);
   const initialState: SaleFormState = { success: false, error: "", saleId: null };
   const [state, formAction, pending] = useActionState(action, initialState);
   const [custError, setCustError] = useState("");
   const [localCustomers, setLocalCustomers] = useState<Customer[]>(customers);
   const [createdSaleId, setCreatedSaleId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (state.success && state.saleId) {
-      setCreatedSaleId(state.saleId);
-    }
-  }, [state.success, state.saleId]);
 
   const getInitialBasePrice = () => {
     if (!initialItemId || !initialCategory) return 0;
@@ -214,6 +209,8 @@ export function useSaleForm({
   }
 
   async function action(prevState: typeof initialState, formData: FormData) {
+    request.current ??= crypto.randomUUID();
+    formData.set("request_id",request.current);
     formData.set("item_id", itemId);
     formData.set("customer_id", selectedCustomerId);
     formData.set("discount", discount.toString());
@@ -239,8 +236,15 @@ export function useSaleForm({
     formData.set("warranty_start", warrantyStart || "");
     formData.set("warranty_end", warrantyEnd || "");
 
-    const res = await createQuickSale(null, formData);
+    let res;
+    try {
+      res = await createQuickSale(null, formData);
+    } catch {
+      return { success: false, error: "Зв’язок перервано. Перевірте журнал або повторіть цей чек без змін.", saleId:null };
+    }
     if (res.success) {
+      request.current = null;
+      setCreatedSaleId(res.data?.saleId ?? null);
       return { success: true, error: "", saleId: res.data?.saleId || null };
     }
     return { success: false, error: res.error || "Сталася помилка", saleId: null };

@@ -26,6 +26,8 @@ import { supabaseCast } from "./utils/supabase";
  */
 
 export interface RawTransaction {
+  expense_request_id?: string | null;
+  expense_reversal_of?: string | null;
   id: string;
   amount: number;
   from_type: string;
@@ -75,6 +77,7 @@ export const getAllTransactions = cache(async (): Promise<RawTransaction[]> => {
       .from("transactions")
       .select("*")
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
 
     if (error) throw new Error(error.message);

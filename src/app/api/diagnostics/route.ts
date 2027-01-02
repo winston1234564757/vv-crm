@@ -335,25 +335,8 @@ async function deductReinvestFundAdmin(
   const rounded = Math.round(amount);
   if (!rounded || !Number.isFinite(rounded)) return;
 
-  const { data: sReinvest } = await admin
-    .from("settings")
-    .select("value")
-    .eq("key", "finance_reinvest_fund")
-    .maybeSingle();
-
-  const cur =
-    typeof sReinvest?.value === "object" &&
-    sReinvest?.value !== null &&
-    "amount" in sReinvest.value
-      ? Number((sReinvest.value as { amount?: unknown }).amount) || 0
-      : 0;
-
-  await admin
-    .from("settings")
-    .upsert(
-      { key: "finance_reinvest_fund", value: { amount: cur - rounded } },
-      { onConflict: "key" }
-    );
+  const {error} = await admin.rpc("apply_crm_fund_delta", {p_reinvest:-rounded,p_profit:0});
+  if (error) throw new Error("Пристрій записано. Не повторюйте приймання. Потрібна звірка фондів.");
 }
 
 export async function POST(request: NextRequest) {

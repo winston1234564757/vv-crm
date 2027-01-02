@@ -1,3 +1,4 @@
+import { classifyMove } from "./cashflow";
 import { createClient } from "./supabase/server";
 import { supabaseCast } from "@/lib/utils/supabase";
 import { getSettings } from "./data-settings";
@@ -99,6 +100,7 @@ export async function getFinanceData() {
   const crMap = new Map(cashRegisters.map((cr) => [cr.id, cr.name]));
   const sfMap = new Map(safes.map((sf: SafeWithSplit) => [sf.id, sf.name]));
 
+  const reversed = new Set(transactions.flatMap(t => t.expense_reversal_of ? [t.expense_reversal_of] : []));
   const resolved = transactions.map((t) => {
     const fromName = t.from_type === "customer"
       ? "Клієнт"
@@ -124,8 +126,10 @@ export async function getFinanceData() {
               ? "Зовнішня виплата"
               : typeNameMap[t.to_type] ?? t.to_type;
 
-    const isSale = t.from_type === "customer" || t.reference_type === "sale" || t.reference_type === "repair_payment";
-    const isExpense = t.reference_type === "expense" || t.to_type === "supplier" || t.to_type === "external";
+    const direction = classifyMove(t);
+    const reversedExpense = reversed.has(t.id);
+    const canReverseExpense = t.reference_type === "expense" && !!t.expense_request_id
+      && !reversedExpense && direction === "outflow";
 
     return {
       id: t.id,
@@ -138,7 +142,10 @@ export async function getFinanceData() {
       from_id: t.from_id ?? null,
       to_id: t.to_id ?? null,
       amount: t.amount,
-      type: isSale ? "sale" : isExpense ? "expense" : "distribution",
+      type: direction === "inflow" ? "sale" : direction === "outflow" ? "expense" : "distribution",
+      canReverseExpense,
+      reversedExpense,
+      reversalOf: t.expense_reversal_of ?? null,
       description: t.description ?? "",
       reference_type: t.reference_type ?? null,
       reference_id: t.reference_id ?? null,
@@ -210,6 +217,9 @@ export async function getFinanceReport(preset: RangePreset = "month", anchorDate
     getAllSafesRaw(),
   ]);
 
+  for (const response of [salesRes, purchasesRes, expensesRes, expCatRes, repairsRes]) {
+    if (response.error) throw new Error(response.error.message);
+  }
   const netProfitSafeId = safesForReport.find((s) => s.type === "net_profit")?.id ?? null;
 
   const salesData = salesRes.data ?? [];
@@ -229,7 +239,7 @@ export async function getFinanceReport(preset: RangePreset = "month", anchorDate
   const allExpenses = expensesRes.data ?? [];
   const operatingExpenses = allExpenses
     .filter((e) => e.category_id !== capitalCategoryId)
-    .filter((e) => e.paid_from_safe_id !== netProfitSafeId);
+    .filter((e) => !netProfitSafeId || e.paid_from_safe_id !== netProfitSafeId);
   const capitalExpensesRows = allExpenses.filter((e) => e.category_id === capitalCategoryId);
   const totalExpenses = operatingExpenses.reduce((s, r) => s + r.amount, 0);
   const capitalExpenses = capitalExpensesRows.reduce((s, r) => s + r.amount, 0);

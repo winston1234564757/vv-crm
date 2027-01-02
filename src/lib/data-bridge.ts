@@ -280,7 +280,7 @@ function summariseLedger(
        є, виторгом стануть на видачі. Без цього рядка міст не сходиться рівно
        на суму таких оплат. */
     if (kind === "repair_payment" && t.reference_id && undelivered.has(t.reference_id)) {
-      sums.deferredRevenue += t.amount;
+      sums.deferredRevenue += isAccount(t.from_type) ? -t.amount : t.amount;
     }
     /* Аванс висить зобов'язанням, доки замовлення не видали чеком. Після
        видачі ті самі гроші вже враховані у виторгу продажу, і залишити їх ще й
