@@ -1,6 +1,6 @@
 # Передача контексту · 30.12.2026
 
-## 02.01.2027 · 119 · Реалізовано локально F9 «Джорвіс» — персональний ШІ-наставник («старший брат»), 100% доступ до Life OS, 1-тап автоматизація контенту та постійна аналітика (Gemini API)
+## 02.01.2027 · 119 · Опубліковано на проді F9 «Джорвіс» — персональний ШІ-наставник («старший брат»), 100% доступ до Life OS, 1-тап автоматизація контенту та постійна аналітика (Gemini API)
 
 За прямим рішенням власника спроєктовано ([дизайн-специфікація](../../superpowers/specs/2027-01-02-life-os-jorvis-design.md)) і повністю реалізовано **Етап 1 Джорвіса** (Підхід 1 + Варіант 1 «1-тап картка-пакет», 0 змін у CRM-файлах, `src/types/database.ts` та `src/lib/utils/gemini.ts` недоторкані):
 
@@ -20,10 +20,11 @@
   - Web Vitest (`life-`): **58/58 файлів, 345/345 тестів PASS** (вкл. 6/6 нових TDD-тестів у `src/lib/__tests__/life-jorvis-ai.test.ts`).
   - `tsc --noEmit`: **0 помилок**; `eslint` (28 файлів): **0 помилок, 0 попереджень**; `impeccable --json`: **`[]`**; `FORBIDDEN_COUNT=0`; `npm run build` (`next build --webpack`): **exit 0 (`69/69` сторінок)**.
 - **Стан релізу й чесні межі:**
-  - Усі зміни локальні в гілці `life-os-m1` (ще не закомічені й не викачені на прод — `https://mobimarket-ua.vercel.app` залишається на `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR` Android `2.1.1` + F8). Паралельні незакомічені файли CRM недоторкані.
-  - `GEMINI_API_KEY` уже налаштований на Vercel (`Development / Preview / Production`), але в локальному `.env.local` рядок був порожній — тому живий виклик реального Gemini API на твоєму акаунті ще не виконувався (пройдемо одразу після деплою або підтягування ключа локально).
-- **Застосовані скіли:** `product-manager`, `traceability-audit`, `brainstorming`, `ai-sdk`, `build-agents`, `gemini-api-dev` (щойно встановлено з `google-gemini/gemini-skills` в `~\.agents\skills\gemini-api-dev`), `supabase-postgres-best-practices`, `life-os-finance`, `test-driven-development`, `impeccable` (`docs/life-os/design`), локальна документація Next.js 16 `route.md`.
-- **Наступний крок (і критерій завершення):** отримати підтвердження власника на коміт + push у `origin/life-os-m1` та прод-деплой через чистий detached worktree (або локальний тест із підтягнутим `GEMINI_API_KEY`), перевірити живий діалог, 1-тап створення дерева *Ціль → Проєкт → Задачі* і «Жорстку прожарку» на реальному акаунті.
+  - **GitHub `origin/life-os-m1`:** релізний коміт **`2aa42c3`** (`35` файлів Джорвіса, 0 CRM-файлів, паралельні незакомічені файли CRM недоторкані).
+  - **Vercel Production (`https://mobimarket-ua.vercel.app`):** **`dpl_HrCTDHxLzLi5frKXYpmS2zLKUFRB`** (`READY`, `DEPLOY_EXIT=0`, зібрано з чистого detached worktree `WORKTREE_DIRTY_COUNT=0`, попередній прод для відкату — `dpl_HhK3EqyVfJ62Auvh14FiR5ErFpqR`). Живий прод smoke: `/life/jorvis` `307 /life/login`, `/api/life/jorvis/*` без сесії `401`/`403`, `/life-app` `200`, `/downloads/life-os.apk` `200` (`2 762 428` байт), `/shop` `200`, `vercel logs --level error --since 15m` → **0 помилок**.
+  - `GEMINI_API_KEY` уже зашифрований на Vercel Production; живий діалог усередині реального авторизованого акаунта власника чекає твоєї першої перевірки (а в локальному `.env.local` ключ досі порожній — якщо знадобиться локальний тест, підтягнути з Vercel).
+- **Застосовані скіли:** `product-manager`, `traceability-audit`, `brainstorming`, `ai-sdk`, `build-agents`, `gemini-api-dev` (встановлено з `google-gemini/gemini-skills` в `~\.agents\skills\gemini-api-dev`), `supabase-postgres-best-practices`, `life-os-finance`, `test-driven-development`, `impeccable` (`docs/life-os/design`), `vercel-cli`, локальна документація Next.js 16 `route.md`.
+- **Наступний крок (і критерій завершення):** власник відкриває **`https://mobimarket-ua.vercel.app/life/jorvis`** (на ПК та в Android `2.1.1` WebView) і перевіряє: 1) живий чат у тоні «Старший брат» (і чи працює `gemini-helium` / fallback Flash на продовому ключі), 2) 1-тап створення дерева *Ціль → Проєкт → Задачі* через `ActionProposalCard`, 3) «Жорстку прожарку» та картку `JorvisPulseCard` на `/life`, і дає фідбек для тюнінгу промпту або Етапу 2 (нативна кнопка Джорвіса в APK `2.2`).
 
 ## 02.01.2027 · 118 · Завершено F8: Rhythm 2.0 Craft Edition для `/life/inbox`, `/life/notes` та `/life/search` (закрито останні 3 legacy-сторінки V1)
 
